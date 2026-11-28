@@ -11,6 +11,12 @@ pub const HEIGHT: f32 = 24.0;
 
 /// Gap between the track's inner edge and the knob.
 const KNOB_INSET: f32 = 2.0;
+/// Width of the hairline around the knob, in points.
+const KNOB_HAIRLINE_WIDTH: f32 = 0.5;
+/// The knob's hairline: a soft grey edge on a light backdrop, a light rim
+/// on a dark one. Matches the slider's knob.
+const KNOB_HAIRLINE_LIGHT: Color = Color::from_argb(0x29, 0x00, 0x00, 0x00);
+const KNOB_HAIRLINE_DARK: Color = Color::from_argb(0xB3, 0xFF, 0xFF, 0xFF);
 
 /// Interaction state, set by the caller from pointer tracking. Hover and
 /// press need to read as visually distinct from normal, so a form gives back
@@ -117,7 +123,9 @@ pub fn draw(
     let disabled = interaction == ToggleInteraction::Disabled;
     let knob_fraction = knob_fraction.clamp(0.0, 1.0);
 
-    let mut track_color = lerp_color(theme.fill_secondary, theme.accent, knob_fraction);
+    // Off is `fill_primary`, the firmest neutral fill: a white knob on
+    // anything fainter melts into a light card.
+    let mut track_color = lerp_color(theme.fill_primary, theme.accent, knob_fraction);
     track_color = match interaction {
         ToggleInteraction::Hovered => lighten(track_color),
         ToggleInteraction::Pressed => darken(track_color),
@@ -145,9 +153,9 @@ pub fn draw(
     };
 
     if !disabled {
-        let mut shadow = fill(Color::from_argb(0x33, 0, 0, 0));
+        let mut shadow = fill(Color::from_argb(0x4D, 0, 0, 0));
         shadow.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, 1.5, false));
-        canvas.draw_circle(Point::new(knob_cx, knob_cy + 0.5), knob_r, &shadow);
+        canvas.draw_circle(Point::new(knob_cx, knob_cy + 1.0), knob_r, &shadow);
     }
 
     let knob_color = if disabled {
@@ -156,6 +164,16 @@ pub fn draw(
         Color::WHITE
     };
     canvas.draw_circle(Point::new(knob_cx, knob_cy), knob_r, &fill(knob_color));
+    let hairline = if theme.is_dark() {
+        KNOB_HAIRLINE_DARK
+    } else {
+        KNOB_HAIRLINE_LIGHT
+    };
+    canvas.draw_circle(
+        Point::new(knob_cx, knob_cy),
+        knob_r + KNOB_HAIRLINE_WIDTH / 2.0,
+        &stroke(hairline, KNOB_HAIRLINE_WIDTH),
+    );
 
     if interaction == ToggleInteraction::Hovered {
         // A thin ring around the knob — the same restrained hover treatment

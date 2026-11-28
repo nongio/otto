@@ -14,7 +14,9 @@ use skia_safe as skia;
 
 mod solar;
 
-pub use solar::{solar_icon, solar_icon_path, SolarStyle};
+pub use solar::{
+    solar_icon, solar_icon_path, solar_icon_with_stroke, SolarStyle, LINEAR_STROKE_WIDTH,
+};
 
 // ---------------------------------------------------------------------------
 // Icon cache
@@ -619,6 +621,46 @@ pub fn draw_icon(canvas: &skia::Canvas, image: &skia::Image, dst: skia::Rect, pa
             );
         }
     }
+}
+
+/// `size` points in the canvas's device pixels, for rasterising a glyph sharp.
+pub fn device_px(canvas: &skia::Canvas, size: f32) -> i32 {
+    let scale = canvas.local_to_device_as_3x3().scale_x().abs().max(1.0);
+    (size * scale).round() as i32
+}
+
+/// Draws the Linear Solar glyph `name`, `size` points square, centred on `center`.
+///
+/// The glyph is tinted `color`, its strokes `stroke_width` wide in the set's
+/// 24-unit grid ([`LINEAR_STROKE_WIDTH`] is Otto's standard weight), and
+/// rasterised at the canvas's scale. Returns `false` when the set is not
+/// installed or lacks the glyph, for the caller to draw a stand-in.
+pub fn draw_solar_glyph(
+    canvas: &skia::Canvas,
+    name: &str,
+    center: skia::Point,
+    size: f32,
+    color: skia::Color,
+    stroke_width: f32,
+) -> bool {
+    let Some(image) = solar_icon_with_stroke(
+        name,
+        device_px(canvas, size),
+        SolarStyle::Linear,
+        color,
+        stroke_width,
+    ) else {
+        return false;
+    };
+    let half = size / 2.0;
+    let dst = skia::Rect::from_ltrb(
+        center.x - half,
+        center.y - half,
+        center.x + half,
+        center.y + half,
+    );
+    draw_icon(canvas, &image, dst, &skia::Paint::default());
+    true
 }
 
 /// `dst` moved onto whole device pixels, when `matrix` maps it onto an

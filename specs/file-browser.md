@@ -153,8 +153,8 @@ below the header is opaque: a wall of small text needs one flat ground.
 The **traffic lights** sit at whichever end of the window the desktop's
 `window_controls_side` setting names — see
 [window-decorations](window-decorations.md). At the leading end they sit in
-the window's top-left corner, over the sidebar, close to the top edge on the
-line Settings puts its lights on. The back/forward pair sits just below that,
+the window's top-left corner, over the sidebar, where the toolkit places every
+sidebar window's lights, so they sit exactly where Settings' do. The back/forward pair sits just below that,
 on the title's optical centre; the size slider, the Photos grouping button and
 the view switcher at the trailing end sit a little lower again. At the
 trailing end they share the header band with the view switcher, so they take
@@ -172,15 +172,20 @@ title's leading edge.
 and section headings (file names semibold in every view),
 and 11 for everything secondary — the item count, the sidebar's "Places",
 the column names, the list's detail columns, the path bar, captions and the
-info panel. Only the count badges are smaller. The item count sits under the
-title's text, and "Places" wears the count's tone.
+info panel. Only the count badges are smaller. The item count starts under
+the Back button's left edge, as the toolkit's header sets it, and "Places" wears the count's tone.
 
 **Edges are drawn, not implied.** A hairline runs down the sidebar's edge
 from the titlebar to the bottom, and a darker one, a full point wide, divides
 the Photos info panel from the wall. The header casts a light shadow down onto
 the file area and the path bar a matching one up onto it; in the list view the
 header's shadow moves to the bottom of the column-name strip, whose names are
-in the secondary tone rather than the tertiary.
+11pt semibold in the secondary tone, the sorted one bold. A short hairline
+before each column marks the divider a drag resizes it by. Inside the table
+the size, kind and date are the names' 13pt, in medium. The path bar shows a
+selected file with its preview when one is cached, and otherwise its own
+full-colour icon; folders keep the outline glyph. The header's shadow is
+painted over the icons and pictures scrolling under it, so they never hide it.
 
 An **unfocused window steps back**: the title and subtitle drop a step down
 the text scale, the traffic lights go gray, the accent is muted almost to
@@ -318,7 +323,7 @@ the answer to "what am I actually looking at", without a trip to Get Info.
   directory keeps the name the login gives it, and takes the sidebar's house
   icon; the header titles it the same way, and a trail reading
   `/ › home › Home` would spend a crumb saying one word twice. The leaf wears
-  the selected entry's own icon and is the one crumb drawn in the emphasised
+  the selected file's preview when one is cached, or else its own icon, and is the one crumb drawn in the emphasised
   weight.
 - **Overflow** — a trail longer than the window slides left, so it is the
   *root* that runs off the edge and the leaf that stays. The end of a path is
@@ -326,7 +331,8 @@ the answer to "what am I actually looking at", without a trip to Get Info.
   common.
 - **Clicking a crumb navigates to it**, replacing the stack the way a place in
   the sidebar does. Only directories lead anywhere: the leaf of a file's path
-  is a label. A crumb lights under the pointer, and the window's bottom resize
+  is a handle on the file instead: pressing it and moving away drags the
+  file out, the way its row and its preview picture do. A crumb lights under the pointer, and the window's bottom resize
   edge still wins where the two overlap.
 - **Where it is not** — the picker, whose bottom edge belongs to the action
   row, and the Trash window, where every path would spell out the same stretch
@@ -787,7 +793,7 @@ What it drops, and why each would be a control that does nothing:
 With no sidebar and no nav pair, nothing stands between the window controls
 and the title, so **the header's top row is one line**: the traffic lights,
 the title beside them and the two actions in the far corner all share a centre
-line — the item count sits under the title as it does in the browser. When the
+line, and the item count sits under the title. When the
 desktop puts its controls at the trailing edge there is nothing beside the
 title, and the header keeps the browser's geometry.
 
@@ -956,6 +962,18 @@ is waiting on, and its result is thrown away.
 The picker does not have it. Its header is a toolbar with a location control
 rather than a title, so there is nothing to turn into a field.
 
+### The icon view's width
+
+The grid fills the window with as many whole columns as fit. When the room
+left over past the last whole column is at least 40% of a cell, the grid takes
+one more column instead, cut off at the window's right edge, and scrolls
+sideways to show the rest: a two-finger swipe or a horizontal wheel pans it,
+following the fingers and stopping at either end with no fling or bounce,
+a horizontal scroll bar shows when it does, and moving the keyboard cursor
+into the cut-off column pans it fully into view. Under 40% the room stays as
+margin and the grid does not pan. Switching to the icon view starts it at
+its left edge. The desk never pans.
+
 ### The icon view's size
 
 The icon view has the Photos view's size slider in its header, beside the view
@@ -977,7 +995,8 @@ Ctrl+- step it by 16 points and a two-finger pinch scales it, as in Photos.
 - Each icon and thumbnail casts a small shadow lit from above: it falls
   under the icon and leaves its top edge clean, so a pale icon keeps an edge
   on the light pane without a halo around it. The desk's is softer and wider
-  (see the desk spec).
+  (see the desk spec). The list and column views' row icons cast the same
+  shadow, scaled down to their size.
   It is the same process-wide icon size the desk sets, driven here by the
   slider.
 

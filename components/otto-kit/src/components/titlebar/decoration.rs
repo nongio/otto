@@ -365,6 +365,27 @@ impl WindowDecoration {
         }
     }
 
+    /// Where the leading traffic lights' top-left corner sits on a window
+    /// whose sidebar runs up under them, from the window's top-left corner.
+    ///
+    /// The lights are centred in [`Self::sidebar_height_for`]'s band and set
+    /// in by the same amount, which is where [`Titlebar`] puts them on such a
+    /// bar. Under a minimal tile they keep [`Self::MINIMAL_CONTROL_INSET`]
+    /// along the edge, clear of the rounded corner, as the compositor's
+    /// compact bar does. An app that lays its own header out around the
+    /// lights reads this rather than keeping an inset of its own, so every
+    /// sidebar window puts them in the same place.
+    ///
+    /// [`Titlebar`]: super::Titlebar
+    pub fn sidebar_controls_origin(variant: DecorationVariant) -> (f32, f32) {
+        let top = (Self::sidebar_height_for(variant) - Self::control_size_for(variant)) / 2.0;
+        let left = match variant {
+            DecorationVariant::Minimal => Self::MINIMAL_CONTROL_INSET,
+            _ => top,
+        };
+        (left, top)
+    }
+
     /// The type a title is set in on a bar wearing `variant`, for an
     /// application drawing its own bar — the same answer
     /// [`Self::resolved_title_style`] gives the shared component.

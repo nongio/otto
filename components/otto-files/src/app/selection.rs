@@ -143,6 +143,7 @@ impl Browser {
             caught.retain(|&index| index < keys.len());
             caught
         } else {
+            let area = self.grid_cells(self.size.0, self.content_h());
             // A band over the desk catches the cells before the overflow
             // tile; the tile's items are picked in its panel.
             let count = self

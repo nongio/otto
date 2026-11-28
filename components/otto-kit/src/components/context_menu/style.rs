@@ -92,8 +92,8 @@ impl Default for ContextMenuStyle {
         Self {
             width: None,
             min_width: 220.0,
-            horizontal_padding: 5.0,
-            vertical_padding: 5.0,
+            horizontal_padding: 7.0,
+            vertical_padding: 7.0,
             corner_radius: 8.0,
             border_width: 1.0,
             show_delay_mouse: 0.2,
@@ -221,17 +221,5 @@ impl ContextMenuStyle {
     /// desktop's frosting is off, since nothing is blurred behind the menu.
     pub fn background_color(&self) -> skia_safe::Color {
         crate::frosting::popup_material(self.theme.material_popup)
-    }
-
-    /// Get the border color from theme.
-    ///
-    /// The edge is only there to separate the popup from whatever it floats
-    /// over: `fill_primary` (0x35 black in the light scheme) drew a hairline
-    /// dark enough to read as a deliberate outline once the menu landed on
-    /// busy content. The shared [`Theme::hairline`] — `fill_secondary` — still
-    /// defines the shape against a light backdrop without ringing it, and is
-    /// the same line windows and panels are framed with.
-    pub fn border_color(&self) -> skia_safe::Color {
-        self.theme.hairline()
     }
 }

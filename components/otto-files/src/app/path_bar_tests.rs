@@ -157,3 +157,35 @@ fn the_file_area_stops_above_the_strip() {
     assert_eq!(browser.content_h(), 700.0);
     assert!(browser.path_crumbs().is_empty());
 }
+
+/// A selected file's crumb is a handle on the file, the way its row is:
+/// pressing it picks that file up. A folder's crumb navigates instead.
+#[test]
+fn the_selected_files_crumb_can_be_picked_up() {
+    let mut browser = Browser::new(PathBuf::from("/home/ada"));
+    browser.size = (900.0, 600.0);
+    browser.columns[0].snapshot.entries = vec![entry("/home/ada", "holiday.png", false)];
+    browser.columns[0]
+        .selection
+        .insert("/home/ada/holiday.png".to_string());
+
+    let crumbs = browser.path_crumbs();
+    let rects = view::path_crumb_rects(&crumbs, 900.0, 600.0, browser.footer_h());
+    let (leaf, folder) = (rects[rects.len() - 1], rects[rects.len() - 2]);
+    assert!(browser
+        .path_leaf_grab_at(leaf.center_x(), leaf.center_y())
+        .is_some());
+    assert!(
+        browser
+            .drag_items(leaf.center_x(), leaf.center_y())
+            .is_some_and(|(picture, ..)| matches!(picture, DragPicture::Entries(ref items) if items.len() == 1)),
+        "the drag carries the selected file"
+    );
+    assert_eq!(
+        browser.drag_paths(),
+        vec![PathBuf::from("/home/ada/holiday.png")]
+    );
+    assert!(browser
+        .path_leaf_grab_at(folder.center_x(), folder.center_y())
+        .is_none());
+}

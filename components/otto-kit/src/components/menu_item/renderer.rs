@@ -6,6 +6,14 @@ use skia_safe::{Canvas, Font, Paint, Point, RRect, Rect};
 
 /// Room before a toggle's label for its check.
 pub const CHECK_GUTTER: f32 = 16.0;
+/// A shortcut of just this character is drawn as a stroked check mark, at
+/// the check's own weight rather than the font's: the dropdown marks its
+/// chosen value with it.
+pub const TRAILING_CHECK: &str = "\u{2713}";
+/// Stroke width of a check mark, in points.
+const CHECK_STROKE_WIDTH: f32 = 2.0;
+/// Width of a check mark, in points.
+const CHECK_WIDTH: f32 = 10.0;
 
 /// The round toggle of a slider row.
 const TOGGLE_DIAMETER: f32 = 24.0;
@@ -429,14 +437,14 @@ impl MenuItemRenderer {
         paint.set_color(color);
         paint.set_anti_alias(true);
         paint.set_style(skia_safe::PaintStyle::Stroke);
-        paint.set_stroke_width(1.6);
+        paint.set_stroke_width(CHECK_STROKE_WIDTH);
         paint.set_stroke_cap(skia_safe::paint::Cap::Round);
         paint.set_stroke_join(skia_safe::paint::Join::Round);
         let mid = y + height / 2.0;
         let mut path = skia_safe::PathBuilder::new();
         path.move_to((left + 1.5, mid));
         path.line_to((left + 4.5, mid + 3.0));
-        path.line_to((left + 10.0, mid - 3.5));
+        path.line_to((left + 1.5 + CHECK_WIDTH - 1.5, mid - 3.5));
         canvas.draw_path(&path.detach(), &paint);
     }
 
@@ -687,6 +695,16 @@ impl MenuItemRenderer {
             VisualState::Hovered => style.shortcut_color_hovered,
             _ => style.shortcut_color_normal,
         };
+        if shortcut == TRAILING_CHECK {
+            // In the label's ink: the faint shortcut grey read as disabled.
+            let color = match visual_state {
+                VisualState::Hovered => style.text_color_hovered,
+                _ => style.text_color_normal,
+            };
+            let right = x + width - style.horizontal_padding;
+            Self::draw_check(canvas, color, right - CHECK_WIDTH - 1.5, y, height);
+            return;
+        }
 
         let mut paint = Paint::default();
         paint.set_color(shortcut_color);

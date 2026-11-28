@@ -24,7 +24,6 @@
 use layers::prelude::*;
 use layers::types::{Color as LayerColor, Point as LayerPoint, Size as LayerSize};
 use otto_kit::components::scroll::RowLayout;
-use otto_kit::icons;
 use otto_kit::prelude::*;
 use otto_kit::skia::{Canvas, Color, Image, Paint, Point, Rect};
 use otto_kit::theme::Theme;
@@ -348,10 +347,14 @@ impl Scene {
             (f.width - sidebar_w).max(0.0),
             header_h,
         );
-        // The path bar's light shadow, cast down onto the files. In List the
-        // column strip draws its own below the column names instead, since
-        // the header's would fall across them.
-        let header_shadow = if f.mode == ViewMode::List { 0.0 } else { 0.04 };
+        // The header's light shadow, cast down onto the columns. Every other
+        // view draws its own over its files (see `view::draw`), which would
+        // cover this one.
+        let header_shadow = if f.mode == ViewMode::Columns {
+            0.04
+        } else {
+            0.0
+        };
         self.header
             .set_shadow_color(LayerColor::new_rgba(0.0, 0.0, 0.0, header_shadow), None);
         self.header
@@ -437,7 +440,9 @@ struct Row {
     /// Top edge in the strip's own coordinates.
     top: f32,
     name: String,
-    icon: Option<Image>,
+    /// The names the icon is looked up by, resolved at draw time so it is
+    /// rasterised at the surface's scale.
+    icon: Vec<String>,
     /// The file's own picture, where one is ready. Drawn instead of `icon`.
     ///
     /// Owned rather than borrowed because the strip's draw closure outlives
@@ -475,21 +480,16 @@ impl Row {
             view::ICON_SIZE,
             view::ICON_SIZE,
         );
-        if let Some(image) = &self.thumb {
-            // The same painter the list and grid use, so a file looks the same
-            // in all three views rather than only in the two that draw
-            // themselves immediately.
-            view::draw_thumbnail(canvas, image, icon_box, self.cut);
-        } else if let Some(image) = &self.icon {
-            let mut paint = Paint::default();
-            if self.cut {
-                paint.set_alpha(110);
-            }
-            icons::draw_icon(canvas, image, icon_box, &paint);
-        }
-        if self.link {
-            view::draw_link_badge(canvas, icon_box, self.cut);
-        }
+        // The same painter the list uses, so a file looks the same in every
+        // view rather than only in the ones that draw themselves immediately.
+        view::draw_row_icon(
+            canvas,
+            &self.icon,
+            icon_box,
+            self.cut,
+            self.link,
+            self.thumb.as_ref(),
+        );
 
         if !self.renaming {
             Label::new(&self.name)
@@ -537,10 +537,7 @@ fn build_rows(pane: &PaneData<'_>, range: (usize, usize), f: &Frame, depth: usiz
                 .thumbs
                 .and_then(|store| store.image(&entry.path, entry.modified))
                 .cloned();
-            let chain = entry.icon_chain();
-            let refs: Vec<&str> = chain.iter().map(String::as_str).collect();
-            let icon =
-                icons::cached_icon_chain_at(&refs, view::ICON_SIZE as i32, icons::FULL_COLOUR_SIZE);
+            let icon = entry.icon_chain();
 
             let name_x = 14.0 + view::ICON_SIZE + 8.0;
             let trailing = if entry.is_dir { 24.0 } else { 8.0 };

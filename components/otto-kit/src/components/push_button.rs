@@ -9,7 +9,7 @@
 
 // Rust guideline compliant 2026-02-21
 
-use skia_safe::{Canvas, Color, Paint, PaintStyle, RRect, Rect};
+use skia_safe::{Canvas, Color, Paint, RRect, Rect};
 
 use crate::common::Renderable;
 use crate::components::label::Label;
@@ -21,7 +21,7 @@ pub const HEIGHT: f32 = 28.0;
 /// The narrowest a button is, so "OK" doesn't shrink to a dot.
 pub const MIN_WIDTH: f32 = 80.0;
 /// The corner radius.
-const RADIUS: f32 = 7.0;
+const RADIUS: f32 = 8.0;
 /// Room either side of the label.
 const PAD: f32 = 14.0;
 /// The label: the size of the text around it, a step heavier, so it reads
@@ -96,8 +96,9 @@ pub fn draw(canvas: &Canvas, rect: Rect, label: &str, button: PushButton, theme:
     let ground = match (accent, button.pressed) {
         (true, false) => theme.accent,
         (true, true) => darker(theme.accent, 0.18),
-        (false, false) => theme.fill_tertiary,
-        (false, true) => theme.fill_secondary,
+        // No outline: the ground alone gives the button its shape.
+        (false, false) => crate::components::button::secondary_ground(theme),
+        (false, true) => theme.fill_primary,
     };
     let radius = if button.pill {
         rect.height() / 2.0
@@ -109,15 +110,6 @@ pub fn draw(canvas: &Canvas, rect: Rect, label: &str, button: PushButton, theme:
     paint.set_anti_alias(true);
     paint.set_color(ground);
     canvas.draw_rrect(rrect, &paint);
-    if !accent {
-        // The controls' shared edge, stroked inside the button so its outer
-        // edge is the rect's.
-        paint.set_style(PaintStyle::Stroke);
-        paint.set_stroke_width(1.0);
-        paint.set_color(theme.control_edge);
-        let edge = RRect::new_rect_xy(rect.with_inset((0.5, 0.5)), radius - 0.5, radius - 0.5);
-        canvas.draw_rrect(edge, &paint);
-    }
     let color = match (button.enabled, accent) {
         (false, _) => theme.text_tertiary,
         (true, true) => Color::WHITE,

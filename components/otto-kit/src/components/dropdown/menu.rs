@@ -120,7 +120,7 @@ const MAX_GROWTH: f32 = 1.6;
 
 /// What an item's label loses to the menu's own padding and to the checkmark
 /// column, so the text it is elided to actually fits the row.
-const TEXT_INSET: f32 = 26.0;
+const TEXT_INSET: f32 = 30.0;
 
 /// What a row's icon takes from its label: the icon and the gap after it, as
 /// `MenuItemRenderer` lays them out.
@@ -554,7 +554,7 @@ impl DropdownMenu {
                     item = item.with_icon(icon.clone());
                 }
                 if Some(i) == selected {
-                    item.with_shortcut("\u{2713}")
+                    item.with_shortcut(crate::components::menu_item::TRAILING_CHECK)
                 } else {
                     item
                 }

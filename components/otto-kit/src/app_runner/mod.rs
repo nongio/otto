@@ -1321,9 +1321,11 @@ impl<A: App + 'static> AppData<A> {
         if move_focus_for_key(&event) {
             return;
         }
+        crate::components::context_menu::ContextMenu::route_key(event.raw_code);
         let ctx = AppContext::new(&self.context_data);
         self.app
             .on_key_event(&ctx, &event, wl_keyboard::KeyState::Pressed, serial);
+        crate::components::context_menu::ContextMenu::end_routed_key();
     }
 }
 
@@ -1397,11 +1399,13 @@ impl<A: App + 'static> KeyboardHandler for AppData<A> {
         }
 
         AppContext::note_input_serial(serial);
+        crate::components::context_menu::ContextMenu::route_key(event.raw_code);
         let ctx = AppContext::new(&self.context_data);
         self.app
             .on_keyboard_event(&ctx, event.raw_code, wl_keyboard::KeyState::Pressed, serial);
         self.app
             .on_key_event(&ctx, &event, wl_keyboard::KeyState::Pressed, serial);
+        crate::components::context_menu::ContextMenu::end_routed_key();
     }
 
     /// `wl_keyboard` v10 lets the compositor send repeats itself. Key repeat

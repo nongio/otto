@@ -322,7 +322,7 @@ impl Browser {
             return;
         }
         let depth = self.columns.len() - 1;
-        let area = view::content_viewport(self.size.0, self.content_h(), ViewMode::Grid);
+        let area = self.grid_cells(self.size.0, self.content_h());
         let scroll = self.columns[depth].scroll.offset();
         let count = self.visible_len(depth);
         let first =
@@ -332,6 +332,8 @@ impl Browser {
         self.grid_icon = icon;
         view::set_grid_icon(icon);
         if count > 0 && !before.is_empty() {
+            // The new size can take a column or give one up.
+            let area = self.grid_cells(self.size.0, self.content_h());
             let after = view::grid_cell_rect_in(area, &self.recent_sections, first, 0.0);
             self.scroll_to_after_layout = Some((after.top - before.top).max(0.0));
         }

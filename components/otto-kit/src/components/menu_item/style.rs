@@ -29,8 +29,8 @@ pub struct MenuItemStyle {
 impl Default for MenuItemStyle {
     fn default() -> Self {
         Self {
-            // With the menu's own 5pt padding the text sits 13pt in and the
-            // shortcuts end 13pt from the edge; rows are 23pt and a divider
+            // With the menu's own 7pt padding the text sits 15pt in and the
+            // shortcuts end 15pt from the edge; rows are 23pt and a divider
             // gets 11pt.
             horizontal_padding: 8.0,
             line_height: 23.0,

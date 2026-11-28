@@ -21,9 +21,9 @@ impl Browser {
             self.refuse(otto_kit::t_owned!("files-search-no-columns"));
             return;
         }
-        // The Photos view opens at its start, not wherever the column stack
-        // was last panned to.
-        if mode == ViewMode::Photos && self.mode != mode {
+        // The Photos and icon views open at their start, not wherever the
+        // column stack was last panned to.
+        if matches!(mode, ViewMode::Photos | ViewMode::Grid) && self.mode != mode {
             self.pan.stop();
             self.pan.state.set_offset(0.0);
         }
@@ -147,12 +147,25 @@ impl Browser {
         let Some((target, leaf_icon, leaf_is_dir)) = self.path_bar_target() else {
             return Vec::new();
         };
-        crumbs_for(
+        let mut crumbs = crumbs_for(
             &target,
             leaf_icon,
             leaf_is_dir,
             model::home_dir().as_deref(),
-        )
+        );
+        if !leaf_is_dir {
+            let depth = self.active.min(self.columns.len() - 1);
+            let modified = self.columns[depth]
+                .snapshot
+                .entries
+                .iter()
+                .find(|entry| entry.path == target)
+                .and_then(|entry| entry.modified);
+            if let Some(leaf) = crumbs.last_mut() {
+                leaf.modified = modified;
+            }
+        }
+        crumbs
     }
 
     /// The crumb under `(x, y)` and where it leads, if it leads anywhere.
@@ -160,6 +173,18 @@ impl Browser {
         let crumbs = self.path_crumbs();
         let index = view::path_crumb_at(x, y, &crumbs, self.size.0, self.size.1, self.footer_h())?;
         Some(crumbs[index].path.clone())
+    }
+
+    /// The path bar's leaf, when it is a file and `(x, y)` is on it: a handle
+    /// on that file, the way its row and its preview are.
+    pub(super) fn path_leaf_grab_at(&self, x: f32, y: f32) -> Option<otto_kit::skia::Rect> {
+        let crumbs = self.path_crumbs();
+        crumbs.last().filter(|crumb| !crumb.is_dir)?;
+        let rects = view::path_crumb_rects(&crumbs, self.size.0, self.size.1, self.footer_h());
+        rects
+            .last()
+            .copied()
+            .filter(|rect| rect.contains(otto_kit::skia::Point::new(x, y)))
     }
 
     /// Which crumb the pointer is over, for the hover lighting.
@@ -207,7 +232,7 @@ impl Browser {
                 }
                 let count = self.visible_len(depth);
                 let scroll = self.columns[depth].scroll.offset();
-                let area = view::content_viewport(width, height, ViewMode::Grid);
+                let area = self.grid_cells(width, height);
                 view::grid_cell_at_in(area, &self.recent_sections, x, y, count, scroll)
                     .map(|i| (depth, i))
             }
@@ -261,7 +286,7 @@ impl Browser {
         match self.mode {
             ViewMode::Grid => self.desk_overflow_entry_rect(index).unwrap_or_else(|| {
                 view::grid_cell_rect_in(
-                    view::content_viewport(width, height, ViewMode::Grid),
+                    self.grid_cells(width, height),
                     &self.recent_sections,
                     index,
                     scroll,
@@ -281,6 +306,39 @@ impl Browser {
                 index,
                 scroll,
             ),
+        }
+    }
+}
+
+impl Browser {
+    /// Whether the view scrolls sideways as well as down. The icon grid does
+    /// only while its last column is cut off; the desk never does.
+    pub(super) fn pans(&self) -> bool {
+        match self.mode {
+            ViewMode::Columns | ViewMode::Photos => true,
+            ViewMode::Grid => !self.desk && self.pan.state.scrollable(),
+            _ => false,
+        }
+    }
+
+    /// The icon grid in window coordinates, slid left by the pan: wider than
+    /// the file area when its last column only partly fits. The desk's grid
+    /// is its panel.
+    pub(super) fn grid_cells(&self, width: f32, height: f32) -> otto_kit::skia::Rect {
+        let pan = if self.pans() { self.pan.offset() } else { 0.0 };
+        self.grid_cells_at(width, height, pan)
+    }
+
+    /// [`Self::grid_cells`] before any pan.
+    pub(super) fn grid_cells_unpanned(&self, width: f32, height: f32) -> otto_kit::skia::Rect {
+        self.grid_cells_at(width, height, 0.0)
+    }
+
+    fn grid_cells_at(&self, width: f32, height: f32, pan: f32) -> otto_kit::skia::Rect {
+        if self.desk {
+            view::content_viewport(width, height, ViewMode::Grid)
+        } else {
+            view::grid_area(width, height, pan)
         }
     }
 }

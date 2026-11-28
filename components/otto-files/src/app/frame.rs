@@ -278,8 +278,7 @@ impl Browser {
             panes,
             active: self.active,
             pan: self.pan.offset(),
-            pan_bar: matches!(self.mode, ViewMode::Columns | ViewMode::Photos)
-                .then_some(&self.pan.state),
+            pan_bar: self.pans().then_some(&self.pan.state),
             miller: self.miller_widths(),
             sort: self.sort,
             ascending: self.ascending,

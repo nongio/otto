@@ -67,6 +67,16 @@ impl Placement {
 /// Side of the indicator glyph, in points.
 const INDICATOR_SIZE: f32 = 14.0;
 
+/// Width of the accent ring round a field whose menu is open.
+const OPEN_RING_WIDTH: f32 = 1.5;
+
+/// Stroke width of the indicator glyph, in the Solar set's 24-unit grid.
+///
+/// At [`INDICATOR_SIZE`] the standard glyph weight draws a line about one
+/// point wide; 3.0 gives about 1.75 points, heavier than the field's text so
+/// the arrow reads as something to press.
+const INDICATOR_STROKE_WIDTH: f32 = 3.0;
+
 /// Interaction state, set by the caller from pointer tracking and from
 /// [`super::menu::DropdownMenu::is_open`]. `Open` is distinct from `Pressed`
 /// — the field reads as active for as long as the menu is up, not just for
@@ -136,7 +146,9 @@ pub fn draw_with_icon(
     let disabled = interaction == DropdownInteraction::Disabled;
     let open = interaction == DropdownInteraction::Open;
 
-    let mut bg = theme.fill_tertiary;
+    // No outline: the field's ground alone gives it its shape, so it takes
+    // the secondary fill, the lightest that still holds against white.
+    let mut bg = theme.fill_secondary;
     bg = match interaction {
         DropdownInteraction::Hovered => lighten(bg),
         DropdownInteraction::Pressed => darken(bg),
@@ -151,22 +163,20 @@ pub fn draw_with_icon(
 
     // An open menu keeps the field reading as active the whole time it's up,
     // the way a native pop-up button's border picks up the accent colour
-    // rather than just flashing on the initial click.
-    let (border_color, border_width) = if open {
-        (theme.accent, 1.5)
-    } else {
-        (theme.control_edge, 1.0)
-    };
-    // Stroked inside the field, so its outer edge is the rect's: a centred
-    // stroke would stand half its width proud and the field would read
-    // taller than a segmented control of the same height beside it.
-    let half = border_width / 2.0;
-    let edge = RRect::new_rect_xy(
-        rect.with_inset((half, half)),
-        CORNER_RADIUS - half,
-        CORNER_RADIUS - half,
-    );
-    canvas.draw_rrect(edge, &stroke(border_color, border_width));
+    // rather than just flashing on the initial click. Stroked inside the
+    // field, so its outer edge is the rect's: a centred stroke would stand
+    // half its width proud and the field would read taller than a segmented
+    // control of the same height beside it.
+    if open {
+        let width = OPEN_RING_WIDTH;
+        let half = width / 2.0;
+        let edge = RRect::new_rect_xy(
+            rect.with_inset((half, half)),
+            CORNER_RADIUS - half,
+            CORNER_RADIUS - half,
+        );
+        canvas.draw_rrect(edge, &stroke(theme.accent, width));
+    }
 
     canvas.save();
     canvas.clip_rect(
@@ -206,10 +216,12 @@ pub fn draw_with_icon(
         .render(canvas);
     canvas.restore();
 
+    // The arrow in the value's own ink: a secondary tone at this size reads
+    // as decoration rather than as the thing to press.
     let color = if disabled {
-        scale_alpha(theme.text_secondary, 0.5)
+        scale_alpha(theme.text_primary, 0.5)
     } else {
-        theme.text_secondary
+        theme.text_primary
     };
     draw_indicator(
         canvas,
@@ -230,11 +242,12 @@ pub fn draw_with_icon(
 pub fn draw_indicator(canvas: &Canvas, center: Point, placement: Placement, color: Color) {
     let scale = canvas.local_to_device_as_3x3().scale_x().abs().max(1.0);
     let px = (INDICATOR_SIZE * scale).round() as i32;
-    if let Some(image) = crate::icons::solar_icon(
+    if let Some(image) = crate::icons::solar_icon_with_stroke(
         placement.glyph_name(),
         px,
         crate::icons::SolarStyle::Linear,
         color,
+        INDICATOR_STROKE_WIDTH,
     ) {
         let half = INDICATOR_SIZE / 2.0;
         let dst = Rect::from_ltrb(

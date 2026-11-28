@@ -16,6 +16,15 @@ use smithay_client_toolkit::seat::pointer::PointerEventKind;
 use wayland_client::{backend::ObjectId, protocol::wl_keyboard, Proxy};
 use wayland_protocols::xdg::shell::client::xdg_surface;
 
+thread_local! {
+    /// Every root menu, for [`ContextMenu::route_key`] to find the open one.
+    static MENUS: RefCell<Vec<ContextMenu>> = const { RefCell::new(Vec::new()) };
+    /// The key the runtime has already handed to an open menu, while the app
+    /// is being given the same event: an app that forwards keys to its menu
+    /// itself would otherwise move the highlight twice.
+    static ROUTED_KEY: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
 /// How much of the menu a wheel notch or a finger's travel moves.
 ///
 /// The axis event arrives in the pointer's own units, which land a notch at
@@ -175,6 +184,7 @@ impl ContextMenu {
 
         // Register pointer handler only for root menu
         if register_handler {
+            MENUS.with(|menus| menus.borrow_mut().push(s.clone()));
             s.register_pointer_handler();
             s.register_keyboard_leave_handler();
             s.register_modifiers_handler();
@@ -1615,6 +1625,9 @@ impl ContextMenu {
         if key_state != wl_keyboard::KeyState::Pressed {
             return;
         }
+        if ROUTED_KEY.with(Cell::get) == Some(key) {
+            return;
+        }
         // A slider row the keyboard is on: the arrows across move it, Return
         // and Space press its toggle.
         if let Some(index) = self.selected_slider() {
@@ -2008,6 +2021,39 @@ impl ContextMenu {
         } else {
             BlendMode::Normal
         });
+    }
+
+    /// Hand a key press to the open menu, if there is one, before the app
+    /// sees it: the menu holds the keyboard grab, so the arrows, Return and
+    /// Escape are its keys in every app, whether or not the app forwards
+    /// them. Returns whether a menu took it; the key counts as taken until
+    /// [`Self::end_routed_key`], and a forwarded copy of it does nothing.
+    pub(crate) fn route_key(key: u32) -> bool {
+        let open: Vec<ContextMenu> = MENUS.with(|menus| {
+            menus
+                .borrow()
+                .iter()
+                .filter(|menu| menu.is_visible())
+                .cloned()
+                .collect()
+        });
+        for mut menu in open {
+            menu.handle_key(key, wl_keyboard::KeyState::Pressed);
+            ROUTED_KEY.with(|routed| routed.set(Some(key)));
+        }
+        ROUTED_KEY.with(Cell::get).is_some()
+    }
+
+    /// The app has had the key [`Self::route_key`] gave a menu.
+    pub(crate) fn end_routed_key() {
+        ROUTED_KEY.with(|routed| routed.set(None));
+    }
+
+    /// Whether the key being delivered right now went to an open menu. An app
+    /// that has its own meaning for Escape or the arrows checks this first,
+    /// so closing a menu does not also act on what is behind it.
+    pub fn key_taken() -> bool {
+        ROUTED_KEY.with(Cell::get).is_some()
     }
 
     // === State Access ===

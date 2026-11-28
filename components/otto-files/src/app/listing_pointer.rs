@@ -166,8 +166,7 @@ impl Browser {
                     ViewMode::Grid => match self.desk_overflow_entry_rect(index) {
                         Some(cell) => view::grid_rename_rect_over(cell),
                         None => view::grid_rename_rect(
-                            width,
-                            height,
+                            self.grid_cells(width, height),
                             &self.recent_sections,
                             scroll,
                             index,
@@ -508,7 +507,9 @@ impl Browser {
                         self.path_crumb_hover = hit;
                         self.dirty = true;
                     }
-                    if inside {
+                    // A file picked up off the bar travels like one picked
+                    // up off its row: the drag check below has to see it.
+                    if inside && self.drag_armed.is_none() {
                         AppContext::set_cursor_shape(CursorShape::Default);
                         return Some(After::Next);
                     }
@@ -522,11 +523,15 @@ impl Browser {
                 // and there is nothing to arm. The resize edge along
                 // the window's bottom still wins: it runs under this
                 // strip, and a grab there is a grab of the window.
-                PointerEventKind::Press { button, .. }
+                PointerEventKind::Press { button, serial, .. }
                     if button != BTN_RIGHT
                         && inside
                         && resize::edge_at(Rect::from_wh(width, self.size.1), x, y).is_none() =>
                 {
+                    if self.dnd_enabled() && self.path_leaf_grab_at(x, y).is_some() {
+                        self.drag_armed = Some((x, y, serial));
+                        return Some(After::Next);
+                    }
                     if let Some(path) = self.path_crumb_target(x, y) {
                         // Going to a result's folder is a navigation,
                         // not an abandoned query: the strip closes
@@ -626,7 +631,7 @@ impl Browser {
         self.sync_scroll_metrics();
         let hovered = self.pane_under(x, y);
         let mut moved = self.pan.on_pointer_drag(x, y);
-        if matches!(self.mode, ViewMode::Columns | ViewMode::Photos) {
+        if self.pans() {
             moved |= self.pan.on_pointer_move(x, y);
         } else {
             self.pan.on_pointer_leave();
@@ -874,7 +879,7 @@ impl Browser {
         // pane, crossing the foot of each pane's own gutter,
         // so it is asked first where the two overlap.
         let depth = self.pane_under(x, y);
-        let panning = matches!(self.mode, ViewMode::Columns | ViewMode::Photos);
+        let panning = self.pans();
         if (panning && self.pan.on_pointer_down(x, y))
             || self.columns[depth].scroll.on_pointer_down(x, y)
         {
@@ -1086,13 +1091,23 @@ impl Browser {
         let discrete = vertical.discrete != 0 || horizontal.discrete != 0;
         // One gesture belongs to one axis, chosen by its first
         // delta and kept until it lifts.
-        let pans = matches!(self.mode, ViewMode::Columns | ViewMode::Photos);
+        let pans = self.pans();
         let leading = if pans && dx.abs() > dy.abs() {
             Axis::Horizontal
         } else {
             Axis::Vertical
         };
         let axis = *self.gesture_axis.get_or_insert(leading);
+        // The icon grid pans at most a cell, to finish a cut-off column: it
+        // follows the fingers and stops at its ends, with no fling or bounce.
+        if axis == Axis::Horizontal && self.mode == ViewMode::Grid {
+            if stop || discrete {
+                self.gesture_axis = None;
+            }
+            let moved = self.pan.state.set_offset(self.pan.offset() + dx);
+            self.scroll_moved |= moved;
+            return;
+        }
         let (delta, scroll) = match axis {
             // The stack pans as a whole …
             Axis::Horizontal => (dx, &mut self.pan),

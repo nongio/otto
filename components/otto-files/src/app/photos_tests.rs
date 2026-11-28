@@ -461,7 +461,7 @@ fn the_icon_view_has_a_size_of_its_own() {
     browser.columns[0].scroll.state.set_offset(1_200.0);
     let scroll = browser.columns[0].scroll.offset();
     assert!(scroll > 0.0, "scrolled");
-    let area = view::content_viewport(browser.size.0, browser.content_h(), ViewMode::Grid);
+    let area = browser.grid_cells(browser.size.0, browser.content_h());
     let first =
         view::grid_visible_range_in(area, &browser.recent_sections, 200, scroll, area).start;
     let before = browser.entry_rect(0, first).top;

@@ -28,6 +28,10 @@ impl FilesWindow {
             }
             return;
         }
+        // The right-click menu had the key: it is the menu's, not the listing's.
+        if otto_kit::components::context_menu::ContextMenu::key_taken() {
+            return;
+        }
 
         // A modifier key on its own is not a shortcut and not type-ahead:
         // the state it changed already arrived in `on_modifiers`.

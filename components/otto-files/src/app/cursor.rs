@@ -14,7 +14,7 @@ impl Browser {
         if let Some(step) = self.overflow_panel_row_step() {
             return step;
         }
-        let area = view::content_viewport(self.size.0, self.content_h(), ViewMode::Grid);
+        let area = self.grid_cells_unpanned(self.size.0, self.content_h());
         view::grid_columns_in(area, &self.recent_sections) as i32
     }
 
@@ -141,6 +141,9 @@ impl Browser {
         if viewport.is_empty() {
             return;
         }
+        if self.mode == ViewMode::Grid && self.pans() {
+            self.reveal_grid_column(index);
+        }
         let (top, item_h) = view::item_span_in(
             width,
             height,
@@ -162,6 +165,35 @@ impl Browser {
         // A fling still in the air would undo this on the next tick.
         scroll.stop();
         if scroll.state.set_offset(target) {
+            self.dirty = true;
+        }
+    }
+
+    /// Pan the icon grid sideways to bring the column `index` is in fully
+    /// into view, when that column is the one cut off at the window's edge.
+    fn reveal_grid_column(&mut self, index: usize) {
+        let (width, height) = (self.size.0, self.content_h());
+        let shown = view::content_viewport(width, height, ViewMode::Grid);
+        let cell = view::grid_cell_rect_in(
+            self.grid_cells_unpanned(width, height),
+            &self.recent_sections,
+            index,
+            0.0,
+        );
+        if cell.is_empty() {
+            return;
+        }
+        let (left, right) = (cell.left - shown.left, cell.right - shown.left);
+        let pan = self.pan.offset();
+        let target = if left < pan {
+            left
+        } else if right > pan + shown.width() {
+            right - shown.width()
+        } else {
+            return;
+        };
+        self.pan.stop();
+        if self.pan.state.set_offset(target) {
             self.dirty = true;
         }
     }
