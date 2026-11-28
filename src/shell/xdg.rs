@@ -2026,8 +2026,6 @@ impl<BackendData: Backend> Otto<BackendData> {
                 // Same reason as in `maximize_request`: the state below lands on
                 // the animation's last frame, this flag has to be true now.
                 window.set_is_maximized(maximize);
-                let tiled_left = matches!(zone, TileZone::LeftHalf);
-                let tiled_right = matches!(zone, TileZone::RightHalf);
 
                 let s = toplevel.clone();
                 let w = window.clone();
@@ -2037,7 +2035,11 @@ impl<BackendData: Backend> Otto<BackendData> {
                         let size = animated_client_size(&w, current_size, new_size, p);
                         s.with_pending_state(|state| {
                             if (p - 1.0).abs() < f32::EPSILON {
-                                // Replace any prior maximized/tiled flags with this zone's.
+                                // Replace any prior maximized/tiled flags with this
+                                // zone's. A half-snapped window is still a floating
+                                // one: it keeps its full decoration, as the
+                                // compositor's own titlebar does, so it is not told
+                                // it is tiled. Only the tiling tree's cells are.
                                 state.states.unset(xdg_toplevel::State::Maximized);
                                 state.states.unset(xdg_toplevel::State::TiledLeft);
                                 state.states.unset(xdg_toplevel::State::TiledRight);
@@ -2045,15 +2047,6 @@ impl<BackendData: Backend> Otto<BackendData> {
                                 state.states.unset(xdg_toplevel::State::TiledBottom);
                                 if maximize {
                                     state.states.set(xdg_toplevel::State::Maximized);
-                                } else {
-                                    state.states.set(xdg_toplevel::State::TiledTop);
-                                    state.states.set(xdg_toplevel::State::TiledBottom);
-                                    if tiled_left {
-                                        state.states.set(xdg_toplevel::State::TiledLeft);
-                                    }
-                                    if tiled_right {
-                                        state.states.set(xdg_toplevel::State::TiledRight);
-                                    }
                                 }
                             }
                             state.size = Some(size);
