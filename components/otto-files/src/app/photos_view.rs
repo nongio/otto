@@ -203,7 +203,7 @@ impl Browser {
         if let Some(after) = self.zoom_slider_press(x, y) {
             return Some(after);
         }
-        let rect = view::photos_group_rect(self.size.0);
+        let rect = view::photos_group_rect(self.size.0)?;
         if rect.contains(otto_kit::skia::Point::new(x, y)) {
             return Some(listing_pointer::After::GroupMenu { rect, serial });
         }

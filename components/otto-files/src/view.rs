@@ -79,33 +79,24 @@ fn controls_group() -> WindowControls {
     WindowControls::new().with_size(WindowDecoration::control_size_for(decoration_variant()))
 }
 
-/// How far the window's chrome — the lights, the header's rows and the
-/// sidebar's content — moves up under the decoration the window wears.
-///
-/// A minimal tile draws its lights smaller and closer to the top edge, and
-/// the header and sidebar follow by the same distance so the chrome stays one
-/// aligned block. Under *none* the header keeps its place; only the sidebar
-/// moves, into the row the absent lights leave — see [`sidebar_lift`].
-fn chrome_lift() -> f32 {
-    match decoration_variant() {
-        DecorationVariant::Minimal => {
-            let floating = CONTROLS_INSET + WindowDecoration::CONTROL_SIZE / 2.0;
-            let minimal = WindowDecoration::MINIMAL_HEIGHT / 2.0;
-            floating - minimal
-        }
-        _ => 0.0,
+/// How far the sidebar's content moves up: under a minimal tile, by as much
+/// as the lights rise into the compositor's compact strip; with no lights at
+/// all, into the row they would have taken. The header stays where it is
+/// under every decoration: its control row already sits close to the top
+/// edge, beside the compact strip rather than under it.
+fn sidebar_lift() -> f32 {
+    if !controls_shown() {
+        SIDEBAR_LIFT
+    } else if decoration_variant() == DecorationVariant::Minimal {
+        FLOATING_LIGHTS_CY - WindowDecoration::MINIMAL_HEIGHT / 2.0
+    } else {
+        0.0
     }
 }
 
-/// How far the sidebar's content moves up: with the chrome under a minimal
-/// tile, and into the lights' otherwise empty row when there are none.
-fn sidebar_lift() -> f32 {
-    if controls_shown() {
-        chrome_lift()
-    } else {
-        SIDEBAR_LIFT
-    }
-}
+/// The centre line the sidebar's content was spaced from: the floating
+/// lights' at the corner inset.
+const FLOATING_LIGHTS_CY: f32 = CONTROLS_INSET + WindowDecoration::CONTROL_SIZE / 2.0;
 
 /// What the sidebar gains when the lights' row is empty. Leaves the heading
 /// the same clearance from the top edge that the lights had.
@@ -121,36 +112,44 @@ fn controls_inset() -> f32 {
     }
 }
 
-/// How far down from the window's top edge the leading lights sit. A minimal
-/// tile centres them in the strip the compositor's compact bar is — the
-/// horizontal inset would put them lower than a server-decorated tile's dots
-/// beside it.
+/// How far down from the window's top edge the leading lights sit: centred
+/// on [`LIGHTS_CY`], as Settings' are. A minimal tile centres
+/// them in the strip the compositor's compact bar is instead, to line up
+/// with a server-decorated tile's dots beside it.
 fn controls_top() -> f32 {
     match decoration_variant() {
         DecorationVariant::Minimal => {
             (WindowDecoration::MINIMAL_HEIGHT - WindowDecoration::MINIMAL_CONTROL_SIZE) / 2.0
         }
-        _ => CONTROLS_INSET,
+        _ => LIGHTS_CY - controls_group().size / 2.0,
     }
 }
 
-/// The header's height under the decoration the window wears — [`HEADER_H`]
-/// less whatever the chrome moved up by.
+/// The header's height: [`HEADER_H`], or nothing on the desk.
 fn header_base_h() -> f32 {
     if is_desk() {
         return 0.0;
     }
-    HEADER_H - chrome_lift()
+    HEADER_H
 }
 
-/// The control row's centre line under the decoration the window wears.
+/// The control row's centre line.
 fn control_cy() -> f32 {
-    CONTROL_CY - chrome_lift()
+    CONTROL_CY
 }
 
-/// The picker toolbar's row under the decoration the window wears.
+/// The trailing controls' centre line: the view switcher, the size slider
+/// and the Photos grouping button, a little below the leading row. Beside
+/// the bold title the nav pair reads level with it; alone at the far end,
+/// the controls look high on the same line.
+fn trailing_cy() -> f32 {
+    control_cy() + TRAILING_DROP
+}
+const TRAILING_DROP: f32 = 3.0;
+
+/// The picker toolbar's row.
 fn toolbar_cy() -> f32 {
-    TOOLBAR_CY - chrome_lift()
+    TOOLBAR_CY
 }
 
 /// Full-height sidebar — the header sits beside it, not above.
@@ -493,7 +492,7 @@ fn empty_message(f: &Frame) -> &'static str {
 pub const PREVIEW_W: f32 = 280.0;
 /// The "big header": tall enough for a large title with a subtitle under it,
 /// which is what makes the window read as a document rather than a dialog.
-pub const HEADER_H: f32 = 92.0;
+pub const HEADER_H: f32 = 74.0;
 
 /// The filter strip's height, when it is open: a field on one line with the
 /// air above and below it that keeps it off both the header's hairline and
@@ -564,8 +563,8 @@ const CONTROLS_INSET: f32 = 18.0;
 /// [`controls_top`].
 const MINIMAL_CONTROLS_INSET: f32 = 10.0;
 /// Optical centres of the header's two text lines, within `HEADER_H`.
-const TITLE_CY: f32 = 40.0;
-const SUBTITLE_CY: f32 = 66.0;
+const TITLE_CY: f32 = 25.0;
+const SUBTITLE_CY: f32 = 51.0;
 
 /// Where the title line actually sits. The browser keeps it on [`TITLE_CY`],
 /// under the window controls and beside the nav pair. The Trash window has
@@ -582,7 +581,7 @@ fn title_cy() -> f32 {
     if shell() == Shell::Trash && otto_kit::controls_side::side() == ControlsSide::Left {
         (controls_top() + controls_group().size / 2.0).max(TRASH_BTN_TOP_MIN + SWITCHER_H / 2.0)
     } else {
-        TITLE_CY - chrome_lift()
+        TITLE_CY
     }
 }
 
@@ -619,11 +618,7 @@ fn title_x() -> f32 {
 /// as one block against the sidebar; with no nav pair there is nothing to sit
 /// under, so it lines up with the title.
 fn subtitle_x() -> f32 {
-    if nav_hidden() {
-        title_x()
-    } else {
-        sidebar_w() + CONTENT_PAD
-    }
+    title_x()
 }
 
 /// How much of the header's leading edge the traffic lights claim — nothing
@@ -640,7 +635,7 @@ fn leading_clearance() -> f32 {
 
 /// The picker toolbar's single row, optically centred in the header the way
 /// the browser's two text lines are.
-pub const TOOLBAR_CY: f32 = 52.0;
+pub const TOOLBAR_CY: f32 = 34.0;
 /// The location control's width. Wide enough for a deep directory name and
 /// narrow enough to leave the switcher its corner.
 const LOCATION_W: f32 = 260.0;
@@ -1990,7 +1985,7 @@ pub fn switcher_rect(width: f32) -> Rect {
     let w = SWITCHER_SEG_W * SWITCHER_MODES.len() as f32;
     Rect::from_xywh(
         width - CONTENT_PAD - controls_clearance() - w,
-        control_cy() - SWITCHER_H / 2.0,
+        trailing_cy() - SWITCHER_H / 2.0,
         w,
         SWITCHER_H,
     )
@@ -2008,7 +2003,11 @@ const SWITCHER_SEG_W: f32 = 38.0;
 /// than on its box — so a control lined up with the title's text is visibly
 /// out of line with the controls at the other end of the window.
 const SWITCHER_H: f32 = 26.0;
-const CONTROL_CY: f32 = 37.0;
+const CONTROL_CY: f32 = 27.0;
+/// The leading lights' centre line: Settings' titlebar line, close to the
+/// top edge. The control row sits a little lower, on the title's optical
+/// centre, so the controls read as part of the title line.
+const LIGHTS_CY: f32 = 19.0;
 
 /// How much of the header's trailing edge the traffic lights claim — nothing
 /// at all when they are over at the leading edge.
@@ -2033,7 +2032,7 @@ pub fn window_controls(width: f32) -> WindowControls {
         // its centre line rather than at the window's own corner inset —
         // two things side by side that don't line up read as a mistake.
         ControlsSide::Right => controls
-            .at(width - CONTENT_PAD - group_w, control_cy() - group_h / 2.0)
+            .at(width - CONTENT_PAD - group_w, trailing_cy() - group_h / 2.0)
             .with_reversed(true),
     }
 }
@@ -2075,7 +2074,7 @@ const TRASH_BTN_TOP_MIN: f32 = MINIMAL_CONTROLS_INSET;
 fn trash_actions_cy() -> f32 {
     let cy = match otto_kit::controls_side::side() {
         ControlsSide::Left => title_cy(),
-        ControlsSide::Right => control_cy(),
+        ControlsSide::Right => trailing_cy(),
     };
     cy.max(TRASH_BTN_TOP_MIN + SWITCHER_H / 2.0)
 }
@@ -2177,13 +2176,28 @@ pub const PHOTOS_WALL_SHARE: f32 = 0.85;
 pub const PHOTOS_WALL_MIN: f32 = 800.0;
 
 /// How wide the wall is in a file area `viewport` wide: all the info panel
-/// leaves when that is at least [`PHOTOS_WALL_MIN`], else its share of it.
+/// leaves when that is at least [`PHOTOS_WALL_MIN`], else its share of it,
+/// then widened to take one more column of folder cards when more than half
+/// of one already fits. The panel slides further off to make the room, and
+/// the wall never grows past the file area itself.
 pub fn photos_wall_width(viewport: f32) -> f32 {
     let beside = viewport - PHOTOS_INFO_W;
-    if beside >= PHOTOS_WALL_MIN {
+    let wall = if beside >= PHOTOS_WALL_MIN {
         beside
     } else {
         viewport * PHOTOS_WALL_SHARE
+    };
+    let pitch = FOLDER_CARD_W + PHOTOS_GAP;
+    let columns = (wall - 2.0 * PHOTOS_PAD + PHOTOS_GAP) / pitch;
+    let spare = columns.fract();
+    if columns < 1.0 || spare <= 0.5 {
+        return wall;
+    }
+    let snapped = columns.ceil() * pitch - PHOTOS_GAP + 2.0 * PHOTOS_PAD;
+    if snapped <= viewport {
+        snapped
+    } else {
+        wall
     }
 }
 
@@ -2392,12 +2406,17 @@ fn draw_photos_info(canvas: &Canvas, f: &Frame, data: &PhotosInfoData<'_>) {
     paint.set_anti_alias(true);
     paint.set_color(content_ground());
     canvas.draw_rect(panel, &paint);
-    paint.set_color(theme.fill_tertiary);
+    // A full point wide, not a device hairline: a single physical pixel of
+    // the edge tone reads as barely there on a HiDPI output.
+    paint.set_anti_alias(false);
+    paint.set_color(theme.control_edge);
+    paint.set_stroke_width(1.0);
     canvas.draw_line(
-        Point::new(panel.left, panel.top),
-        Point::new(panel.left, panel.bottom),
+        Point::new(panel.left + 0.5, panel.top),
+        Point::new(panel.left + 0.5, panel.bottom),
         &paint,
     );
+    paint.set_anti_alias(true);
 
     canvas.save();
     canvas.clip_rect(panel, ClipOp::Intersect, true);
@@ -2472,7 +2491,7 @@ fn draw_photos_info(canvas: &Canvas, f: &Frame, data: &PhotosInfoData<'_>) {
             };
             if let Some(label) = label {
                 Label::new(label)
-                    .with_style(styles::CAPTION_1)
+                    .with_style(styles::SUBHEADLINE)
                     .with_color(theme.text_secondary)
                     .centered_at(rect.center_x(), rect.bottom + 12.0)
                     .render(canvas);
@@ -2512,8 +2531,8 @@ pub fn photos_info_runs(panel: Rect, data: &PhotosInfoData<'_>, theme: &Theme) -
     };
     let line = |text: &str, cy: f32| {
         TextRun::at(
-            ellipsize(&styles::CALLOUT.font(), text, room),
-            styles::CALLOUT,
+            ellipsize(&styles::SUBHEADLINE.font(), text, room),
+            styles::SUBHEADLINE,
             theme.text_secondary,
             left,
             cy,
@@ -2857,19 +2876,28 @@ const PHOTOS_SLIDER_W: f32 = 100.0;
 /// that say which way is bigger.
 const PHOTOS_SLIDER_GLYPH: f32 = 22.0;
 const PHOTOS_CONTROLS_GAP: f32 = 12.0;
-/// Below this window width the slider gives its room to the title. Ctrl+=,
-/// Ctrl+- and a pinch still size the tiles.
-const PHOTOS_SLIDER_MIN_WIDTH: f32 = 900.0;
+/// The room the title keeps past its leading edge. A trailing control that
+/// would reach into it is hidden: the size slider first, then the grouping
+/// button. Ctrl+=, Ctrl+- and a pinch still size the tiles, and the View
+/// menu still groups them.
+const HEADER_TITLE_ROOM: f32 = 240.0;
 
-/// The grouping button, left of the view switcher.
-pub fn photos_group_rect(width: f32) -> Rect {
+/// Whether a control starting at `left` leaves the title its room.
+fn clears_title(left: f32) -> bool {
+    left - PHOTOS_CONTROLS_GAP >= title_x() + HEADER_TITLE_ROOM
+}
+
+/// The grouping button, left of the view switcher. `None` when it would
+/// crowd the title.
+pub fn photos_group_rect(width: f32) -> Option<Rect> {
     let switcher = switcher_rect(width);
-    Rect::from_xywh(
+    let rect = Rect::from_xywh(
         switcher.left - PHOTOS_CONTROLS_GAP - PHOTOS_GROUP_W,
         switcher.top,
         PHOTOS_GROUP_W,
         switcher.height(),
-    )
+    );
+    clears_title(rect.left).then_some(rect)
 }
 
 /// The Photos view's size slider's track, left of the grouping button, when
@@ -2880,23 +2908,22 @@ pub fn photos_slider_rect(width: f32) -> Option<Rect> {
 
 /// The size slider's track: left of the grouping button when the view has
 /// one (`grouped`), left of the view switcher when it does not. `None` when
-/// the window is too narrow to spare the room.
+/// it would crowd the title, and whenever the grouping button it sits beside
+/// is hidden.
 pub fn zoom_slider_rect(width: f32, grouped: bool) -> Option<Rect> {
-    if width < PHOTOS_SLIDER_MIN_WIDTH {
-        return None;
-    }
     let beside = if grouped {
-        photos_group_rect(width)
+        photos_group_rect(width)?
     } else {
         switcher_rect(width)
     };
     let right = beside.left - PHOTOS_CONTROLS_GAP - PHOTOS_SLIDER_GLYPH;
-    Some(Rect::from_xywh(
+    let rect = Rect::from_xywh(
         right - PHOTOS_SLIDER_W,
         beside.top,
         PHOTOS_SLIDER_W,
         beside.height(),
-    ))
+    );
+    clears_title(rect.left - PHOTOS_SLIDER_GLYPH).then_some(rect)
 }
 
 /// The slider and the grouping button, with the glyphs either side of the
@@ -2940,10 +2967,10 @@ fn draw_photos_controls(canvas: &Canvas, f: &Frame, controls: PhotosControls) {
             );
         }
     }
-    if let Some(group) = controls.group {
+    if let (Some(group), Some(rect)) = (controls.group, photos_group_rect(f.width)) {
         field::draw_placed(
             canvas,
-            photos_group_rect(f.width),
+            rect,
             group.label(),
             if controls.group_open {
                 DropdownInteraction::Open
@@ -3498,7 +3525,7 @@ fn draw_drag_entry(
 ) {
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
-    let font = styles::BODY_MEDIUM.font();
+    let font = styles::BODY_EMPHASIZED.font();
 
     match mode {
         // A picture picked up out of the wall travels as a grid cell: the
@@ -3588,7 +3615,7 @@ fn draw_drag_entry(
             );
 
             Label::new(name)
-                .with_style(styles::BODY_MEDIUM)
+                .with_style(styles::BODY_EMPHASIZED)
                 .with_color(Color::WHITE)
                 .centered_on(name_x, center_y)
                 .render(canvas);
@@ -3760,10 +3787,10 @@ pub fn pane_viewport(
 
 /// The strip's height. Small: it is a caption on the window, not a control
 /// surface, and every point it takes is a point of listing.
-pub const PATH_BAR_H: f32 = 26.0;
+pub const PATH_BAR_H: f32 = 28.0;
 /// What the trail keeps from the strip's leading and trailing edges.
 const PATH_BAR_PAD: f32 = 12.0;
-const PATH_BAR_ICON: f32 = 14.0;
+const PATH_BAR_ICON: f32 = 15.0;
 /// Icon to its own label.
 const PATH_BAR_GAP: f32 = 5.0;
 /// The chevron cell between one crumb and the next.
@@ -3791,7 +3818,7 @@ pub fn path_bar_rect(width: f32, window_height: f32, footer: f32) -> Rect {
 
 /// One crumb's width: its icon, the gap, and its name.
 fn crumb_w(crumb: &PathCrumb) -> f32 {
-    PATH_BAR_ICON + PATH_BAR_GAP + styles::FOOTNOTE.font().measure_str(&crumb.label, None).0
+    PATH_BAR_ICON + PATH_BAR_GAP + styles::SUBHEADLINE.font().measure_str(&crumb.label, None).0
 }
 
 /// Where each crumb sits, in window coordinates.
@@ -3848,7 +3875,7 @@ pub fn path_crumb_at(
 pub fn path_bar_trail_right(bar: Rect, note: Option<&str>) -> f32 {
     match note {
         Some(note) => {
-            let width = styles::FOOTNOTE.font().measure_str(note, None).0;
+            let width = styles::SUBHEADLINE.font().measure_str(note, None).0;
             bar.right - PATH_BAR_PAD - width - PATH_BAR_PAD
         }
         None => bar.right,
@@ -3880,9 +3907,9 @@ fn draw_path_bar(canvas: &Canvas, f: &Frame) {
     // The selection count, at the trailing end, in the trail's quieter tone:
     // a fact about the listing, not a step through it.
     if let Some(note) = f.path_bar_note.as_deref() {
-        let width = styles::FOOTNOTE.font().measure_str(note, None).0;
+        let width = styles::SUBHEADLINE.font().measure_str(note, None).0;
         Label::new(note)
-            .with_style(styles::FOOTNOTE)
+            .with_style(styles::SUBHEADLINE)
             .with_color(theme.text_secondary)
             .centered_on(bar.right - PATH_BAR_PAD - width, bar.center_y())
             .render(canvas);
@@ -3944,9 +3971,9 @@ fn draw_path_bar(canvas: &Canvas, f: &Frame) {
 
         Label::new(&crumb.label)
             .with_style(if leading {
-                styles::FOOTNOTE
+                styles::SUBHEADLINE
             } else {
-                styles::FOOTNOTE_EMPHASIZED
+                styles::SUBHEADLINE_EMPHASIZED
             })
             .with_color(tone)
             .centered_on(rect.left + PATH_BAR_ICON + PATH_BAR_GAP, rect.center_y())
@@ -4827,8 +4854,8 @@ pub fn draw(canvas: &Canvas, f: &Frame) {
 
     match f.mode {
         ViewMode::List => {
-            draw_column_strip(canvas, f);
             draw_list(canvas, f);
+            draw_column_strip(canvas, f);
         }
         // The column stack is on surfaces of its own; see
         // [`crate::pane_surfaces`].
@@ -5909,11 +5936,28 @@ fn draw_solar_glyph(canvas: &Canvas, name: &str, center: Point, size: f32, color
 fn draw_sidebar(canvas: &Canvas, f: &Frame) {
     let theme = f.theme;
 
+    // Set like the header's subtitle, the item count, so the two quiet
+    // lines at the top of the window read as one voice.
     Label::new(otto_kit::t!("files-places"))
-        .with_style(styles::SUBHEADLINE_EMPHASIZED)
-        .with_color(theme.text_tertiary)
+        .with_style(styles::SUBHEADLINE)
+        .with_color(if f.focused {
+            theme.text_secondary
+        } else {
+            theme.text_tertiary
+        })
         .centered_on(20.0, 54.0 - sidebar_lift())
         .render(canvas);
+
+    // A hairline down the sidebar's edge, from the titlebar to the bottom.
+    let mut edge = Paint::default();
+    edge.set_color(theme.fill_tertiary);
+    edge.set_stroke_width(1.0);
+    let edge_x = sidebar_w() - 0.5;
+    canvas.draw_line(
+        Point::new(edge_x, 0.0),
+        Point::new(edge_x, f.window_h()),
+        &edge,
+    );
 
     let dragging = f.dragging_place.map(|drag| drag.index);
     for (i, place) in f.places.iter().enumerate() {
@@ -5968,12 +6012,9 @@ pub fn place_ghost_rect(drag: PlaceDragFrame, count: usize) -> Rect {
 
 /// A place's icon and label, in `rect`.
 fn draw_place_content(canvas: &Canvas, theme: &Theme, place: &Place, rect: Rect, selected: bool) {
-    // A selected place reads white on the selection, like its label.
-    let tone = if selected {
-        Color::WHITE
-    } else {
-        theme.text_secondary
-    };
+    // Place icons wear the accent, as Settings' sidebar does; a selected
+    // place reads white on the selection, like its label.
+    let tone = if selected { Color::WHITE } else { theme.accent };
     if let Some(image) = icons::cached_glyph_chain(
         &[place.icon.as_str(), "folder"],
         device_px(canvas, 16.0),
@@ -6062,7 +6103,7 @@ fn draw_header(canvas: &Canvas, f: &Frame) {
             .render(canvas);
 
         Label::new(&f.subtitle)
-            .with_style(styles::CALLOUT)
+            .with_style(styles::SUBHEADLINE)
             .with_color(if f.focused {
                 theme.text_secondary
             } else {
@@ -6302,8 +6343,21 @@ fn draw_nav_buttons(canvas: &Canvas, f: &Frame) {
 
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
-    paint.set_color(theme.fill_tertiary);
+    // The segmented control's recessed track, so the two ends of the header
+    // read as one family.
+    paint.set_color(theme.control_track);
     canvas.draw_rrect(RRect::new_rect_xy(group, NAV_RADIUS, NAV_RADIUS), &paint);
+    // And the raised pill's hairline, so the capsule holds its edge on the
+    // header's ground.
+    let mut edge = Paint::default();
+    edge.set_anti_alias(true);
+    edge.set_style(otto_kit::skia::PaintStyle::Stroke);
+    edge.set_stroke_width(1.0);
+    edge.set_color(theme.control_edge);
+    canvas.draw_rrect(
+        RRect::new_rect_xy(group.with_inset((0.5, 0.5)), NAV_RADIUS - 0.5, NAV_RADIUS - 0.5),
+        &edge,
+    );
 
     // The held half darkens for as long as it is down. A disabled half is
     // never armed, so nothing here has to check whether it can go anywhere.
@@ -6333,7 +6387,6 @@ fn draw_nav_buttons(canvas: &Canvas, f: &Frame) {
         nav_back_rect(),
         NavButton::Back,
         f.can_go_back,
-        f.nav_pressed == Some(NavButton::Back),
     );
     draw_nav_button(
         canvas,
@@ -6341,7 +6394,6 @@ fn draw_nav_buttons(canvas: &Canvas, f: &Frame) {
         nav_forward_rect(),
         NavButton::Forward,
         f.can_go_forward,
-        f.nav_pressed == Some(NavButton::Forward),
     );
 }
 
@@ -6366,14 +6418,14 @@ fn draw_nav_button(
     rect: Rect,
     button: NavButton,
     enabled: bool,
-    pressed: bool,
 ) {
-    let color = match (enabled, pressed) {
-        // Held: the arrow comes forward with the fill under it, so the press
-        // reads at a glance rather than as a faint change of ground.
-        (true, true) => theme.text_primary,
-        (true, false) => theme.text_secondary,
-        (false, _) => theme.text_tertiary,
+    // Primary ink when there is somewhere to go, as the segmented control's
+    // segments are, and a faint tertiary when there isn't, so the two read
+    // apart at a glance; the press shows in the darker ground under the arrow.
+    let color = if enabled {
+        theme.text_primary
+    } else {
+        theme.text_tertiary
     };
     // Otto's own arrow; the kit's drawn chevron stands in without the set.
     let (glyph, chevron) = match button {
@@ -6960,7 +7012,7 @@ pub fn draw_folder_card(
         .render(canvas);
     if let Some(modified) = entry.modified {
         Label::new(model::format_time(modified))
-            .with_style(styles::FOOTNOTE)
+            .with_style(styles::SUBHEADLINE)
             .with_color(secondary)
             .centered_on(name_x, name_cy + 18.0)
             .render(canvas);
@@ -7049,7 +7101,7 @@ fn draw_photo_card(
     if entry.is_symlink {
         draw_link_badge(canvas, icon, cut);
     }
-    let style = styles::FOOTNOTE;
+    let style = styles::SUBHEADLINE;
     let name = ellipsize(&style.font(), &entry.name, tile.width() - 16.0);
     Label::new(name)
         .with_style(style)
@@ -7088,7 +7140,7 @@ fn draw_photo_caption(canvas: &Canvas, entry: &Entry, tile: Rect) {
         paint.set_shader(shader);
         canvas.draw_rect(shade, &paint);
     }
-    let style = styles::FOOTNOTE_EMPHASIZED;
+    let style = styles::SUBHEADLINE_EMPHASIZED;
     let name = ellipsize(&style.font(), &entry.name, tile.width() - 16.0);
     Label::new(name)
         .with_style(style)
@@ -7163,7 +7215,7 @@ fn draw_grid_headers(
         canvas.draw_rect(placed, &paint);
 
         Label::new(text.as_str())
-            .with_style(styles::SUBHEADLINE_EMPHASIZED)
+            .with_style(styles::HEADLINE)
             .with_color(theme.text_secondary)
             .centered_on(placed.left + 2.0, placed.center_y() + 3.0)
             .render(canvas);
@@ -7434,7 +7486,7 @@ fn draw_grid_caption(
             GRID_LABEL_LINE
         };
         Label::new(folder)
-            .with_style(styles::FOOTNOTE)
+            .with_style(styles::SUBHEADLINE)
             .with_color(theme.text_tertiary)
             .centered_at(cell.center_x(), label_center_y + used + GRID_LABEL_LINE)
             .render(canvas);
@@ -7489,7 +7541,7 @@ pub use otto_kit::typography::ellipsize;
 /// The width the Name column needs to show every given name in full — what a
 /// double-click on the Name/Size divider fits it to, the way Finder does.
 pub fn widest_name(names: impl Iterator<Item = impl AsRef<str>>) -> f32 {
-    let font = styles::BODY_MEDIUM.font();
+    let font = styles::BODY_EMPHASIZED.font();
     names.fold(0.0f32, |max, name| {
         max.max(font.measure_str(name.as_ref(), None).0)
     })
@@ -7524,7 +7576,7 @@ fn draw_column_strip(canvas: &Canvas, f: &Frame) {
             .with_color(if active {
                 theme.text_primary
             } else {
-                theme.text_tertiary
+                theme.text_secondary
             })
             .centered_on(x, cy)
             .render(canvas);
@@ -7543,6 +7595,22 @@ fn draw_column_strip(canvas: &Canvas, f: &Frame) {
             builder.close();
             canvas.draw_path(&builder.detach(), &paint);
         }
+    }
+
+    // The same light shadow the path bar casts, here cast down onto the rows
+    // scrolling under the strip.
+    let edge = header_h() + COLUMNS_H;
+    if let Some(shader) = otto_kit::skia::gradient_shader::linear(
+        (Point::new(0.0, edge), Point::new(0.0, edge + 6.0)),
+        [Color::from_argb(10, 0, 0, 0), Color::from_argb(0, 0, 0, 0)].as_slice(),
+        None,
+        otto_kit::skia::TileMode::Clamp,
+        None,
+        None,
+    ) {
+        let mut shade = Paint::default();
+        shade.set_shader(shader);
+        canvas.draw_rect(Rect::from_ltrb(sidebar_w(), edge, f.width, edge + 6.0), &shade);
     }
 
     let mut paint = Paint::default();
@@ -7625,10 +7693,10 @@ fn draw_list(canvas: &Canvas, f: &Frame) {
 
         if f.renaming != Some((depth, index)) {
             let name_x = rect.left + CONTENT_PAD + ICON_SIZE + 10.0;
-            let name_font = styles::BODY_MEDIUM.font();
+            let name_font = styles::BODY_EMPHASIZED.font();
             let name = ellipsize(&name_font, &entry.name, size_x - 12.0 - name_x);
             Label::new(name)
-                .with_style(styles::BODY_MEDIUM)
+                .with_style(styles::BODY_EMPHASIZED)
                 .with_color(if cut {
                     dim_color(text_color)
                 } else {
@@ -9125,13 +9193,13 @@ pub fn draw_open_pulse(canvas: &Canvas, f: &Frame) {
             draw_entry_icon(canvas, entry, icon.left, icon.center_y(), false, thumb);
 
             let name_x = icon.right + if f.mode == ViewMode::List { 10.0 } else { 8.0 };
-            let font = styles::BODY_MEDIUM.font();
+            let font = styles::BODY_EMPHASIZED.font();
             Label::new(ellipsize(
                 &font,
                 &entry.name,
                 (rect.right - 12.0 - name_x).max(20.0),
             ))
-            .with_style(styles::BODY_MEDIUM)
+            .with_style(styles::BODY_EMPHASIZED)
             .with_color(text_color)
             .centered_on(name_x, rect.center_y())
             .render(canvas);
@@ -9975,17 +10043,15 @@ mod geometry_tests {
     /// harness's threads. `search_band` is global for the same reason, so this
     /// restores it too.
     #[test]
-    fn the_headers_controls_all_sit_on_one_line() {
-        // The nav pair at one end of the header and the view switcher at the
-        // other are read against each other across the window, where a few
-        // points of difference is plainly visible. They were three apart,
-        // because the arrows were centred on the title's text rather than on
-        // the line the other controls share.
+    fn the_trailing_controls_sit_a_set_step_below_the_nav_pair() {
+        // The nav pair rides the title's optical centre; the trailing
+        // controls sit a fixed step lower. Read against each other across the
+        // window, any drift from that step is plainly visible.
         for width in [720.0_f32, 1440.0] {
             let nav = nav_group_rect();
             let switcher = switcher_rect(width);
             assert_eq!(
-                nav.center_y(),
+                nav.center_y() + TRAILING_DROP,
                 switcher.center_y(),
                 "nav {nav:?} vs switcher {switcher:?} at {width}"
             );

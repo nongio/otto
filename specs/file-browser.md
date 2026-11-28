@@ -88,13 +88,16 @@ A client-decorated toplevel. Layout:
   control, a new-folder action, an action menu, and a search field.
   Its glyphs (the back/forward arrows, the view switcher's segments, New
   Folder) are Otto's own from the Solar set, never the theme's; the browser
-  and the file picker draw the same toolbar. The view switcher is the kit's
+  and the file picker draw the same toolbar. Back/forward is one capsule on
+  the segmented control's track, split down the middle, its arrows in the primary text tone while
+  there is somewhere to go and the tertiary tone when there isn't. The view switcher is the kit's
   segmented control: the current view raised on a light pill with a soft
   shadow under it.
 - **Path bar** — a breadcrumb strip along the **bottom** edge, spelling out
   where the selection is. See [The path bar](#the-path-bar).
-  Its icons, like the sidebar's, are Otto's own glyphs (the Solar set) in
-  the text tone, falling back to the theme's for a place the set lacks.
+  Its icons are Otto's own glyphs (the Solar set) in the text tone, falling
+  back to the theme's for a place the set lacks. The sidebar uses the same
+  glyphs in the accent colour, and white on the selected place.
   Entries in the listing keep the theme's type icons, folders included.
 - **Sidebar** — places: Recent, home, the XDG user directories that exist,
   and whatever the user has added (see [The sidebar's
@@ -150,9 +153,34 @@ below the header is opaque: a wall of small text needs one flat ground.
 The **traffic lights** sit at whichever end of the window the desktop's
 `window_controls_side` setting names — see
 [window-decorations](window-decorations.md). At the leading end they sit in
-the window's top corner, over the sidebar. At the trailing end they share the
-header band with the view switcher, so they take the switcher's centre line
-and the switcher steps left to clear them.
+the window's top-left corner, over the sidebar, close to the top edge on the
+line Settings puts its lights on. The back/forward pair sits just below that,
+on the title's optical centre; the size slider, the Photos grouping button and
+the view switcher at the trailing end sit a little lower again. At the
+trailing end they share the header band with the view switcher, so they take
+the switcher's centre line and the switcher steps left to clear them. Under a
+minimal tile the lights centre in the compact strip instead, so they line up
+with the compositor's bar. Only a tile in a tiled workspace is compact; a
+window half-snapped on a floating workspace keeps its full header.
+
+**When the header is too narrow**, the trailing controls give way rather than
+run into the title: the size slider goes first, then the Photos grouping
+button. Each is hidden once it would come within a title's width of the
+title's leading edge.
+
+**The window uses three text sizes**: 22 points for the title, 13 for names
+and section headings (file names semibold in every view),
+and 11 for everything secondary — the item count, the sidebar's "Places",
+the column names, the list's detail columns, the path bar, captions and the
+info panel. Only the count badges are smaller. The item count sits under the
+title's text, and "Places" wears the count's tone.
+
+**Edges are drawn, not implied.** A hairline runs down the sidebar's edge
+from the titlebar to the bottom, and a darker one, a full point wide, divides
+the Photos info panel from the wall. The header casts a light shadow down onto
+the file area and the path bar a matching one up onto it; in the list view the
+header's shadow moves to the bottom of the column-name strip, whose names are
+in the secondary tone rather than the tertiary.
 
 An **unfocused window steps back**: the title and subtitle drop a step down
 the text scale, the traffic lights go gray, the accent is muted almost to
@@ -986,7 +1014,8 @@ From the top: the folders, then the pictures, then everything else.
 - **Everything else** — files that are not pictures — follows in a last
   "Other Files" section, as square tiles with their icon and name.
 - **Size**: the slider sits left of the grouping button, between a small and
-  a large picture glyph, and gives its room up below a 900-point window.
+  a large picture glyph, and gives its room up when the header is too narrow
+  for it (see the header above).
   Ctrl+= and Ctrl+- step it by 20 points, and a two-finger pinch over the
   wall scales it (a pinch with Peek open still zooms Peek). The size and the
   grouping are remembered (see below).
@@ -1012,7 +1041,9 @@ From the top: the folders, then the pictures, then everything else.
 - **Info panel**: a 320-point panel is docked along the right of the file
   area for as long as the view is Photos, and the wall is packed into what it
   leaves — it does not come and go with the selection, so selecting nothing
-  moves. It takes the preview column's decode rather than one of its own.
+  moves. Folder cards are not left with a wide empty margin: when the room
+  left over is more than half a card column, the wall takes one more column
+  and the view pans sideways to bring the info panel in. It takes the preview column's decode rather than one of its own.
   - Nothing selected: the folder's name and the header's count ("36 images,
     2 folders").
   - One file: the picture fitted into a rounded stage, the name, the kind and

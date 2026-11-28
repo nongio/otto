@@ -144,6 +144,11 @@ impl Scene {
         let header = new_layer("files-header");
         let footer = new_layer("files-footer");
         let path_bar = new_layer("files-path-bar");
+        // A light shadow cast up onto the file area, so the strip reads as a
+        // shelf over the listing rather than a line ruled across it.
+        path_bar.set_shadow_color(LayerColor::new_rgba(0.0, 0.0, 0.0, 0.04), None);
+        path_bar.set_shadow_offset(LayerPoint { x: 0.0, y: -1.0 }, None);
+        path_bar.set_shadow_radius(6.0_f32, None);
         let content = new_layer("files-content");
 
         // Header last: it overlaps nothing, but it is the panel drawn over the
@@ -343,6 +348,15 @@ impl Scene {
             (f.width - sidebar_w).max(0.0),
             header_h,
         );
+        // The path bar's light shadow, cast down onto the files. In List the
+        // column strip draws its own below the column names instead, since
+        // the header's would fall across them.
+        let header_shadow = if f.mode == ViewMode::List { 0.0 } else { 0.04 };
+        self.header
+            .set_shadow_color(LayerColor::new_rgba(0.0, 0.0, 0.0, header_shadow), None);
+        self.header
+            .set_shadow_offset(LayerPoint { x: 0.0, y: 1.0 }, None);
+        self.header.set_shadow_radius(6.0_f32, None);
         let content = content_rect(f);
         place(
             &self.content,
@@ -479,7 +493,7 @@ impl Row {
 
         if !self.renaming {
             Label::new(&self.name)
-                .with_style(styles::BODY_MEDIUM)
+                .with_style(styles::BODY_EMPHASIZED)
                 .with_color(self.text_color)
                 .centered_on(14.0 + view::ICON_SIZE + 8.0, rect.center_y())
                 .render(canvas);
@@ -505,7 +519,7 @@ impl Row {
 
 fn build_rows(pane: &PaneData<'_>, range: (usize, usize), f: &Frame, depth: usize) -> Vec<Row> {
     let width = f.miller.width(depth);
-    let font = styles::BODY_MEDIUM.font();
+    let font = styles::BODY_EMPHASIZED.font();
     let active = depth == f.active;
 
     (range.0..range.1)
