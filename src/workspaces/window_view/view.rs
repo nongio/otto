@@ -58,6 +58,10 @@ pub struct WindowView {
     /// The hairline a tile wears when it has no bar at all — see
     /// [`WindowView::set_tile_border`]. Hidden for every other window.
     pub border_layer: layers::prelude::Layer,
+    /// The lit edge of a window whose client asked for a frame: drawn over
+    /// the whole surface tree, so the panes a window stacks inside it never
+    /// cover it. See [`WindowView::set_lit_edge`].
+    pub edge_layer: layers::prelude::Layer,
     pub mirror_layer: layers::prelude::Layer,
 
     pub genie_effect: GenieEffect,
@@ -77,6 +81,9 @@ pub struct WindowView {
     /// The decoration layer is currently drawing a tile's hairline border
     /// rather than a titlebar — see [`WindowView::set_tile_border`].
     tile_border: Arc<AtomicBool>,
+    /// What the lit edge was last drawn for: width, height and radius in
+    /// physical pixels, and whether the scheme was dark.
+    lit_edge: Arc<std::sync::Mutex<Option<(u32, u32, u32, bool)>>>,
 }
 
 impl WindowView {
@@ -127,7 +134,16 @@ impl WindowView {
 
         let _ = layers_engine.append_layer(&shadow_layer, layer.id());
         let _ = layers_engine.append_layer(&content_layer, layer.id());
+        let edge_layer = layers_engine.new_layer();
+        edge_layer.set_layout_style(taffy::Style {
+            position: taffy::Position::Absolute,
+            ..Default::default()
+        });
+        edge_layer.set_hidden(true);
+        edge_layer.set_pointer_events(false);
+
         let _ = layers_engine.append_layer(&decoration_layer, layer.id());
+        let _ = layers_engine.append_layer(&edge_layer, layer.id());
         let _ = layers_engine.append_layer(&border_layer, layer.id());
 
         let base_rect = WindowViewBaseModel {
@@ -165,6 +181,7 @@ impl WindowView {
             content_layer,
             decoration_layer,
             border_layer,
+            edge_layer,
             shadow_layer,
             genie_effect,
             mirror_layer,
@@ -174,6 +191,7 @@ impl WindowView {
             minimize_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             is_unmapped: Arc::new(AtomicBool::new(false)),
             tile_border: Arc::new(AtomicBool::new(false)),
+            lit_edge: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -237,6 +255,54 @@ impl WindowView {
         }
         self.border_layer
             .set_border_color(color, Transition::ease_out_quad(TILE_BORDER_FADE));
+    }
+
+    /// The lit edge around a framed window, or none.
+    ///
+    /// `radius_px` is the frame's corner radius when the client asked for a
+    /// frame (otto-kit windows do) and `None` otherwise. The edge is otto-kit's
+    /// [`control_edge`](otto_kit::components::control_edge), the one menus and
+    /// palettes wear, so a window and what it opens are edged alike.
+    ///
+    /// `w_px` and `h_px` are the window box in physical pixels. Repainted only
+    /// when the box, the radius or the scheme changes.
+    pub fn set_lit_edge(&self, radius_px: Option<f32>, w_px: f32, h_px: f32) {
+        let mut last = self.lit_edge.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(radius_px) = radius_px else {
+            if last.take().is_some() {
+                self.edge_layer.set_hidden(true);
+            }
+            return;
+        };
+        let dark = crate::theme::kit_theme().is_dark();
+        let key = (
+            w_px.round() as u32,
+            h_px.round() as u32,
+            radius_px.round() as u32,
+            dark,
+        );
+        if *last == Some(key) {
+            return;
+        }
+        *last = Some(key);
+
+        let scale = Config::with(|c| c.screen_scale) as f32;
+        self.edge_layer.set_hidden(false);
+        self.edge_layer
+            .set_size(layers::types::Size::points(w_px, h_px), None);
+        self.edge_layer
+            .set_draw_content(move |canvas: &skia::Canvas, w: f32, h: f32| {
+                let rect = skia::Rect::from_wh(w, h);
+                otto_kit::components::control_edge::draw(
+                    canvas,
+                    rect,
+                    radius_px,
+                    otto_kit::theme::Theme::HAIRLINE_WIDTH * scale.max(1.0),
+                    1.0,
+                    &crate::theme::kit_theme(),
+                );
+                rect
+            });
     }
 
     /// Fade the titlebar's material between its frosted and its opaque form.
