@@ -210,7 +210,7 @@ impl Shape {
         };
         let (width, height) = match self {
             Self::Picture(width, height) if width > 0.0 && height > 0.0 => {
-                let chrome = chrome::chrome_h(Default::default());
+                let chrome = chrome::HEADER_H;
                 let pad = 2.0 * otto_kit::preview::IMAGE_PADDING;
                 let room = (limit.0 - pad, limit.1 - chrome - pad);
                 let scale = (room.0 / width).min(room.1 / height).clamp(0.0, 1.0);
@@ -250,7 +250,7 @@ mod tests {
     fn a_screen_sized_picture_keeps_its_shape_inside_the_limit() {
         let (width, height) = Shape::Picture(2880.0, 1920.0).opening_size(Some((1440.0, 900.0)));
         assert!(width <= 1440.0 * BOUNDS_SHARE.0 && height <= 900.0 * BOUNDS_SHARE.1);
-        let chrome = chrome::chrome_h(Default::default());
+        let chrome = chrome::HEADER_H;
         let pad = 2.0 * otto_kit::preview::IMAGE_PADDING;
         let aspect = (width - pad) / (height - chrome - pad);
         assert!((aspect - 1.5).abs() < 0.01, "aspect {aspect}");

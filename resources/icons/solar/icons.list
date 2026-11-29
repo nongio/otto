@@ -24,6 +24,7 @@ otto-mark-symbolic          cursor                  linear bold
 otto-show-marks-symbolic    eye                     linear bold
 otto-pen-symbolic           pen                     linear bold
 otto-highlight-symbolic     paint-brush             linear bold
+otto-markup-symbolic        pen-new-square          linear bold
 otto-underline-symbolic     text-underline          linear bold
 otto-strikeout-symbolic     text-cross              linear bold
 otto-text-symbolic          text-square             linear bold

@@ -177,6 +177,11 @@ impl Stamp {
             modified: metadata.modified().ok(),
         })
     }
+
+    /// The file's size in bytes.
+    pub fn bytes(self) -> u64 {
+        self.len
+    }
 }
 
 /// Where the view is in the content: kept across a reload, so a file edited
@@ -336,7 +341,7 @@ impl Viewer {
 
     /// The box the preview is drawn in.
     pub fn content(&self) -> Rect {
-        let mut content = chrome::content_rect(self.size.0, self.size.1, self.variant);
+        let mut content = chrome::content_rect(self.size.0, self.size.1);
         if self.markup.is_some() {
             content.top = (content.top + crate::editing::STRIP_H).min(content.bottom - 1.0);
         }
@@ -464,7 +469,7 @@ impl Viewer {
         if !self.chat_open {
             return None;
         }
-        let full = chrome::content_rect(self.size.0, self.size.1, self.variant);
+        let full = chrome::content_rect(self.size.0, self.size.1);
         Some(Rect::from_ltrb(
             (full.right - self.chat_w).max(full.left),
             full.top,
@@ -484,7 +489,7 @@ impl Viewer {
     /// narrows, within its limits and leaving the document some room, and
     /// the document keeps its place.
     pub fn resize_chat_to(&mut self, x: f32) {
-        let full = chrome::content_rect(self.size.0, self.size.1, self.variant);
+        let full = chrome::content_rect(self.size.0, self.size.1);
         let widest = (full.width() - crate::chat::MIN_DOCUMENT)
             .clamp(crate::chat::MIN_WIDTH, crate::chat::MAX_WIDTH);
         let width = (full.right - x).clamp(crate::chat::MIN_WIDTH, widest);
@@ -547,7 +552,7 @@ impl Viewer {
         if !self.sidebar_open() {
             return None;
         }
-        let full = chrome::content_rect(self.size.0, self.size.1, self.variant);
+        let full = chrome::content_rect(self.size.0, self.size.1);
         let rect = Rect::from_ltrb(
             full.left,
             full.top,
@@ -815,15 +820,19 @@ impl Viewer {
         chrome::toolbar_layout(
             self.size.0,
             self.variant,
-            self.page_status().is_some(),
-            self.has_pages(),
-            self.versions
-                .as_ref()
-                .is_some_and(|versions| versions.len() > 1)
-                || self.can_undo_edit()
-                || self.can_redo_edit(),
-            self.editable(),
-            self.unsaved(),
+            otto_kit::controls_side::side(),
+            chrome::ToolSet {
+                paged: self.page_status().is_some(),
+                sidebar: self.has_pages(),
+                versions: self
+                    .versions
+                    .as_ref()
+                    .is_some_and(|versions| versions.len() > 1)
+                    || self.can_undo_edit()
+                    || self.can_redo_edit(),
+                markup: self.editable(),
+                unsaved: self.unsaved(),
+            },
         )
     }
 

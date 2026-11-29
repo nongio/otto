@@ -42,14 +42,16 @@ use crate::edit_queue::{Base, Failure, Job, Kind, Ledger, Outcome, Past, Queue};
 use crate::marks::Frame;
 use crate::viewer::{Stamp, Viewer};
 
-/// The markup strip's height, under the toolbar.
-pub const STRIP_H: f32 = 36.0;
-/// A tool button in the strip.
-const BUTTON: f32 = 28.0;
-/// Between two buttons of one group.
-const GAP: f32 = 2.0;
+/// The markup strip's height, under the header.
+pub const STRIP_H: f32 = 42.0;
+/// A tool button in the strip, as big as the header's.
+const BUTTON: f32 = crate::chrome::BUTTON;
 /// A colour swatch's diameter.
-const SWATCH: f32 = 16.0;
+const SWATCH: f32 = 20.0;
+/// The room each swatch takes in the row.
+const SWATCH_CELL: f32 = 28.0;
+/// From the window's edges to the strip's controls.
+const STRIP_EDGE: f32 = 12.0;
 /// How far a drawn stroke's points must be apart to be kept, in points on
 /// screen.
 const STEP: f32 = 1.5;
@@ -134,6 +136,8 @@ pub enum StripHit {
 #[derive(Debug, Clone)]
 pub struct StripLayout {
     pub rect: Rect,
+    /// The capsule the tools sit on, and the seam after the selection tool.
+    pub group: crate::chrome::Group,
     pub tools: Vec<(MarkupTool, Rect)>,
     pub colors: Vec<(usize, Rect)>,
     pub delete: Rect,
@@ -152,29 +156,35 @@ impl StripLayout {
     }
 }
 
-/// Lay the strip out under the toolbar, `top` being the toolbar's bottom.
+/// Lay the strip out under the header, `top` being the header's bottom.
 pub fn strip_layout(width: f32, top: f32) -> StripLayout {
     let rect = Rect::from_xywh(0.0, top, width, STRIP_H);
     let y = top + (STRIP_H - BUTTON) / 2.0;
-    let mut x = 10.0;
+    let mut x = STRIP_EDGE;
     let mut tools = Vec::new();
+    let mut seams = Vec::new();
     for (index, tool) in MarkupTool::ALL.into_iter().enumerate() {
         // The selection tool apart from the ones that add to the page.
         if index == 1 {
-            x += GAP * 4.0;
+            seams.push(x);
         }
         tools.push((tool, Rect::from_xywh(x, y, BUTTON, BUTTON)));
-        x += BUTTON + GAP;
+        x += BUTTON;
     }
-    x += GAP * 6.0;
+    let group = crate::chrome::Group {
+        rect: Rect::from_ltrb(STRIP_EDGE, y, x, y + BUTTON),
+        seams,
+    };
+    x += 10.0;
     let mut colors = Vec::new();
     for index in 0..COLORS.len() {
-        colors.push((index, Rect::from_xywh(x, y, BUTTON - 6.0, BUTTON)));
-        x += BUTTON - 6.0;
+        colors.push((index, Rect::from_xywh(x, y, SWATCH_CELL, BUTTON)));
+        x += SWATCH_CELL;
     }
-    let delete = Rect::from_xywh(width - 10.0 - BUTTON, y, BUTTON, BUTTON);
+    let delete = Rect::from_xywh(width - STRIP_EDGE - BUTTON, y, BUTTON, BUTTON);
     StripLayout {
         rect,
+        group,
         tools,
         colors,
         delete,
@@ -494,7 +504,7 @@ impl Viewer {
     /// The markup strip, when it shows.
     pub fn strip(&self) -> Option<StripLayout> {
         self.markup?;
-        let top = crate::chrome::chrome_h(self.variant);
+        let top = crate::chrome::HEADER_H;
         Some(strip_layout(self.size.0, top))
     }
 
@@ -1842,12 +1852,16 @@ pub fn draw(canvas: &Canvas, viewer: &Viewer, frames: &[Frame], theme: &Theme) {
 
 /// Paint the markup strip under the toolbar.
 pub fn draw_strip(canvas: &Canvas, viewer: &Viewer, theme: &Theme, ground: Color) {
+    use crate::chrome::{draw_button, draw_capsule, ButtonState};
     let Some(strip) = viewer.strip() else {
         return;
     };
+    // A tray a shade under the header it hangs from.
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
     paint.set_color(ground);
+    canvas.draw_rect(strip.rect, &paint);
+    paint.set_color(theme.fill_quaternary);
     canvas.draw_rect(strip.rect, &paint);
     paint.set_color(theme.fill_tertiary);
     canvas.draw_rect(
@@ -1860,38 +1874,31 @@ pub fn draw_strip(canvas: &Canvas, viewer: &Viewer, theme: &Theme, ground: Color
         &paint,
     );
     let hovered = viewer.pointer.and_then(|at| strip.hit(at));
+    draw_capsule(canvas, theme, &strip.group);
     for (tool, rect) in &strip.tools {
-        let on = viewer.markup == Some(*tool);
-        let over = hovered == Some(StripHit::Tool(*tool));
-        if on || over {
-            paint.set_color(if on {
-                theme.fill_tertiary
-            } else {
-                theme.fill_quaternary
-            });
-            canvas.draw_rrect(RRect::new_rect_xy(*rect, 6.0, 6.0), &paint);
-        }
-        let color = if on || over {
-            theme.text_primary
-        } else {
-            theme.text_secondary
+        let state = ButtonState {
+            enabled: true,
+            hovered: hovered == Some(StripHit::Tool(*tool)),
+            held: false,
+            on: viewer.markup == Some(*tool),
         };
+        draw_button(canvas, theme, *rect, state);
         draw_tool_glyph(
             canvas,
             *tool,
             *rect,
-            color,
+            state.ink(theme),
             color_of(COLORS[viewer.ink]),
-            on,
+            state.on,
         );
     }
     for (index, rect) in &strip.colors {
         let center = (rect.center_x(), rect.center_y());
         if *index == viewer.ink {
             paint.set_style(PaintStyle::Stroke);
-            paint.set_stroke_width(1.5);
-            paint.set_color(theme.text_secondary);
-            canvas.draw_circle(center, SWATCH / 2.0 + 2.5, &paint);
+            paint.set_stroke_width(2.0);
+            paint.set_color(theme.accent);
+            canvas.draw_circle(center, SWATCH / 2.0 + 3.0, &paint);
         }
         paint.set_style(PaintStyle::Fill);
         paint.set_color(color_of(COLORS[*index]));
@@ -1908,11 +1915,22 @@ pub fn draw_strip(canvas: &Canvas, viewer: &Viewer, theme: &Theme, ground: Color
         .is_some_and(|editing| editing.selected.is_some());
     let color = if !selected {
         theme.text_tertiary
-    } else if hovered == Some(StripHit::Delete) {
-        theme.text_primary
     } else {
-        theme.text_secondary
+        theme.text_primary
     };
+    let bin = crate::chrome::Group {
+        rect: strip.delete,
+        seams: Vec::new(),
+    };
+    draw_capsule(canvas, theme, &bin);
+    if selected && hovered == Some(StripHit::Delete) {
+        let state = ButtonState {
+            enabled: true,
+            hovered: true,
+            ..ButtonState::default()
+        };
+        draw_button(canvas, theme, strip.delete, state);
+    }
     if !draw_solar_glyph(canvas, "otto-delete-symbolic", strip.delete, color, false) {
         draw_bin_glyph(canvas, strip.delete, color);
     }
@@ -1941,25 +1959,10 @@ fn stroke_paint(color: Color) -> Paint {
     paint
 }
 
-/// Otto's own glyph `name`, 16 points square in the middle of `rect`, bold
-/// when `bold`. Whether Otto's set had it.
+/// Otto's own glyph `name` in the middle of `rect`, bold when `bold`, drawn
+/// as the header draws its tools. Whether Otto's set had it.
 fn draw_solar_glyph(canvas: &Canvas, name: &str, rect: Rect, color: Color, bold: bool) -> bool {
-    let style = if bold {
-        otto_kit::icons::SolarStyle::Bold
-    } else {
-        otto_kit::icons::SolarStyle::Linear
-    };
-    // Rasterised in the canvas's device pixels, so it stays sharp on a
-    // scaled output.
-    let scale = canvas.local_to_device_as_3x3().scale_x().abs().max(1.0);
-    let Some(image) =
-        otto_kit::icons::solar_icon(name, (16.0 * scale).round() as i32, style, color)
-    else {
-        return false;
-    };
-    let dst = Rect::from_xywh(rect.center_x() - 8.0, rect.center_y() - 8.0, 16.0, 16.0);
-    otto_kit::icons::draw_icon(canvas, &image, dst, &Paint::default());
-    true
+    crate::chrome::draw_glyph(canvas, name, rect, color, bold)
 }
 
 /// Otto's own glyph for a markup tool.

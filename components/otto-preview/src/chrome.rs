@@ -1,5 +1,5 @@
-//! The window's own chrome: the titlebar with its traffic lights, and the
-//! toolbar under it.
+//! The window's own chrome: one header with the traffic lights, the file's
+//! name over a line about it, and the tools along the lights' row.
 //!
 //! Geometry and drawing live side by side so a press is always tested against
 //! the rects that were painted. Everything is in logical points with the
@@ -8,31 +8,59 @@
 // Rust guideline compliant 2026-02-21
 
 use otto_kit::common::Renderable;
-use otto_kit::components::titlebar::{DecorationVariant, WindowControl, WindowDecoration};
-use otto_kit::components::toolbar::Toolbar;
+use otto_kit::components::titlebar::{
+    DecorationVariant, WindowControl, WindowControls, WindowDecoration,
+};
+use otto_kit::controls_side::ControlsSide;
 use otto_kit::icons::{self, SolarStyle};
 use otto_kit::prelude::*;
-use otto_kit::skia::{BlendMode, Contains, PaintStyle, PathBuilder, Point, RRect};
+use otto_kit::skia::{BlurStyle, Contains, MaskFilter, PaintStyle, PathBuilder, Point, RRect};
 use otto_kit::typography::ellipsize;
 
 use crate::viewer::Viewer;
 
-/// The toolbar strip under the titlebar.
-pub const TOOLBAR_H: f32 = 40.0;
-/// A toolbar button, square around its icon.
-const BUTTON: f32 = 28.0;
-/// Between two buttons of one group.
-const GAP: f32 = 2.0;
-/// From the window's leading edge to the first button.
-const EDGE: f32 = 10.0;
+/// The header's height.
+pub const HEADER_H: f32 = 62.0;
+/// The centre line of the lights' row, which the tools share.
+const CONTROL_CY: f32 = 24.0;
+/// Optical centres of the title and of the line under it.
+const TITLE_CY: f32 = 23.0;
+const SUBTITLE_CY: f32 = 42.0;
+/// A tool button, square around its glyph.
+pub const BUTTON: f32 = 30.0;
+/// The corner radius of a button and of a group's capsule.
+pub const RADIUS: f32 = 8.0;
+/// How far a seam between two buttons of a group stops short of its ends.
+const SEAM_INSET: f32 = 7.0;
+/// Between two groups.
+const GROUP_GAP: f32 = 8.0;
+/// From the window's trailing edge, and its leading edge without lights, to
+/// the nearest control.
+const EDGE: f32 = 12.0;
+/// From the window's leading edge to the lights, when they sit on the tools'
+/// row.
+const LIGHTS_INSET: f32 = 16.0;
+/// Between the lights and the first control after them.
+const LIGHTS_GAP: f32 = 14.0;
+/// Between the sidebar button and the title.
+const TITLE_GAP: f32 = 10.0;
+/// The least room the title keeps before tools start to leave the header.
+const TITLE_MIN: f32 = 80.0;
 /// The page counter between the two page buttons.
-const PAGE_LABEL_W: f32 = 76.0;
+const PAGE_LABEL_W: f32 = 64.0;
 /// The zoom level between the zoom-out and zoom-in buttons.
 const ZOOM_LABEL_W: f32 = 48.0;
-/// The least room between the leading buttons and the page controls.
-const GROUP_GAP: f32 = 12.0;
-/// A symbolic icon's size inside a button.
-const GLYPH: f32 = 16.0;
+/// A glyph's side inside a button.
+pub const GLYPH: f32 = 17.0;
+/// A linear glyph's stroke in the Solar set's 24-unit grid.
+pub const GLYPH_STROKE: f32 = 1.75;
+/// The shadow the header casts on what is under it: its blur, how far down
+/// it falls, and its share of the theme's shadow colour.
+const SHADOW_SIGMA: f32 = 4.0;
+const SHADOW_OFFSET: f32 = 1.5;
+const SHADOW_SHARE: f32 = 0.35;
+/// How strongly the accent tints a toggle that is on.
+const ON_ALPHA: u8 = 40;
 
 /// A toolbar button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,14 +88,42 @@ pub enum Tool {
     Save,
 }
 
-/// Where the toolbar's buttons sit for one window width.
+/// Which of the optional tools the header carries.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ToolSet {
+    /// The preview has pages to turn.
+    pub paged: bool,
+    /// The preview is a document with a pages sidebar.
+    pub sidebar: bool,
+    /// There are versions or edits to step through.
+    pub versions: bool,
+    /// The document can be marked up.
+    pub markup: bool,
+    /// The document holds changes the file doesn't.
+    pub unsaved: bool,
+}
+
+/// Related buttons on one capsule, with a seam between neighbours.
+#[derive(Debug, Clone)]
+pub struct Group {
+    pub rect: Rect,
+    /// Where each seam runs, across the capsule.
+    pub seams: Vec<f32>,
+}
+
+/// Where the header's controls sit for one window width.
 #[derive(Debug, Clone)]
 pub struct ToolbarLayout {
     pub buttons: Vec<(Tool, Rect)>,
-    /// The page counter's box, when the preview has pages.
+    pub groups: Vec<Group>,
+    /// The page counter's box, when the page controls fit.
     pub page_label: Option<Rect>,
-    /// The zoom level's box, between zoom out and zoom in.
-    pub zoom_label: Rect,
+    /// The zoom level's box, when the zoom controls fit.
+    pub zoom_label: Option<Rect>,
+    /// The traffic lights, unless the window goes without.
+    pub lights: Option<WindowControls>,
+    /// The span the title and the line under it may fill.
+    pub title: (f32, f32),
 }
 
 impl ToolbarLayout {
@@ -80,212 +136,429 @@ impl ToolbarLayout {
     }
 }
 
-/// The titlebar's height for the decoration the window wears.
-pub fn titlebar_h(variant: DecorationVariant) -> f32 {
-    WindowDecoration::height_for(variant)
+/// The box the preview is drawn in: the whole window under the header.
+pub fn content_rect(width: f32, height: f32) -> Rect {
+    Rect::from_ltrb(0.0, HEADER_H, width.max(1.0), height.max(HEADER_H + 1.0))
 }
 
-/// Everything above the content: the titlebar and the toolbar.
-pub fn chrome_h(variant: DecorationVariant) -> f32 {
-    titlebar_h(variant) + TOOLBAR_H
-}
-
-/// The box the preview is drawn in: the whole window under the chrome.
-pub fn content_rect(width: f32, height: f32, variant: DecorationVariant) -> Rect {
-    let top = chrome_h(variant);
-    Rect::from_ltrb(0.0, top, width.max(1.0), height.max(top + 1.0))
-}
-
-/// The titlebar the window draws, and hit-tests against.
-pub fn decoration(viewer: &Viewer) -> WindowDecoration {
-    let (width, _) = viewer.size;
-    let variant = viewer.variant;
-    let mut decoration = WindowDecoration::new(String::new(), width)
-        .with_variant(variant)
-        .with_active(viewer.active)
-        .with_dark(viewer.dark())
-        // Opaque: nothing is blurred behind this window.
-        .with_blurred(false);
-    decoration.controls_hovered = viewer.controls.hovered();
-    decoration.pressed = viewer.controls.pressed();
-    // Clear of the lights at both ends, since the title is centred.
-    let room = (width - 2.0 * 90.0).max(40.0);
-    let font = WindowDecoration::title_style_for(variant).font();
-    let title = if viewer.unsaved() {
-        otto_kit::t_owned!("studio-title-edited", name = viewer.name.clone())
+/// The traffic lights for the decoration the window wears, at the end of the
+/// header the desktop puts them.
+///
+/// On the tools' row, except under a minimal tile: there they keep the
+/// place every sidebar window gives them in the compact strip.
+fn lights(width: f32, variant: DecorationVariant, side: ControlsSide) -> Option<WindowControls> {
+    if variant == DecorationVariant::Hidden {
+        return None;
+    }
+    let size = WindowDecoration::control_size_for(variant);
+    let controls = WindowControls::new().with_size(size);
+    let (x, y) = if variant == DecorationVariant::Minimal {
+        WindowDecoration::sidebar_controls_origin(variant)
     } else {
-        viewer.name.clone()
+        (LIGHTS_INSET, CONTROL_CY - size / 2.0)
     };
-    decoration.title = ellipsize(&font, &title, room);
-    decoration
+    Some(match side {
+        ControlsSide::Left => controls.at(x, y),
+        ControlsSide::Right => {
+            let w = controls.width();
+            controls.at(width - x - w, y).with_reversed(true)
+        }
+    })
 }
 
 /// The traffic light under a window-local point.
 pub fn control_at(viewer: &Viewer, x: f32, y: f32) -> Option<WindowControl> {
-    decoration(viewer).control_at(x, y)
+    viewer.toolbar().lights?.control_at(x, y)
 }
 
-/// Lay the toolbar out for a window `width` points wide.
+/// One run of buttons and labels laid along the row, right to left.
+#[derive(Debug, Clone, Copy)]
+enum Cell {
+    Button(Tool),
+    PageLabel,
+    ZoomLabel,
+    Seam,
+}
+
+impl Cell {
+    fn width(self) -> f32 {
+        match self {
+            Self::Button(_) => BUTTON,
+            Self::PageLabel => PAGE_LABEL_W,
+            Self::ZoomLabel => ZOOM_LABEL_W,
+            Self::Seam => 0.0,
+        }
+    }
+}
+
+/// The trailing groups, nearest the trailing edge first; each lists its
+/// cells left to right.
+fn trailing_groups(tools: ToolSet) -> Vec<Vec<Cell>> {
+    use Cell::{Button, Seam};
+    let mut groups = vec![vec![Button(Tool::Chat)]];
+    let mut marks = Vec::with_capacity(5);
+    if tools.markup {
+        marks.extend([Button(Tool::Markup), Seam]);
+    }
+    marks.extend([Button(Tool::ShowMarks), Seam, Button(Tool::Mark)]);
+    groups.push(marks);
+    if tools.versions {
+        groups.push(vec![Button(Tool::Undo), Seam, Button(Tool::Redo)]);
+    }
+    if tools.unsaved {
+        groups.push(vec![Button(Tool::Save)]);
+    }
+    groups
+}
+
+/// The groups that leave first when the title runs out of room: zoom, then
+/// the pages. Both stay a key press away.
+fn optional_groups(tools: ToolSet) -> Vec<Vec<Cell>> {
+    use Cell::{Button, PageLabel, Seam, ZoomLabel};
+    let mut groups = vec![vec![
+        Button(Tool::ZoomOut),
+        ZoomLabel,
+        Button(Tool::ZoomIn),
+        Seam,
+        Button(Tool::ZoomFit),
+    ]];
+    if tools.paged {
+        groups.push(vec![
+            Button(Tool::PreviousPage),
+            PageLabel,
+            Button(Tool::NextPage),
+        ]);
+    }
+    groups
+}
+
+fn group_width(cells: &[Cell]) -> f32 {
+    cells.iter().map(|cell| cell.width()).sum()
+}
+
+/// Lay the header out for a window `width` points wide.
 ///
-/// The sidebar button leads when the preview is a document of pages, then
-/// zoom out, the zoom level, zoom in and fit. The page controls sit in the
-/// middle when there are pages to turn, pushed along when a narrow window
-/// leaves the middle to the leading buttons.
+/// The lights lead, then the sidebar button when the preview has pages, then
+/// the title. The tools run along the lights' row from the trailing edge:
+/// the chat, the marks, undo and redo, save, zoom and the pages. When the
+/// window is too narrow for all of them and a readable title, the zoom and
+/// then the page controls go first.
 pub fn toolbar_layout(
     width: f32,
     variant: DecorationVariant,
-    paged: bool,
-    sidebar: bool,
-    versions: bool,
-    markup: bool,
-    unsaved: bool,
+    side: ControlsSide,
+    tools: ToolSet,
 ) -> ToolbarLayout {
-    let top = titlebar_h(variant);
-    let y = top + (TOOLBAR_H - BUTTON) / 2.0;
-    let square = |x: f32| Rect::from_xywh(x, y, BUTTON, BUTTON);
-    let mut buttons = Vec::with_capacity(7);
-    // The chat at the trailing edge, and the pen that points things out to
-    // it beside it.
-    buttons.push((Tool::Chat, square(width - EDGE - BUTTON)));
-    let pen = width - EDGE - 2.0 * BUTTON - GAP * 4.0;
-    buttons.push((Tool::Mark, square(pen)));
-    let eye = pen - BUTTON - GAP;
-    buttons.push((Tool::ShowMarks, square(eye)));
-    // The markup strip's button, its own group before the marks.
-    let mut before = eye;
-    if markup {
-        before = eye - BUTTON - GAP * 4.0;
-        buttons.push((Tool::Markup, square(before)));
-    }
-    // Back and forward through the file's versions, once there are any.
-    if versions {
-        let redo = before - BUTTON - GAP * 4.0;
-        buttons.push((Tool::Redo, square(redo)));
-        before = redo - BUTTON - GAP;
-        buttons.push((Tool::Undo, square(before)));
-    }
-    // Save, while the document holds changes the file doesn't.
-    if unsaved {
-        buttons.push((Tool::Save, square(before - BUTTON - GAP * 4.0)));
+    let lights = lights(width, variant, side);
+    let lights_w = lights.as_ref().map_or(0.0, WindowControls::width);
+    let top = CONTROL_CY - BUTTON / 2.0;
+
+    let mut buttons = Vec::with_capacity(14);
+    let mut groups = Vec::with_capacity(6);
+
+    // The leading edge: the lights when they sit there, then the sidebar.
+    let mut left = match (side, &lights) {
+        (ControlsSide::Left, Some(lights)) => lights.x + lights_w + LIGHTS_GAP,
+        _ => EDGE,
+    };
+    if tools.sidebar {
+        let rect = Rect::from_xywh(left, top, BUTTON, BUTTON);
+        buttons.push((Tool::Sidebar, rect));
+        groups.push(Group {
+            rect,
+            seams: Vec::new(),
+        });
+        left += BUTTON + TITLE_GAP;
     }
 
-    let mut x = EDGE;
-    if sidebar {
-        buttons.push((Tool::Sidebar, square(x)));
-        // Its own group, apart from the zoom.
-        x += BUTTON + GAP * 4.0;
-    }
-    buttons.push((Tool::ZoomOut, square(x)));
-    x += BUTTON;
-    let zoom_label = Rect::from_xywh(x, y, ZOOM_LABEL_W, BUTTON);
-    x += ZOOM_LABEL_W;
-    buttons.push((Tool::ZoomIn, square(x)));
-    x += BUTTON + GAP * 4.0;
-    buttons.push((Tool::ZoomFit, square(x)));
-    x += BUTTON;
+    // The trailing edge, clear of the lights when they sit there.
+    let right_edge = match (side, &lights) {
+        (ControlsSide::Right, Some(lights)) => lights.x - LIGHTS_GAP,
+        _ => width - EDGE,
+    };
 
-    let page_label = paged.then(|| {
-        let group = BUTTON * 2.0 + PAGE_LABEL_W;
-        let left = ((width - group) / 2.0).max(x + GROUP_GAP);
-        buttons.push((Tool::PreviousPage, square(left)));
-        buttons.push((Tool::NextPage, square(left + BUTTON + PAGE_LABEL_W)));
-        Rect::from_xywh(left + BUTTON, y, PAGE_LABEL_W, BUTTON)
-    });
+    // Take the optional groups only while the title keeps its room.
+    let mut run = trailing_groups(tools);
+    let needed = |run: &[Vec<Cell>]| {
+        run.iter().map(|cells| group_width(cells)).sum::<f32>()
+            + GROUP_GAP * run.len().saturating_sub(1) as f32
+    };
+    for group in optional_groups(tools) {
+        let mut wider = run.clone();
+        wider.push(group);
+        if right_edge - needed(&wider) - GROUP_GAP - left < TITLE_MIN {
+            break;
+        }
+        run = wider;
+    }
+
+    let mut page_label = None;
+    let mut zoom_label = None;
+    let mut x = right_edge;
+    for cells in &run {
+        let group_left = x - group_width(cells);
+        let mut cx = group_left;
+        let mut seams = Vec::new();
+        for cell in cells {
+            let rect = Rect::from_xywh(cx, top, cell.width(), BUTTON);
+            match *cell {
+                Cell::Button(tool) => buttons.push((tool, rect)),
+                Cell::PageLabel => page_label = Some(rect),
+                Cell::ZoomLabel => zoom_label = Some(rect),
+                Cell::Seam => seams.push(cx),
+            }
+            cx += cell.width();
+        }
+        groups.push(Group {
+            rect: Rect::from_xywh(group_left, top, cx - group_left, BUTTON),
+            seams,
+        });
+        x = group_left - GROUP_GAP;
+    }
 
     ToolbarLayout {
         buttons,
+        groups,
         page_label,
         zoom_label,
+        lights,
+        title: (left, x.max(left)),
     }
 }
 
-/// Paint the titlebar and the toolbar over the top of the window.
+/// The header's ground, as the window's titlebar would paint it.
+fn header_ground(viewer: &Viewer) -> Color {
+    WindowDecoration::new(String::new(), viewer.size.0)
+        .with_variant(viewer.variant)
+        .with_active(viewer.active)
+        .with_dark(viewer.dark())
+        .material_tint(false)
+}
+
+/// The line under the title: the kind of file, its pages, its size, and
+/// whether it holds changes not yet saved.
+fn subtitle(viewer: &Viewer) -> String {
+    let mut parts = Vec::with_capacity(4);
+    if let Some(kind) = viewer.path.extension() {
+        parts.push(kind.to_string_lossy().to_uppercase());
+    }
+    if let Some((_, pages)) = viewer.page_status() {
+        parts.push(otto_kit::t_owned!(
+            "studio-subtitle-pages",
+            count = f64::from(pages)
+        ));
+    }
+    if let Some(bytes) = viewer.stamp.map(|stamp| stamp.bytes()) {
+        parts.push(otto_kit::format::file_size(bytes));
+    }
+    if viewer.unsaved() {
+        parts.push(otto_kit::t_owned!("studio-subtitle-edited"));
+    }
+    parts.join(" · ")
+}
+
+/// Paint the header over the top of the window, and the markup strip under
+/// it while it shows.
 pub fn draw(canvas: &Canvas, viewer: &Viewer, theme: &Theme) {
     let (width, _) = viewer.size;
-    let decoration = decoration(viewer);
-
     crate::sidebar::draw(canvas, viewer, theme);
 
-    // The toolbar first, so the titlebar's bottom hairline lands over it.
-    let top = titlebar_h(viewer.variant);
-    Toolbar::new()
-        .at(0.0, top)
-        .with_width(width)
-        .with_height(TOOLBAR_H)
-        .with_padding(0.0)
-        .with_background(decoration.material_tint(false))
-        .with_border_bottom(theme.fill_tertiary)
-        .render(canvas);
-    decoration.draw(canvas);
-    crate::editing::draw_strip(canvas, viewer, theme, decoration.material_tint(false));
+    // The shadow first, so the header and the strip cover all of it but
+    // what falls below them.
+    let bottom = viewer.strip().map_or(HEADER_H, |strip| strip.rect.bottom);
+    draw_shadow(canvas, theme, width, bottom);
 
-    let paged = viewer.page_status();
+    let ground = header_ground(viewer);
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(ground);
+    canvas.draw_rect(Rect::from_wh(width, HEADER_H), &paint);
+    paint.set_color(theme.fill_tertiary);
+    canvas.draw_rect(
+        Rect::from_ltrb(0.0, HEADER_H - 1.0, width, HEADER_H),
+        &paint,
+    );
+    crate::editing::draw_strip(canvas, viewer, theme, ground);
+
     let layout = viewer.toolbar();
-    for (tool, rect) in &layout.buttons {
-        let enabled = viewer.tool_enabled(*tool);
-        let hovered = enabled && viewer.hovered_tool == Some(*tool);
-        let pressed = hovered && viewer.pressed_tool == Some(*tool);
-        // The sidebar button is a toggle: it stays down while the sidebar
-        // shows.
-        let pressed = pressed
-            || (*tool == Tool::Sidebar && viewer.sidebar_open())
-            || (*tool == Tool::Chat && viewer.chat_open)
-            || (*tool == Tool::Mark && viewer.marking)
-            || (*tool == Tool::ShowMarks && viewer.marks_hidden)
-            || (*tool == Tool::Markup && viewer.markup.is_some());
-        draw_icon_button(canvas, theme, *rect, *tool, enabled, hovered, pressed);
-    }
-
-    if let Some(percent) = viewer.zoom_percent() {
-        let rect = layout.zoom_label;
-        Label::new(format!("{percent}%"))
-            .with_style(styles::SUBHEADLINE)
-            .with_color(theme.text_secondary)
-            .centered_at(rect.center_x(), rect.center_y())
+    if let Some(lights) = layout.lights.clone() {
+        viewer
+            .controls
+            .apply(lights.with_active(viewer.active).with_dark(viewer.dark()))
             .render(canvas);
     }
 
-    if let (Some(rect), Some((page, pages))) = (layout.page_label, paged) {
-        Label::new(otto_kit::t_owned!(
+    draw_title(canvas, viewer, theme, layout.title);
+
+    for group in &layout.groups {
+        draw_capsule(canvas, theme, group);
+    }
+    for (tool, rect) in &layout.buttons {
+        let enabled = viewer.tool_enabled(*tool);
+        let hovered = enabled && viewer.hovered_tool == Some(*tool);
+        let held = hovered && viewer.pressed_tool == Some(*tool);
+        // Toggles stay lit while what they show is showing.
+        let on = match tool {
+            Tool::Sidebar => viewer.sidebar_open(),
+            Tool::Chat => viewer.chat_open,
+            Tool::Mark => viewer.marking,
+            Tool::ShowMarks => viewer.marks_hidden,
+            Tool::Markup => viewer.markup.is_some(),
+            _ => false,
+        };
+        let state = ButtonState {
+            enabled,
+            hovered,
+            held,
+            on,
+        };
+        draw_button(canvas, theme, *rect, state);
+        draw_tool_glyph(canvas, theme, *rect, *tool, state);
+    }
+
+    if let (Some(rect), Some(percent)) = (layout.zoom_label, viewer.zoom_percent()) {
+        draw_cell_label(canvas, theme, rect, format!("{percent}%"));
+    }
+    if let (Some(rect), Some((page, pages))) = (layout.page_label, viewer.page_status()) {
+        let text = otto_kit::t_owned!(
             "peek-page-of",
             page = page.to_string(),
             pages = pages.to_string()
-        ))
-        .with_style(styles::SUBHEADLINE)
-        .with_color(theme.text_secondary)
+        );
+        draw_cell_label(canvas, theme, rect, text);
+    }
+}
+
+/// A soft shadow along `bottom`, falling onto the document and the sidebar.
+fn draw_shadow(canvas: &Canvas, theme: &Theme, width: f32, bottom: f32) {
+    let alpha = (f32::from(theme.shadow.a()) * SHADOW_SHARE).round() as u8;
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(theme.shadow.with_a(alpha));
+    paint.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, SHADOW_SIGMA, false));
+    // Wider than the window, so the blur doesn't fade at its sides.
+    let reach = 3.0 * SHADOW_SIGMA;
+    let rect = Rect::from_ltrb(
+        -reach,
+        bottom - reach,
+        width + reach,
+        bottom + SHADOW_OFFSET,
+    );
+    canvas.draw_rect(rect, &paint);
+}
+
+/// The file's name, and the line about it under it, in `span`.
+fn draw_title(canvas: &Canvas, viewer: &Viewer, theme: &Theme, (left, right): (f32, f32)) {
+    let room = right - left;
+    if room <= 0.0 {
+        return;
+    }
+    // A step down the text scale's tone while the window is in the
+    // background, as the Files browser does.
+    let (title_color, subtitle_color) = if viewer.active {
+        (theme.text_primary, theme.text_secondary)
+    } else {
+        (theme.text_secondary, theme.text_tertiary)
+    };
+    let title_style = styles::TITLE_3_EMPHASIZED;
+    Label::new(ellipsize(&title_style.font(), &viewer.name, room))
+        .with_style(title_style)
+        .with_color(title_color)
+        .centered_on(left, TITLE_CY)
+        .render(canvas);
+    let subtitle_style = styles::SUBHEADLINE;
+    Label::new(ellipsize(&subtitle_style.font(), &subtitle(viewer), room))
+        .with_style(subtitle_style)
+        .with_color(subtitle_color)
+        .centered_on(left, SUBTITLE_CY)
+        .render(canvas);
+}
+
+/// A number inside a capsule: the zoom level or the page counter.
+fn draw_cell_label(canvas: &Canvas, theme: &Theme, rect: Rect, text: String) {
+    Label::new(text)
+        .with_style(styles::SUBHEADLINE_EMPHASIZED)
+        .with_color(theme.text_primary)
         .centered_at(rect.center_x(), rect.center_y())
         .render(canvas);
+}
+
+/// How a button is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ButtonState {
+    pub enabled: bool,
+    /// The pointer is over it.
+    pub hovered: bool,
+    /// The pointer is holding it down.
+    pub held: bool,
+    /// A toggle that is on, or a tool that is chosen.
+    pub on: bool,
+}
+
+impl ButtonState {
+    /// The glyph's colour: the accent while on, faded while disabled.
+    pub fn ink(self, theme: &Theme) -> Color {
+        match (self.enabled, self.on) {
+            (false, _) => theme.text_tertiary,
+            (true, true) => theme.accent,
+            (true, false) => theme.text_primary,
+        }
     }
 }
 
-/// The ground under a button the pointer is over or holding.
-fn button_ground(hovered: bool, pressed: bool, theme: &Theme) -> Option<Color> {
-    match (hovered, pressed) {
-        (_, true) => Some(theme.fill_tertiary),
-        (true, false) => Some(theme.fill_quaternary),
-        _ => None,
+/// A group's resting ground, and the seams between its buttons.
+pub fn draw_capsule(canvas: &Canvas, theme: &Theme, group: &Group) {
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(theme.control_track);
+    canvas.draw_rrect(RRect::new_rect_xy(group.rect, RADIUS, RADIUS), &paint);
+    paint.set_color(theme.fill_secondary);
+    paint.set_stroke_width(1.0);
+    for &x in &group.seams {
+        canvas.draw_line(
+            Point::new(x, group.rect.top + SEAM_INSET),
+            Point::new(x, group.rect.bottom - SEAM_INSET),
+            &paint,
+        );
     }
 }
 
-fn draw_icon_button(
-    canvas: &Canvas,
-    theme: &Theme,
-    rect: Rect,
-    tool: Tool,
-    enabled: bool,
-    hovered: bool,
-    pressed: bool,
-) {
-    if let Some(ground) = button_ground(hovered, pressed, theme) {
-        let mut paint = Paint::default();
-        paint.set_anti_alias(true);
-        paint.set_color(ground);
-        canvas.draw_rrect(RRect::new_rect_xy(rect, 6.0, 6.0), &paint);
-    }
-    let color = match (enabled, hovered) {
-        (false, _) => theme.text_tertiary,
-        (true, true) => theme.text_primary,
-        (true, false) => theme.text_secondary,
+/// The tint over one button of a capsule: the accent while on, darker while
+/// held or under the pointer.
+pub fn draw_button(canvas: &Canvas, theme: &Theme, rect: Rect, state: ButtonState) {
+    let tint = if state.on {
+        Some(theme.accent.with_a(ON_ALPHA))
+    } else if state.held {
+        Some(theme.fill_secondary)
+    } else if state.hovered {
+        Some(theme.fill_tertiary)
+    } else {
+        None
+    };
+    let Some(tint) = tint else {
+        return;
+    };
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(tint);
+    canvas.draw_rrect(RRect::new_rect_xy(rect, RADIUS, RADIUS), &paint);
+}
+
+/// Otto's Solar glyph `name`, [`GLYPH`] points square in the middle of
+/// `rect`: filled when `bold`, else at [`GLYPH_STROKE`]. Whether the set had
+/// it.
+pub fn draw_glyph(canvas: &Canvas, name: &str, rect: Rect, color: Color, bold: bool) -> bool {
+    let style = if bold {
+        SolarStyle::Bold
+    } else {
+        SolarStyle::Linear
+    };
+    // Rasterised in the canvas's device pixels, so it stays sharp on a
+    // scaled output.
+    let scale = canvas.local_to_device_as_3x3().scale_x().abs().max(1.0);
+    let px = (GLYPH * scale).round() as i32;
+    let Some(image) = icons::solar_icon_with_stroke(name, px, style, color, GLYPH_STROKE) else {
+        return false;
     };
     let dst = Rect::from_xywh(
         rect.center_x() - GLYPH / 2.0,
@@ -293,75 +566,46 @@ fn draw_icon_button(
         GLYPH,
         GLYPH,
     );
-    // Rasterised in the canvas's device pixels, so it stays sharp on a
-    // scaled output.
-    let scale = canvas.local_to_device_as_3x3().scale_x().abs().max(1.0);
-    let glyph_px = (GLYPH * scale).round() as i32;
-    if let Some(name) = solar_name(tool) {
-        // Otto's own glyph, never the theme's: themes disagree on what these
-        // icons are, and few have them at all. Bold while the tool is down.
-        let style = if pressed {
-            SolarStyle::Bold
-        } else {
-            SolarStyle::Linear
-        };
-        match icons::solar_icon(name, glyph_px, style, color) {
-            Some(image) => {
-                icons::draw_icon(canvas, &image, dst, &Paint::default());
-            }
-            // Crossed out while the marks are hidden, which is when it is down.
-            None if tool == Tool::ShowMarks => draw_eye_glyph(canvas, dst, color, pressed),
-            None => draw_fallback_glyph(canvas, dst, tool, color),
-        };
+    icons::draw_icon(canvas, &image, dst, &Paint::default());
+    true
+}
+
+fn draw_tool_glyph(canvas: &Canvas, theme: &Theme, rect: Rect, tool: Tool, state: ButtonState) {
+    let color = state.ink(theme);
+    // Filled while on, so a toggle reads by its shape as well as its tint.
+    if draw_glyph(canvas, solar_name(tool), rect, color, state.on) {
         return;
     }
-    match icons::cached_icon_chain(icon_names(tool), glyph_px) {
-        Some(image) => {
-            // Symbolic art recoloured to the text tone, as the rest of the
-            // chrome does with its glyphs.
-            let mut tint = Paint::default();
-            tint.set_color_filter(otto_kit::skia::color_filters::blend(
-                color,
-                BlendMode::SrcIn,
-            ));
-            icons::draw_icon(canvas, &image, dst, &tint);
-        }
-        None => draw_fallback_glyph(canvas, dst, tool, color),
+    let dst = Rect::from_xywh(
+        rect.center_x() - GLYPH / 2.0,
+        rect.center_y() - GLYPH / 2.0,
+        GLYPH,
+        GLYPH,
+    );
+    match tool {
+        // Crossed out while the marks are hidden, which is when it is on.
+        Tool::ShowMarks => draw_eye_glyph(canvas, dst, color, state.on),
+        _ => draw_fallback_glyph(canvas, dst, tool, color),
     }
 }
 
-/// The themed symbolic icons for a tool, most specific first.
-fn icon_names(tool: Tool) -> &'static [&'static str] {
+/// Otto's own Solar glyph for a tool: themes disagree on what these icons
+/// are, and few have them all.
+fn solar_name(tool: Tool) -> &'static str {
     match tool {
-        Tool::ZoomOut => &["zoom-out-symbolic"],
-        Tool::ZoomFit => &["zoom-fit-best-symbolic", "zoom-original-symbolic"],
-        Tool::ZoomIn => &["zoom-in-symbolic"],
-        Tool::PreviousPage => &["go-up-symbolic", "pan-up-symbolic"],
-        Tool::NextPage => &["go-down-symbolic", "pan-down-symbolic"],
-        Tool::Undo => &["edit-undo-symbolic"],
-        Tool::Redo => &["edit-redo-symbolic"],
-        Tool::Save => &["document-save-symbolic"],
-        // Never looked up in the theme; see `solar_name`.
-        Tool::Sidebar | Tool::Chat | Tool::Mark | Tool::ShowMarks | Tool::Markup => &[],
-    }
-}
-
-/// Otto's own Solar glyph for a tool the theme is never asked about.
-fn solar_name(tool: Tool) -> Option<&'static str> {
-    match tool {
-        Tool::Sidebar => Some("otto-sidebar-symbolic"),
-        Tool::Chat => Some("otto-chat-symbolic"),
-        Tool::Mark => Some("otto-pen-symbolic"),
-        Tool::ShowMarks => Some("otto-show-marks-symbolic"),
-        Tool::Markup => Some("otto-highlight-symbolic"),
-        Tool::ZoomOut
-        | Tool::ZoomFit
-        | Tool::ZoomIn
-        | Tool::PreviousPage
-        | Tool::NextPage
-        | Tool::Undo
-        | Tool::Redo
-        | Tool::Save => None,
+        Tool::ZoomOut => "zoom-out-symbolic",
+        Tool::ZoomFit => "zoom-fit-best-symbolic",
+        Tool::ZoomIn => "zoom-in-symbolic",
+        Tool::PreviousPage => "go-up-symbolic",
+        Tool::NextPage => "go-down-symbolic",
+        Tool::Undo => "edit-undo-symbolic",
+        Tool::Redo => "edit-redo-symbolic",
+        Tool::Save => "document-save-symbolic",
+        Tool::Sidebar => "otto-sidebar-symbolic",
+        Tool::Chat => "otto-chat-symbolic",
+        Tool::Mark => "otto-pen-symbolic",
+        Tool::ShowMarks => "otto-show-marks-symbolic",
+        Tool::Markup => "otto-markup-symbolic",
     }
 }
 
@@ -596,6 +840,18 @@ fn draw_chat_glyph(canvas: &Canvas, dst: Rect, color: Color) {
 mod tests {
     use super::*;
 
+    const ALL: ToolSet = ToolSet {
+        paged: true,
+        sidebar: true,
+        versions: true,
+        markup: true,
+        unsaved: true,
+    };
+
+    fn has(layout: &ToolbarLayout, wanted: Tool) -> bool {
+        layout.buttons.iter().any(|(tool, _)| *tool == wanted)
+    }
+
     fn button(layout: &ToolbarLayout, wanted: Tool) -> Rect {
         layout
             .buttons
@@ -606,33 +862,67 @@ mod tests {
     }
 
     #[test]
-    fn the_page_controls_clear_the_zoom_group_in_the_narrowest_window() {
+    fn a_wide_window_carries_every_tool_on_the_lights_row() {
+        let layout = toolbar_layout(1200.0, DecorationVariant::Floating, ControlsSide::Left, ALL);
+        let lights = layout.lights.clone().unwrap();
+        let lights_cy = lights.y + lights.size / 2.0;
+        for (_, rect) in &layout.buttons {
+            assert_eq!(rect.center_y(), lights_cy);
+        }
+        assert!(has(&layout, Tool::ZoomFit) && has(&layout, Tool::NextPage));
+        assert!(layout.title.1 - layout.title.0 >= TITLE_MIN);
+    }
+
+    #[test]
+    fn the_narrowest_window_drops_zoom_and_pages_before_the_title() {
         let layout = toolbar_layout(
             crate::app::MIN_W,
-            DecorationVariant::default(),
-            true,
-            true,
-            true,
-            true,
-            true,
+            DecorationVariant::Floating,
+            ControlsSide::Left,
+            ALL,
         );
-        let leading = button(&layout, Tool::ZoomFit).right;
-        let previous = button(&layout, Tool::PreviousPage).left;
-        assert!(previous > leading, "{previous} <= {leading}");
+        assert!(!has(&layout, Tool::ZoomIn));
+        assert!(!has(&layout, Tool::PreviousPage));
+        assert!(has(&layout, Tool::Save) && has(&layout, Tool::Chat));
+        assert!(layout.title.1 - layout.title.0 >= TITLE_MIN);
+    }
+
+    #[test]
+    fn no_control_overlaps_the_title_or_another() {
+        for width in [crate::app::MIN_W, 640.0, 760.0, 900.0, 1400.0] {
+            for side in [ControlsSide::Left, ControlsSide::Right] {
+                let layout = toolbar_layout(width, DecorationVariant::Floating, side, ALL);
+                let (left, right) = layout.title;
+                let mut rects: Vec<Rect> = layout.groups.iter().map(|group| group.rect).collect();
+                rects.extend(layout.lights.as_ref().map(WindowControls::bounds));
+                for (index, rect) in rects.iter().enumerate() {
+                    assert!(rect.right <= left || rect.left >= right, "{width} {side:?}");
+                    assert!(rect.left >= 0.0 && rect.right <= width, "{width} {side:?}");
+                    for other in &rects[index + 1..] {
+                        assert!(!rect.intersects(*other), "{width} {side:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
     fn the_zoom_level_sits_between_zoom_out_and_zoom_in() {
         let layout = toolbar_layout(
             900.0,
-            DecorationVariant::default(),
-            false,
-            false,
-            false,
-            false,
-            false,
+            DecorationVariant::Floating,
+            ControlsSide::Left,
+            ToolSet::default(),
         );
-        assert!(button(&layout, Tool::ZoomOut).right <= layout.zoom_label.left);
-        assert!(layout.zoom_label.right <= button(&layout, Tool::ZoomIn).left);
+        let label = layout.zoom_label.unwrap();
+        assert!(button(&layout, Tool::ZoomOut).right <= label.left);
+        assert!(label.right <= button(&layout, Tool::ZoomIn).left);
+    }
+
+    #[test]
+    fn a_window_without_lights_starts_at_the_edge() {
+        let layout = toolbar_layout(900.0, DecorationVariant::Hidden, ControlsSide::Left, ALL);
+        assert!(layout.lights.is_none());
+        assert_eq!(button(&layout, Tool::Sidebar).left, EDGE);
     }
 }

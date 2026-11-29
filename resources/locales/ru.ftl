@@ -2237,8 +2237,16 @@ studio-open-title = Открыть в Studio
 studio-open-filter-all = Изображения и документы
 studio-open-filter-pictures = Изображения
 studio-pick-hint = Выберите файл, чтобы открыть
-# The window's title while a PDF has changes not yet saved. $name is the file's name.
-studio-title-edited = { $name } (изменено)
+# The line under the file's name in the header: how many pages it has.
+studio-subtitle-pages =
+    { $count ->
+        [one] { $count } страница
+        [few] { $count } страницы
+        [many] { $count } страниц
+       *[other] { $count } страницы
+    }
+# The same line, while the file holds changes not yet saved.
+studio-subtitle-edited = Изменено
 # Asked when a window with unsaved changes is closed. $name is the file's name.
 studio-close-title = Сохранить изменения в «{ $name }»?
 studio-close-body = Если не сохранить изменения, они будут потеряны.

@@ -2143,8 +2143,10 @@ studio-open-title = 在 Studio 中打开
 studio-open-filter-all = 图片和文档
 studio-open-filter-pictures = 图片
 studio-pick-hint = 选择要打开的文件
-# The window's title while a PDF has changes not yet saved. $name is the file's name.
-studio-title-edited = { $name }（已编辑）
+# The line under the file's name in the header: how many pages it has.
+studio-subtitle-pages = { $count } 页
+# The same line, while the file holds changes not yet saved.
+studio-subtitle-edited = 已编辑
 # Asked when a window with unsaved changes is closed. $name is the file's name.
 studio-close-title = 要存储对“{ $name }”的更改吗？
 studio-close-body = 如果不存储，你的更改将会丢失。

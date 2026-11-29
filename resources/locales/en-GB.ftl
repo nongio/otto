@@ -2184,8 +2184,14 @@ studio-open-filter-all = Pictures and documents
 studio-open-filter-pictures = Pictures
 # The empty window under the open dialog, when Studio starts with no file.
 studio-pick-hint = Choose a file to open
-# The window's title while a PDF has changes not yet saved. $name is the file's name.
-studio-title-edited = { $name } (edited)
+# The line under the file's name in the header: how many pages it has.
+studio-subtitle-pages =
+    { $count ->
+        [one] { $count } page
+       *[other] { $count } pages
+    }
+# The same line, while the file holds changes not yet saved.
+studio-subtitle-edited = Edited
 # Asked when a window with unsaved changes is closed. $name is the file's name.
 studio-close-title = Save changes to { $name }?
 studio-close-body = Your changes are lost if you don't save them.

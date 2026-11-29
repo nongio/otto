@@ -100,49 +100,60 @@ Underneath it is still `otto-preview` (the program, its app id and the
   zoom, the scroll and the page showing are kept.
 - A file deleted or moved away keeps showing what it was.
 
-### Titlebar
+### Header
 
-- The file's name is centred, ellipsised to stay clear of the lights.
+- One 62-point header on the titlebar's
+  own ground with a hairline under it. It replaces the titlebar under every
+  decoration variant.
 - The traffic lights are the kit's: close and minimise, and zoom only when
-  the desktop shows the zoom dot (`show_maximize_button`), as in every other
-  Otto window. Close closes that window, and closing the last one quits the
-  process; minimise and zoom do what they do
-  everywhere.
-- Dragging the bar (or the toolbar's empty space) moves the window; a double
-  click zooms it. The window edges resize it.
-- When the window is tiled the bar follows the tile decoration setting, as
-  every Otto window does.
+  the desktop shows the zoom dot (`show_maximize_button`). They sit on the
+  tools' row at the end of the header the desktop puts them
+  (`controls_side`); a minimal tile keeps them in the compact strip's place,
+  and a hidden decoration has none. Close closes that window, and closing
+  the last one quits the process.
+- Leading: the lights, then the sidebar button for a document with pages,
+  then the file's name (Title 3, emphasised) over a line about it
+  (Subheadline): the kind (the extension, upper case), the page count, the
+  size, and "Edited" while a PDF holds unsaved changes. Both ellipsise to
+  their room, and step down a tone while the window is in the background.
+- Dragging the header's empty space moves the window; a double click zooms
+  it. The window edges resize it. A tiled window follows the tile
+  decoration setting for its lights, as every Otto window does.
 
 ### Toolbar
 
-- Leading: zoom out, zoom to fit, zoom in. They are disabled for previews
-  that do not magnify (text, listings, cards, Markdown, a playing video, and
-  while the decode is in flight); zoom out and fit are disabled at fit, and
-  zoom in at the maximum.
-- Centre, only for a document of more than one page: previous page, "N / M"
-  showing the page with most of the window, next page. Each button is
-  disabled at its end.
-- Trailing: Save, while a PDF has unsaved changes (see *Form and markup*);
-  undo and redo, once the file has more than one version (see *Versions*)
-  or there are unsaved changes to take back; the markup button, for a PDF that can be edited (see *Form
-  and markup*), a toggle that stays down while the markup strip shows; the
-  eye, a toggle that stays down (drawn bold) while the
-  marks are hidden; the pen, a toggle that stays down while it is on (see
-  *Marks*); and the chat button, a toggle that stays down while the chat
-  shows.
-- A button fires when the press and the release both land on it.
+- The tools run along the lights' row from the trailing edge, as 30-point
+  buttons with 17-point glyphs. Related buttons share a capsule (the kit's
+  control track) with a seam between them; groups are 8 points apart.
+- From the trailing edge: the chat button, a toggle that stays down while
+  the chat shows; the marks group: the markup button for a PDF that can be
+  edited (see *Form and markup*), a toggle that stays down while the markup
+  strip shows, the eye, a toggle that stays down while the marks are
+  hidden, and the pen, a toggle that stays down while it is on (see
+  *Marks*); undo and redo, once the file has more than one version (see
+  *Versions*) or there are unsaved changes to take back; Save, while a PDF
+  has unsaved changes; zoom out, the zoom level, zoom in, then zoom to fit;
+  and for a document of more than one page, previous page, "N / M" showing
+  the page with most of the window, next page.
+- Zoom is disabled for previews that do not magnify (text, listings, cards,
+  Markdown, a playing video, and while the decode is in flight); zoom out
+  and fit are disabled at fit, and zoom in at the maximum. Each page button
+  is disabled at its end.
+- When the window is too narrow for every tool and an 80-point title, the
+  zoom group leaves first, then the page group. Both stay on their keys.
+- A button darkens under the pointer and more while held, and fires when
+  the press and the release both land on it. A toggle that is down is
+  tinted with the accent and its glyph drawn bold in the accent.
 - The glyphs are Otto's own (the Solar set, see `otto_kit::icons::solar`),
-  whatever icon theme is in force. The sidebar, chat, eye and pen are drawn
-  bold while their button is down, linear otherwise. Without the set
-  installed they fall back to the theme's symbolic icons, then to glyphs
-  drawn in code.
+  whatever icon theme is in force.
+  Without the set installed they fall back to glyphs drawn in code.
 - There is no button to open the file in another application: Preview is
   the viewer for the types it handles.
 
 ### Chat
 
 - The chat button or Ctrl+K shows a 360-point panel at the window's trailing
-  edge, under the toolbar. A floating window with room to spare grows by the
+  edge, under the header. A floating window with room to spare grows by the
   panel's width, so the document keeps its size, and shrinks back when the
   chat hides; a tiled, maximized or too-wide window narrows the document
   instead, keeping its place. Hiding the panel keeps the conversation for as
@@ -247,9 +258,12 @@ no markup button.
   field places the person's signature fitted to it. Read-only fields, push
   buttons and signed signature fields take no input.
 - **The markup strip.** The markup button (or Edit › Markup Tools,
-  Ctrl+Shift+E) shows a strip under the toolbar. It holds Select, then
-  Highlight, Underline, Strike Out, Draw, Text and Signature; six colours,
-  highlighter yellow first; and a bin that deletes what is selected. Taking
+  Ctrl+Shift+E) shows a 42-point strip under the header, a shade darker
+  than it. It holds one capsule of tools in the header's style: Select,
+  a seam, then Highlight, Underline, Strike Out, Draw, Text and Signature,
+  the chosen one tinted with the accent; six colours, highlighter yellow
+  first, the chosen one ringed in the accent; and a bin at the trailing
+  edge that deletes what is selected. Taking
   up the pen (see *Marks*) puts the strip away, and the strip puts the pen
   down: both want the press.
 - **Highlight, Underline, Strike Out** work on the PDF's own text: a drag
