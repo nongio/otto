@@ -139,12 +139,22 @@ pub fn prewarm(events: &[&str]) {
     });
 }
 
+/// The `media.role` every sound played here carries.
+///
+/// PipeWire's role for a short feedback sound, the one libcanberra's `event`
+/// maps to. It tells a mixer a click from an app playing: the top bar's sound
+/// menu leaves these streams out, so a volume key's click does not add an
+/// app row to the open menu for as long as it plays.
+const EVENT_MEDIA_ROLE: &str = "Event";
+
 /// Play one file directly, off the theme.
 pub fn play_file(path: &Path) {
     let path = path.to_path_buf();
     std::thread::spawn(move || {
         let status = std::process::Command::new("pw-cat")
             .arg("--playback")
+            .arg("--media-role")
+            .arg(EVENT_MEDIA_ROLE)
             .arg(&path)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
