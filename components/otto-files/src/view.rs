@@ -7927,6 +7927,9 @@ pub(crate) fn draw_row_icon(
     link: bool,
     thumb: Option<&otto_kit::skia::Image>,
 ) {
+    // Half a point up: centred on the row, an icon reads low beside the
+    // name, whose capitals sit above the row's middle.
+    let box_rect = box_rect.with_offset((0.0, -ROW_ICON_LIFT));
     // The grid icon's contact shadow, scaled to a row's icon, so an icon reads
     // the same lifted object in every view.
     let (blur, drop, alpha) = ROW_ICON_SHADOW;
@@ -7954,6 +7957,10 @@ pub(crate) fn draw_row_icon(
     }
     canvas.restore();
 }
+
+/// How far a row's icon sits above the row's middle, to centre it on the
+/// name's capitals.
+const ROW_ICON_LIFT: f32 = 0.5;
 
 /// [`PANE_ICON_SHADOW`] at a list or column row's icon size.
 const ROW_ICON_SHADOW: (f32, f32, u8) = (0.9, 1.0, 60);

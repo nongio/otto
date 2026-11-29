@@ -972,12 +972,13 @@ pub mod styles {
         size: 13.0,
     };
 
-    /// Titlebar title - Semibold, one step between body and title 3 (14pt).
+    /// Titlebar title - Bold, one step between body and title 3 (14pt).
     /// The floating window bar's type: 13pt read small on a 34pt bar and
-    /// 15pt loud, so the bar sits between them.
+    /// 15pt loud, so the bar sits between them. Bold like the file browser's
+    /// header title, so every window names itself with the same weight.
     pub const TITLEBAR: TextStyle = TextStyle {
         family: "Inter",
-        weight: 600, // Semibold
+        weight: 700, // Bold
         size: 14.0,
     };
 
