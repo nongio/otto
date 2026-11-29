@@ -106,10 +106,10 @@ Underneath it is still `otto-preview` (the program, its app id and the
   own ground with a hairline under it. It replaces the titlebar under every
   decoration variant.
 - The traffic lights are the kit's: close and minimise, and zoom only when
-  the desktop shows the zoom dot (`show_maximize_button`). They sit on the
-  tools' row at the end of the header the desktop puts them
-  (`controls_side`); a minimal tile keeps them in the compact strip's place,
-  and a hidden decoration has none. Close closes that window, and closing
+  the desktop shows the zoom dot (`show_maximize_button`). They sit in the
+  corner every sidebar window gives them, as in Files and Settings, at the
+  end of the header the desktop puts them (`controls_side`); a hidden
+  decoration has none. Close closes that window, and closing
   the last one quits the process.
 - Leading: the lights, then the sidebar button for a document with pages,
   then the file's name (Title 3, emphasised) over a line about it
@@ -122,7 +122,7 @@ Underneath it is still `otto-preview` (the program, its app id and the
 
 ### Toolbar
 
-- The tools run along the lights' row from the trailing edge, as 30-point
+- The tools run along one row from the trailing edge, as 30-point
   buttons with 17-point glyphs. Related buttons share a capsule (the kit's
   control track) with a seam between them; groups are 8 points apart.
 - From the trailing edge: the chat button, a toggle that stays down while
@@ -168,8 +168,10 @@ Underneath it is still `otto-preview` (the program, its app id and the
   (`OpenChat`, `OpenSession`).
 - The panel is the Ask chat from otto-agents-kit, as in the launcher: the log
   on top, the answers to a waiting question or input request above the
-  field, and the field at the bottom ("Ask about NAME"). The field is filled
-  a step lighter than the panel, and its text starts on the log's left edge,
+  field, and the field at the bottom ("Ask about NAME"). The panel lies over
+  the document as a sheet: its ground a step lighter than the document's,
+  a hairline on its leading edge and a soft shadow cast onto the document.
+  The field is filled a step lighter than the panel, and its text starts on the log's left edge,
   at the log's size, so the two read as one column. The footer names the
   agent Studio.
 - Long words in the log, paths and addresses, break after a `/`, `-`, `_` or

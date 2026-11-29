@@ -1,5 +1,5 @@
 //! The window's own chrome: one header with the traffic lights, the file's
-//! name over a line about it, and the tools along the lights' row.
+//! name over a line about it, and the tools along one row.
 //!
 //! Geometry and drawing live side by side so a press is always tested against
 //! the rects that were painted. Everything is in logical points with the
@@ -21,7 +21,7 @@ use crate::viewer::Viewer;
 
 /// The header's height.
 pub const HEADER_H: f32 = 62.0;
-/// The centre line of the lights' row, which the tools share.
+/// The centre line of the tools' row.
 const CONTROL_CY: f32 = 24.0;
 /// Optical centres of the title and of the line under it.
 const TITLE_CY: f32 = 23.0;
@@ -37,9 +37,6 @@ const GROUP_GAP: f32 = 8.0;
 /// From the window's trailing edge, and its leading edge without lights, to
 /// the nearest control.
 const EDGE: f32 = 12.0;
-/// From the window's leading edge to the lights, when they sit on the tools'
-/// row.
-const LIGHTS_INSET: f32 = 16.0;
 /// Between the lights and the first control after them.
 const LIGHTS_GAP: f32 = 14.0;
 /// Between the sidebar button and the title.
@@ -144,19 +141,15 @@ pub fn content_rect(width: f32, height: f32) -> Rect {
 /// The traffic lights for the decoration the window wears, at the end of the
 /// header the desktop puts them.
 ///
-/// On the tools' row, except under a minimal tile: there they keep the
-/// place every sidebar window gives them in the compact strip.
+/// In the corner every sidebar window gives them, so they sit where they
+/// do in Files and Settings.
 fn lights(width: f32, variant: DecorationVariant, side: ControlsSide) -> Option<WindowControls> {
     if variant == DecorationVariant::Hidden {
         return None;
     }
     let size = WindowDecoration::control_size_for(variant);
     let controls = WindowControls::new().with_size(size);
-    let (x, y) = if variant == DecorationVariant::Minimal {
-        WindowDecoration::sidebar_controls_origin(variant)
-    } else {
-        (LIGHTS_INSET, CONTROL_CY - size / 2.0)
-    };
+    let (x, y) = WindowDecoration::sidebar_controls_origin(variant);
     Some(match side {
         ControlsSide::Left => controls.at(x, y),
         ControlsSide::Right => {
@@ -239,7 +232,7 @@ fn group_width(cells: &[Cell]) -> f32 {
 /// Lay the header out for a window `width` points wide.
 ///
 /// The lights lead, then the sidebar button when the preview has pages, then
-/// the title. The tools run along the lights' row from the trailing edge:
+/// the title. The tools run along one row from the trailing edge:
 /// the chat, the marks, undo and redo, save, zoom and the pages. When the
 /// window is too narrow for all of them and a readable title, the zoom and
 /// then the page controls go first.
@@ -862,12 +855,13 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_window_carries_every_tool_on_the_lights_row() {
+    fn a_wide_window_carries_every_tool_on_one_row() {
         let layout = toolbar_layout(1200.0, DecorationVariant::Floating, ControlsSide::Left, ALL);
         let lights = layout.lights.clone().unwrap();
-        let lights_cy = lights.y + lights.size / 2.0;
+        let origin = WindowDecoration::sidebar_controls_origin(DecorationVariant::Floating);
+        assert_eq!((lights.x, lights.y), origin);
         for (_, rect) in &layout.buttons {
-            assert_eq!(rect.center_y(), lights_cy);
+            assert_eq!(rect.center_y(), CONTROL_CY);
         }
         assert!(has(&layout, Tool::ZoomFit) && has(&layout, Tool::NextPage));
         assert!(layout.title.1 - layout.title.0 >= TITLE_MIN);

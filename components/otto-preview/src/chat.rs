@@ -55,6 +55,9 @@ pub fn remember_width(width: f32) {
 const FIELD_H: f32 = 34.0;
 /// Around the field and the answers.
 const PAD: f32 = 10.0;
+/// Room the panel keeps at either side beyond the log's own inset, so the
+/// conversation and the field sit in from the panel's edges.
+const MARGIN: f32 = 8.0;
 /// Above the log, under the toolbar.
 const LOG_TOP: f32 = 16.0;
 /// One answer to a question.
@@ -117,24 +120,24 @@ impl Layout {
     /// message is shown, over the field and under the log.
     fn new(panel: Rect, answers: usize, note: bool) -> Self {
         let field = Rect::from_ltrb(
-            panel.left + PAD,
+            panel.left + MARGIN + PAD,
             panel.bottom - PAD - FIELD_H,
-            panel.right - PAD,
+            panel.right - MARGIN - PAD,
             panel.bottom - PAD,
         );
         let rows_h = answers as f32 * ROW_H;
         let gap = if answers > 0 { PAD } else { 0.0 };
         let above = field.top - PAD - if note { NOTE_H } else { 0.0 };
         let answers = Rect::from_ltrb(
-            panel.left + PAD,
+            panel.left + MARGIN + PAD,
             above - rows_h - gap,
-            panel.right - PAD,
+            panel.right - MARGIN - PAD,
             above,
         );
         let log = Rect::from_ltrb(
-            panel.left + 1.0,
+            panel.left + MARGIN,
             panel.top + LOG_TOP,
-            panel.right,
+            panel.right - MARGIN,
             answers.top,
         );
         Self {
@@ -161,8 +164,8 @@ impl Chat {
             .unwrap_or_default();
         // Sized from the start: a field with no box scrolls what is typed out
         // of its own zero-width clip and draws nothing.
-        let mut field =
-            TextInput::editing("", field_style(dark)).with_size(WIDTH - 2.0 * PAD, FIELD_H);
+        let mut field = TextInput::editing("", field_style(dark))
+            .with_size(WIDTH - 2.0 * (MARGIN + PAD), FIELD_H);
         field.state.placeholder = otto_kit::t_owned!("preview-chat-placeholder", name = name);
         Self {
             path,
@@ -278,7 +281,7 @@ impl Chat {
 
     fn relayout(&mut self) {
         if let Some(ask) = &self.ask {
-            self.view.lay_out(ask, self.width - 2.0 * INSET);
+            self.view.lay_out(ask, self.width - 2.0 * (MARGIN + INSET));
         }
         self.scroll.set_content_length(self.view.length());
         self.keep_following();
@@ -623,7 +626,7 @@ impl Chat {
 
         let mut paint = Paint::default();
         paint.set_anti_alias(true);
-        paint.set_color(theme.fill_tertiary);
+        paint.set_color(theme.hairline);
         canvas.draw_rect(
             Rect::from_ltrb(panel.left, panel.top, panel.left + 1.0, panel.bottom),
             &paint,
@@ -689,9 +692,9 @@ impl Chat {
             ))
             .with_style(styles::FOOTNOTE)
             .with_color(theme.text_secondary)
-            .with_width(panel.width() - 2.0 * INSET)
+            .with_width(panel.width() - 2.0 * (MARGIN + INSET))
             .centered_on(
-                panel.left + INSET,
+                panel.left + MARGIN + INSET,
                 layout.field.top - PAD / 2.0 - NOTE_H / 2.0,
             )
             .render(canvas);
@@ -758,22 +761,81 @@ pub fn session_meta(path: &std::path::Path) -> serde_json::Value {
     })
 }
 
-/// The field's fill: lighter than the panel it sits on, which is Preview's
-/// ground. White on a light ground, the ground lifted a step on a dark one.
-fn field_fill(theme: &Theme) -> Color {
+/// The panel's ground and the shadow it casts on the document, painted
+/// under the panel's picture.
+///
+/// A step lighter than the document's ground, so the panel reads as a sheet
+/// lying over it rather than more of the same surface.
+pub fn draw_ground(canvas: &Canvas, panel: Rect, theme: &Theme) {
+    let mut shadow = Paint::default();
+    shadow.set_anti_alias(true);
+    let alpha = (f32::from(theme.shadow.a()) * SHADOW_SHARE).round() as u8;
+    shadow.set_color(theme.shadow.with_a(alpha));
+    shadow.set_mask_filter(otto_kit::skia::MaskFilter::blur(
+        otto_kit::skia::BlurStyle::Normal,
+        SHADOW_SIGMA,
+        false,
+    ));
+    // Taller than the panel, so the blur doesn't fade at its ends.
+    let reach = 3.0 * SHADOW_SIGMA;
+    canvas.save();
+    canvas.clip_rect(
+        Rect::from_ltrb(
+            panel.left - 2.0 * reach,
+            panel.top,
+            panel.left,
+            panel.bottom,
+        ),
+        None,
+        true,
+    );
+    canvas.draw_rect(
+        Rect::from_ltrb(
+            panel.left - SHADOW_OFFSET,
+            panel.top - reach,
+            panel.right,
+            panel.bottom + reach,
+        ),
+        &shadow,
+    );
+    canvas.restore();
+
+    let mut paint = Paint::default();
+    paint.set_color(lifted_ground(
+        theme,
+        if theme.is_dark() { 0.05 } else { 0.6 },
+    ));
+    canvas.draw_rect(panel, &paint);
+}
+
+/// How soft the panel's shadow is, how far it reaches over the document, and
+/// how much of the theme's shadow it takes.
+const SHADOW_SIGMA: f32 = 6.0;
+const SHADOW_OFFSET: f32 = 1.0;
+const SHADOW_SHARE: f32 = 0.35;
+
+/// Preview's ground, lifted `lift` of the way to white.
+fn lifted_ground(theme: &Theme, lift: f32) -> Color {
     let mut solid = theme.clone();
     solid.with_solid_materials(theme.is_dark());
     let ground = otto_kit::preview::background(&solid);
-    let lift = if theme.is_dark() { 0.08 } else { 1.0 };
     let up = |c: u8| (f32::from(c) + (255.0 - f32::from(c)) * lift).round() as u8;
     Color::from_rgb(up(ground.r()), up(ground.g()), up(ground.b()))
+}
+
+/// The field's fill: lighter than the panel it sits on. White on a light
+/// ground, the ground lifted a further step on a dark one.
+fn field_fill(theme: &Theme) -> Color {
+    lifted_ground(theme, if theme.is_dark() { 0.12 } else { 1.0 })
 }
 
 /// The field: a plain, rounded box, smaller than the launcher's.
 fn field_style(dark: bool) -> TextInputStyle {
     let mut style = TextInputStyle::with_theme(if dark { Theme::dark() } else { Theme::light() });
     style.background = Color::TRANSPARENT;
-    style.focus_ring_width = 0.0;
+    // The kit's accent ring while the field has the keyboard, on the box's
+    // own corners.
+    style.corner_radius = 8.0;
     // Its text on the log's left edge and at the log's size, so the two read
     // as one column.
     style.horizontal_padding = INSET - PAD;
