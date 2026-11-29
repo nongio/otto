@@ -437,13 +437,7 @@ impl Browser {
         // what is typed is the argument, and the prefix cannot be edited.
         let lead = prompt
             .as_deref()
-            .map(|prompt| {
-                otto_kit::typography::styles::BODY_EMPHASIZED
-                    .font()
-                    .measure_str(prompt, None)
-                    .0
-                    + 8.0
-            })
+            .map(|prompt| view::PALETTE_PROMPT.font().measure_str(prompt, None).0 + 8.0)
             .unwrap_or(0.0);
         let placeholder = self
             .palette

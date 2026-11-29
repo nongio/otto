@@ -5109,9 +5109,21 @@ pub fn draw_confirm(
 // See `specs/file-command-palette.md`.
 
 pub const PALETTE_W: f32 = 560.0;
-pub const PALETTE_FIELD_H: f32 = 46.0;
-pub const PALETTE_ROW_H: f32 = 28.0;
-pub const PALETTE_HEADING_H: f32 = 26.0;
+pub const PALETTE_FIELD_H: f32 = 52.0;
+pub const PALETTE_ROW_H: f32 = 32.0;
+pub const PALETTE_HEADING_H: f32 = 28.0;
+/// What is typed in the field, and the prompt in front of it: the largest
+/// text on the card, since it is what is being looked at.
+const PALETTE_FIELD_TEXT: TextStyle = styles::TITLE_2;
+/// The prompt before the field, the field's size a weight up.
+pub const PALETTE_PROMPT: TextStyle = styles::TITLE_2_EMPHASIZED;
+/// A row's title, and the message in place of the rows.
+const PALETTE_TEXT: TextStyle = styles::TITLE_3;
+const PALETTE_TEXT_EMPHASIZED: TextStyle = styles::TITLE_3_EMPHASIZED;
+/// A group's name over its rows.
+const PALETTE_HEADING: TextStyle = styles::CALLOUT_EMPHASIZED;
+/// A row's shortcut and the dimmer facts beside its title.
+const PALETTE_DETAIL: TextStyle = styles::CALLOUT;
 pub const PALETTE_PAD: f32 = 8.0;
 /// How far down the window the card's top edge rests, before any drag. Over
 /// the lower part of the header rather than clear of it: the panel belongs to
@@ -5329,7 +5341,7 @@ pub fn draw_palette(canvas: &Canvas, theme: &Theme, width: f32, data: &PaletteDa
     let field = palette_field_rect(width);
     if let Some(prompt) = data.prompt {
         Label::new(prompt)
-            .with_style(styles::BODY_EMPHASIZED)
+            .with_style(PALETTE_PROMPT)
             .with_color(theme.text_secondary)
             .centered_on(field.left, field.center_y())
             .render(canvas);
@@ -5351,7 +5363,7 @@ pub fn draw_palette(canvas: &Canvas, theme: &Theme, width: f32, data: &PaletteDa
         // Under the rows when there are rows, in their place when there are
         // none: either way the last line of the card.
         Label::new(message)
-            .with_style(styles::BODY)
+            .with_style(PALETTE_TEXT)
             .with_color(theme.text_secondary)
             .centered_on(
                 card.left + PALETTE_PAD + 8.0,
@@ -5377,7 +5389,7 @@ pub(crate) fn draw_palette_rows(
         let rect = palette_row_rect(width, &data.rows, index);
         if row.kind == PaletteRowKind::Heading {
             Label::new(row.title)
-                .with_style(styles::FOOTNOTE_EMPHASIZED)
+                .with_style(PALETTE_HEADING)
                 .with_color(theme.text_tertiary)
                 .centered_on(rect.left + 8.0, rect.center_y() + 3.0)
                 .render(canvas);
@@ -5401,7 +5413,7 @@ pub(crate) fn draw_palette_rows(
             } else {
                 (theme.text_primary, theme.text_tertiary, theme.accent_red)
             };
-            let font = styles::BODY.font();
+            let font = PALETTE_TEXT.font();
             let mut x = rect.left + 8.0;
 
             // The mark: a disc for a line in the run, a ring for one left out.
@@ -5421,7 +5433,7 @@ pub(crate) fn draw_palette_rows(
             if excluded {
                 let name = row.subtitle.unwrap_or(row.title);
                 Label::new(name)
-                    .with_style(styles::BODY)
+                    .with_style(PALETTE_TEXT)
                     .with_color(dim)
                     .centered_on(x, rect.center_y())
                     .render(canvas);
@@ -5438,13 +5450,13 @@ pub(crate) fn draw_palette_rows(
             }
             if let Some(from) = row.subtitle {
                 Label::new(from)
-                    .with_style(styles::BODY)
+                    .with_style(PALETTE_TEXT)
                     .with_color(dim)
                     .centered_on(x, rect.center_y())
                     .render(canvas);
                 x += font.measure_str(from, None).0 + 8.0;
                 Label::new("→")
-                    .with_style(styles::BODY)
+                    .with_style(PALETTE_TEXT)
                     .with_color(dim)
                     .centered_on(x, rect.center_y())
                     .render(canvas);
@@ -5452,9 +5464,9 @@ pub(crate) fn draw_palette_rows(
             }
             Label::new(row.title)
                 .with_style(if conflict {
-                    styles::BODY_EMPHASIZED
+                    PALETTE_TEXT_EMPHASIZED
                 } else {
-                    styles::BODY
+                    PALETTE_TEXT
                 })
                 .with_color(if conflict { red } else { strong })
                 .centered_on(x, rect.center_y())
@@ -5474,7 +5486,7 @@ pub(crate) fn draw_palette_rows(
 
         let title_x = rect.left + 8.0;
         Label::new(row.title)
-            .with_style(styles::BODY)
+            .with_style(PALETTE_TEXT)
             .with_color(title_color)
             .centered_on(title_x, rect.center_y())
             .render(canvas);
@@ -5484,9 +5496,9 @@ pub(crate) fn draw_palette_rows(
             // phrase as the title — "Go to Path › path" — and a smaller run
             // reads as an annotation about the row rather than as the rest of
             // what the row says.
-            let advance = styles::BODY.font().measure_str(row.title, None).0;
+            let advance = PALETTE_TEXT.font().measure_str(row.title, None).0;
             Label::new(badge)
-                .with_style(styles::BODY)
+                .with_style(PALETTE_TEXT)
                 .with_color(dim_color)
                 .centered_on(title_x + advance + 10.0, rect.center_y())
                 .render(canvas);
@@ -5496,22 +5508,22 @@ pub(crate) fn draw_palette_rows(
         // against it, then whatever second fact the row has.
         let mut right = rect.right - 8.0;
         if let Some(shortcut) = row.shortcut {
-            let advance = styles::FOOTNOTE.font().measure_str(shortcut, None).0;
+            let advance = PALETTE_DETAIL.font().measure_str(shortcut, None).0;
             Label::new(shortcut)
-                .with_style(styles::FOOTNOTE)
+                .with_style(PALETTE_DETAIL)
                 .with_color(dim_color)
                 .centered_on(right - advance, rect.center_y() + 1.0)
                 .render(canvas);
             right -= advance + 12.0;
         }
         if let Some(subtitle) = row.subtitle {
-            let font = styles::FOOTNOTE.font();
+            let font = PALETTE_DETAIL.font();
             let available = right - title_x - 120.0;
             if available > 40.0 {
                 let text = ellipsize(&font, subtitle, available);
                 let advance = font.measure_str(&text, None).0;
                 Label::new(text)
-                    .with_style(styles::FOOTNOTE)
+                    .with_style(PALETTE_DETAIL)
                     .with_color(dim_color)
                     .centered_on(right - advance, rect.center_y() + 1.0)
                     .render(canvas);
@@ -7252,26 +7264,43 @@ fn draw_grid_icon(
     thumb: Option<&otto_kit::skia::Image>,
 ) {
     // A contact shadow lifts the icon off its ground and gives a pale icon on
-    // a light ground the edge it would otherwise lack. The wallpaper under the
-    // desk is busy enough to take a soft one; on a window's flat pane the same
-    // spread reads as a halo, so there it stays tight and under the icon.
-    let (blur, drop, alpha) = if is_desk() {
-        DESK_ICON_SHADOW
+    // a light ground the edge it would otherwise lack. On a window's flat pane
+    // a wide spread reads as a halo, so there it is the contact shadow alone,
+    // tight and under the icon. The wallpaper under the desk is busy and can
+    // be as bright as the icon, so there a soft ambient shadow below the
+    // contact one lifts the icon clear of it. The desk's grow with its icon
+    // size, so a large desk icon is lifted as far as a default-sized one.
+    let desk_shadows;
+    let (shadows, grow): (&[IconShadow], f32) = if is_desk() {
+        let shade = desk_shade();
+        desk_shadows = [shade.soft, shade.contact];
+        (&desk_shadows, box_rect.width() / DEFAULT_GRID_ICON)
     } else {
-        PANE_ICON_SHADOW
+        (&PANE_ICON_SHADOWS, 1.0)
     };
+    let filters = shadows
+        .iter()
+        .map(|shadow| {
+            otto_kit::skia::image_filters::drop_shadow_only(
+                (0.0, shadow.drop * grow),
+                (shadow.blur * grow, shadow.blur * grow),
+                Color::from_argb(shadow.alpha, 0, 0, 0),
+                None,
+                None,
+                None,
+            )
+        })
+        // `None` is the icon itself, merged over its shadows.
+        .chain(std::iter::once(None));
+    let reach = shadows
+        .iter()
+        .map(|shadow| (shadow.blur * 3.0 + shadow.drop) * grow)
+        .fold(0.0, f32::max);
     let mut layer = Paint::default();
-    layer.set_image_filter(otto_kit::skia::image_filters::drop_shadow(
-        (0.0, drop),
-        (blur, blur),
-        Color::from_argb(alpha, 0, 0, 0),
-        None,
-        None,
-        None,
-    ));
+    layer.set_image_filter(otto_kit::skia::image_filters::merge(filters, None));
     canvas.save_layer(
         &otto_kit::skia::canvas::SaveLayerRec::default()
-            .bounds(&box_rect.with_outset((12.0, 12.0)))
+            .bounds(&box_rect.with_outset((reach, reach)))
             .paint(&layer),
     );
     draw_grid_icon_face(canvas, entry, box_rect, thumb);
@@ -7281,10 +7310,84 @@ fn draw_grid_icon(
     canvas.restore();
 }
 
-/// A grid icon's shadow on the desk and in a window: blur sigma and drop in
-/// points, and opacity.
-const DESK_ICON_SHADOW: (f32, f32, u8) = (2.5, 1.5, 85);
-const PANE_ICON_SHADOW: (f32, f32, u8) = (1.75, 2.5, 60);
+/// One black shadow a grid icon casts, lit from straight above.
+///
+/// The desk's are measured for an icon of [`DEFAULT_GRID_ICON`] points and
+/// scaled with its icon size when drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct IconShadow {
+    /// Blur sigma, in points.
+    pub blur: f32,
+    /// How far the shadow falls below the icon, in points.
+    pub drop: f32,
+    /// Opacity, out of 255.
+    pub alpha: u8,
+}
+
+/// How the desk shades its icons and captions, from `[desk.shadow]`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DeskShade {
+    /// The tight shadow right under each icon.
+    pub contact: IconShadow,
+    /// The wider soft shadow under the contact one.
+    pub soft: IconShadow,
+    /// The tight caption halo: how far it reaches past each stroke before it
+    /// is blurred, in points, its blur sigma and its opacity out of 255.
+    pub label_spread: f32,
+    pub label_blur: f32,
+    pub label_alpha: u8,
+    /// The wide caption halo around the words: blur sigma and opacity.
+    pub label_soft_blur: f32,
+    pub label_soft_alpha: u8,
+}
+
+/// The desk's shading where `[desk.shadow]` sets nothing.
+///
+/// The contact shadow is the pane's, a little firmer, under a soft one held
+/// close, which separates the icon from a wallpaper as bright as it is.
+/// Dropped further and the icon reads as floating; lighter and a white page
+/// on white surf loses its outline. The caption's tight halo, past a spread
+/// of about 0.6 points, fills the counters of small letters and reads as a
+/// smudge.
+pub const DEFAULT_DESK_SHADE: DeskShade = DeskShade {
+    contact: IconShadow {
+        blur: 1.5,
+        drop: 1.5,
+        alpha: 66,
+    },
+    soft: IconShadow {
+        blur: 3.5,
+        drop: 1.5,
+        alpha: 54,
+    },
+    label_spread: 0.6,
+    label_blur: 1.0,
+    label_alpha: 166,
+    label_soft_blur: 3.0,
+    label_soft_alpha: 107,
+};
+
+static DESK_SHADE: std::sync::RwLock<DeskShade> = std::sync::RwLock::new(DEFAULT_DESK_SHADE);
+
+/// Set the desk's shading — see [`DeskShade`].
+pub fn set_desk_shade(shade: DeskShade) {
+    if let Ok(mut current) = DESK_SHADE.write() {
+        *current = shade;
+    }
+}
+
+/// The desk's shading as last set.
+fn desk_shade() -> DeskShade {
+    DESK_SHADE.read().map(|s| *s).unwrap_or(DEFAULT_DESK_SHADE)
+}
+
+/// A grid icon's shadow in a window: a contact shadow only, so the light pane
+/// shows no halo around the icon.
+const PANE_ICON_SHADOWS: [IconShadow; 1] = [IconShadow {
+    blur: 1.75,
+    drop: 2.5,
+    alpha: 60,
+}];
 
 fn draw_grid_icon_face(
     canvas: &Canvas,
@@ -7387,14 +7490,7 @@ fn draw_grid_caption(
             GRID_LABEL_LINE * 3.0,
         );
         let mut layer = Paint::default();
-        layer.set_image_filter(otto_kit::skia::image_filters::drop_shadow(
-            (0.0, 1.0),
-            (1.5, 1.5),
-            Color::from_argb(150, 0, 0, 0),
-            None,
-            None,
-            None,
-        ));
+        layer.set_image_filter(caption_halo());
         canvas.save_layer(
             &otto_kit::skia::canvas::SaveLayerRec::default()
                 .bounds(&bounds)
@@ -7429,6 +7525,38 @@ fn draw_grid_caption(
             .centered_at(cell.center_x(), label_center_y + used + GRID_LABEL_LINE)
             .render(canvas);
     }
+}
+
+/// The dark halo behind a desk caption's white text, as an image filter that
+/// draws the text over it.
+///
+/// Two layers, set by [`DeskShade`]: a tight one, the glyphs thickened and
+/// lightly blurred, that outlines every stroke so the text holds on white
+/// surf or pale sand; and a wide soft one that darkens the ground around the
+/// words. On a dark wallpaper both disappear into it.
+fn caption_halo() -> Option<otto_kit::skia::ImageFilter> {
+    use otto_kit::skia::image_filters;
+
+    let shade = desk_shade();
+    let spread = shade.label_spread;
+    let tight = image_filters::drop_shadow_only(
+        (0.0, 0.5),
+        (shade.label_blur, shade.label_blur),
+        Color::from_argb(shade.label_alpha, 0, 0, 0),
+        None,
+        image_filters::dilate((spread, spread), None, None),
+        None,
+    );
+    let wide = image_filters::drop_shadow_only(
+        (0.0, 1.0),
+        (shade.label_soft_blur, shade.label_soft_blur),
+        Color::from_argb(shade.label_soft_alpha, 0, 0, 0),
+        None,
+        None,
+        None,
+    );
+    // `None` is the caption itself, merged over its halo.
+    image_filters::merge([wide, tight, None], None)
 }
 
 /// Split a name across at most two lines of `per_line` characters, eliding the
@@ -7805,7 +7933,7 @@ pub fn palette_field_style(theme: Theme) -> TextInputStyle {
     // already the only thing taking keys says nothing.
     style.focus_ring_width = 0.0;
     style.horizontal_padding = 0.0;
-    style.text_style = styles::TITLE_3;
+    style.text_style = PALETTE_FIELD_TEXT;
     style
 }
 
@@ -7962,8 +8090,8 @@ pub(crate) fn draw_row_icon(
 /// name's capitals.
 const ROW_ICON_LIFT: f32 = 0.5;
 
-/// [`PANE_ICON_SHADOW`] at a list or column row's icon size.
-const ROW_ICON_SHADOW: (f32, f32, u8) = (0.9, 1.0, 60);
+/// A list or column row icon's contact shadow: blur, drop and opacity.
+const ROW_ICON_SHADOW: (f32, f32, u8) = (1.2, 1.4, 115);
 
 fn draw_icon_face(canvas: &Canvas, chain: &[String], box_rect: Rect, cut: bool) {
     let refs: Vec<&str> = chain.iter().map(String::as_str).collect();

@@ -27,9 +27,13 @@ browser's own.
   the windows. The default folder is `XDG_DESKTOP_DIR`.
 - Look and behave like the browser's icon view: same icons, thumbnails, labels,
   selection highlight, right-click menu, drag and drop, rename and Peek.
-- Read on any wallpaper: captions are white over a soft shadow, and each
-  icon and thumbnail casts a soft shadow of its own, wider than the browser's,
-  so a pale icon keeps its edge on a light picture.
+- Read on any wallpaper: captions are white over a dark halo, a tight one
+  that outlines each letter and a wide soft one around the words, so they
+  hold on white surf or pale sand and vanish into a dark picture. No box is
+  drawn behind a caption unless it is selected. Each icon and thumbnail casts
+  the browser's contact shadow, a little firmer, under a soft one held close that
+  lifts it off the wallpaper, both growing with `icon_size`, so a pale icon
+  keeps its edge on a light picture.
 - Work from the keyboard once focused: arrows, type-ahead, Enter to open,
   Space for Peek, the browser's file shortcuts.
 - Select with the pointer, one item at a time or several with a rubber band.
@@ -262,6 +266,20 @@ position = ["10%", 40]  # optional top-left corner; ignored with fill
 padding = 24            # points, inside the panel
 icon_size = 64          # points
 overflow = "scroll"     # scroll | stack
+
+[desk.shadow]           # blurs, drops and spreads in points at a 64-point
+                        # icon, growing with icon_size; opacities 0 to 1
+contact_blur = 1.5      # the tight shadow right under each icon
+contact_drop = 1.5
+contact_opacity = 0.26
+soft_blur = 3.5         # the softer shadow under it
+soft_drop = 1.5
+soft_opacity = 0.21
+label_spread = 0.6      # the halo outlining each caption letter
+label_blur = 1.0
+label_opacity = 0.65
+label_soft_blur = 3.0   # the wide halo around the words
+label_soft_opacity = 0.42
 ```
 
 - Every key is optional. A file that cannot be read or parsed is a warning in
@@ -269,7 +287,7 @@ overflow = "scroll"     # scroll | stack
 - The config is read at startup and re-read when the file changes (the desk
   watches the folder it lives in), so edits apply without restarting: a new
   folder is listed at once, and the order, icon size, padding, anchor, size,
-  position and overflow take effect on the next frame.
+  position, overflow and shading take effect on the next frame.
 - Settings ▸ Appearance ▸ Desk writes `folder` (through the desktop portal's
   folder picker, under the home folder as `~/…`), `arrange`
   (*Arrangement*), `overflow` (*When icons

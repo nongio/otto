@@ -210,6 +210,7 @@ impl Browser {
         view::set_shell(view::Shell::Desk);
         view::set_desk_layout(view::DeskLayout::from_config(config));
         view::set_grid_icon(config.icon_size);
+        view::set_desk_shade(config.shade);
         Self::listing_the_desk(config)
     }
 
