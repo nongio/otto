@@ -42,6 +42,10 @@ const CLOSE_FADE_SCALE: f32 = 0.95;
 /// dissolves, instead of floating until its last frame.
 const CLOSE_SHADOW_FADE: f32 = CLOSE_FADE * 0.5;
 
+/// What a window's lit edge is drawn for: width, height and corner radius in
+/// physical pixels, and whether the scheme is dark.
+type LitEdgeKey = (u32, u32, u32, bool);
+
 #[derive(Clone)]
 pub struct WindowView {
     pub window_id: ObjectId,
@@ -81,9 +85,8 @@ pub struct WindowView {
     /// The decoration layer is currently drawing a tile's hairline border
     /// rather than a titlebar — see [`WindowView::set_tile_border`].
     tile_border: Arc<AtomicBool>,
-    /// What the lit edge was last drawn for: width, height and radius in
-    /// physical pixels, and whether the scheme was dark.
-    lit_edge: Arc<std::sync::Mutex<Option<(u32, u32, u32, bool)>>>,
+    /// What the lit edge was last drawn for, if it is shown.
+    lit_edge: Arc<std::sync::Mutex<Option<LitEdgeKey>>>,
 }
 
 impl WindowView {
