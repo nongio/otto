@@ -159,6 +159,28 @@ impl<A: RendererApi> Backend for UdevData<A> {
         self.redraw_generation
             .fetch_add(1, std::sync::atomic::Ordering::Release);
     }
+    fn set_screens_powered(&mut self, on: bool) {
+        for backend in self.backends.values_mut() {
+            for surface in backend.surfaces.values_mut() {
+                if on {
+                    // The CRTC comes back with the next commit; that frame
+                    // has to carry everything, not the damage since the last.
+                    if let Err(err) = surface.compositor.surface().reset_state() {
+                        tracing::warn!("Failed to reset drm surface state: {}", err);
+                    }
+                    surface.compositor.reset_buffers();
+                } else if let Err(err) = surface.compositor.clear() {
+                    tracing::warn!("Failed to power a display off: {}", err);
+                }
+                // Off, no vblank is coming for a frame in flight; on, the
+                // redraw below has to find the surface idle to kick it.
+                surface.frame_scheduled = false;
+            }
+        }
+        if on {
+            self.request_redraw();
+        }
+    }
     fn reconfigure_input_devices(&mut self) {
         let config = crate::config::Config::current();
         input_config::apply_to_all(&mut self.input_devices, &config.input);

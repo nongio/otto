@@ -305,7 +305,9 @@ pub fn run_udev<A: RendererApi>() {
             let dh = data.backend_data.dh.clone();
             match data.filter_edge_swipe(event) {
                 Filtered::Deliver(event) => data.process_input_event(&dh, event),
-                Filtered::Consumed => data.note_input_activity(),
+                Filtered::Consumed => {
+                    data.note_input_activity();
+                }
                 Filtered::Replay(events) => {
                     for event in events {
                         data.process_input_event(&dh, event);
@@ -355,34 +357,7 @@ pub fn run_udev<A: RendererApi>() {
                 // and nothing moved while we were away, so it would hand back
                 // an empty frame over an empty plane. Damage the whole scene so
                 // the first frame after the switch is a complete one.
-                let extent = data
-                    .workspaces
-                    .outputs()
-                    .filter_map(|output| data.workspaces.output_geometry(output))
-                    .fold(
-                        None::<smithay::utils::Rectangle<i32, smithay::utils::Logical>>,
-                        |acc, geo| {
-                            Some(match acc {
-                                Some(acc) => acc.merge(geo),
-                                None => geo,
-                            })
-                        },
-                    );
-                if let Some(extent) = extent {
-                    // Scene space is physical pixels; a scale of 1 would
-                    // under-damage a HiDPI screen, so take the largest.
-                    let scale = data
-                        .workspaces
-                        .outputs()
-                        .map(|o| o.current_scale().fractional_scale() as f32)
-                        .fold(1.0f32, f32::max);
-                    data.layers_engine.add_damage(layers::skia::Rect::from_xywh(
-                        extent.loc.x as f32 * scale,
-                        extent.loc.y as f32 * scale,
-                        extent.size.w as f32 * scale,
-                        extent.size.h as f32 * scale,
-                    ));
-                }
+                data.damage_whole_scene();
                 for (node, backend) in data
                     .backend_data
                     .backends
@@ -864,14 +839,19 @@ pub fn run_udev<A: RendererApi>() {
                 smithay::backend::drm::DrmNode,
                 smithay::reexports::drm::control::crtc::Handle,
             )> = Vec::new();
+            // With the screens off for idle nothing is drawn, whatever
+            // clients commit; the input that powers them on asks for a redraw.
+            let screens_on = !state.idle.screens_off();
             for (node, device) in state.backend_data.backends.iter_mut() {
                 for (crtc, surface) in device.surfaces.iter_mut() {
-                    if super::schedule::wake_idle_surface(
-                        surface.frame_scheduled,
-                        redraw_gen,
-                        surface.seen_redraw_gen,
-                        animations_pending,
-                    ) {
+                    if screens_on
+                        && super::schedule::wake_idle_surface(
+                            surface.frame_scheduled,
+                            redraw_gen,
+                            surface.seen_redraw_gen,
+                            animations_pending,
+                        )
+                    {
                         kick.push((*node, *crtc));
                     }
                 }

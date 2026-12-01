@@ -1065,18 +1065,8 @@ impl<A: RendererApi> Otto<UdevData<A>> {
         // sleep. Edge-triggered on the panel teardown so a repeated call (or a
         // wake-up with the lid still closed) doesn't immediately re-act.
         if suspended_any_panel && self.is_lid_closed && !has_external_monitor {
-            let screenshare_active = !self.screenshare_sessions.is_empty();
-            let remote_streaming = self
-                .virtual_outputs
-                .iter()
-                .any(|v| v.pipewire_stream.is_streaming());
-
-            if screenshare_active || remote_streaming {
-                tracing::info!(
-                    screenshare_active,
-                    remote_streaming,
-                    "Lid closed - NOT acting, remote session active"
-                );
+            if self.remote_session_active() {
+                tracing::info!("Lid closed - NOT acting, remote session active");
                 return;
             }
 
@@ -1092,12 +1082,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             // expected to be `ignore` so we can gate it.
             if matches!(lid_action, LidCloseAction::Auto | LidCloseAction::Lock) {
                 tracing::info!("Lid closed - suspending via logind (systemctl suspend)");
-                if let Err(err) = std::process::Command::new("systemctl")
-                    .arg("suspend")
-                    .spawn()
-                {
-                    tracing::error!("Failed to invoke systemctl suspend: {err}");
-                }
+                crate::idle::system_sleep(crate::config::SleepAction::Suspend);
             }
         }
     }

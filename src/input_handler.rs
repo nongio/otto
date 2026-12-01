@@ -22,9 +22,11 @@ impl<Backend: crate::state::Backend> Otto<Backend> {
         event: InputEvent<B>,
         output_name: &str,
     ) {
-        // Every event, whatever it turns into: auto-lock measures idleness
-        // from the last one (`lock.auto_lock_timeout`).
-        self.note_input_activity();
+        // Every event, whatever it turns into: the idle stages measure from
+        // the last one (see `crate::idle`).
+        if self.note_input_activity() && crate::idle::wake_consumes(&event) {
+            return;
+        }
         self.note_press(&event);
         match event {
             InputEvent::Keyboard { event } => {

@@ -262,18 +262,12 @@ pub struct Otto<BackendData: Backend + 'static> {
     /// but the shade is still on screen until this passes and the frame has to
     /// be composited as a whole to carry it — see `Otto::lock_blank_on_screen`.
     pub lock_shade_until: Option<std::time::Instant>,
-    /// When the user last did anything. Auto-lock (`lock.auto_lock_timeout`)
-    /// measures idleness from here — see `Otto::note_input_activity`.
-    pub lock_last_activity: std::time::Instant,
+    /// The idle clock and its stages — see `src/idle.rs`.
+    pub idle: crate::idle::Idle,
     /// When the user last pressed a key or button or touched the screen.
     /// Activation tokens requested shortly after count as user-initiated —
     /// see `xdg_activation_handler`.
     pub last_press: Option<std::time::Instant>,
-    /// The auto-lock timer's event source, kept so that changing the timeout
-    /// can drop the old one: the timer holds its interval, so re-arming is the
-    /// only way to follow a new `lock.auto_lock_timeout`. `None` while
-    /// auto-locking is off, which is also its state when the timeout is 0.
-    pub auto_lock_timer: Option<smithay::reexports::calloop::RegistrationToken>,
     /// The desk process, while `desk.enabled` is on — see `src/desk.rs`.
     pub desk: crate::desk::Desk,
     /// The session's polkit authentication agent — see `src/polkit_agent.rs`.
@@ -1157,13 +1151,18 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         #[cfg(feature = "debugger")]
         layers_engine.start_debugger();
 
-        // `None` unless `lock.auto_lock_timeout` is set.
-        let auto_lock_timer = Self::start_auto_lock_timer(&handle);
         // `loginctl lock-session` locks, and a suspend waits for the lock
         // (see `crate::lock`). A greeter has no session to lock, and a
         // nested compositor shares its host's.
         if backend_data.backend_name() == "udev" && !crate::login::is_login_mode() {
             Self::watch_logind(&handle);
+        }
+        // The idle stages arm once the state exists; a nested compositor
+        // follows its host's power source, which it cannot see, so only the
+        // udev backend watches for it.
+        handle.insert_idle(|state| state.arm_idle_timer());
+        if backend_data.backend_name() == "udev" {
+            Self::watch_power_source(&handle);
         }
 
         // Get backend name before moving backend_data
@@ -1205,9 +1204,8 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             sleep_inhibitor: None,
             sleep_pending_since: None,
             lock_shade_until: None,
-            lock_last_activity: std::time::Instant::now(),
+            idle: Default::default(),
             last_press: None,
-            auto_lock_timer,
             desk: Default::default(),
             polkit_agent: Default::default(),
             desktop_widget: Default::default(),
@@ -3111,6 +3109,10 @@ pub trait Backend {
     /// Only a backend that owns the input devices has anything to do; under
     /// a host compositor the host owns the LEDs.
     fn update_keyboard_leds(&mut self, _led_state: smithay::input::keyboard::LedState) {}
+    /// Power the displays off or back on for the idle `screen_off` stage,
+    /// keeping every output and its state. Only a backend that drives the
+    /// displays has anything to do; nested in a host, the host owns them.
+    fn set_screens_powered(&mut self, _on: bool) {}
     /// Invalidate any pre-computed (vblank-prefetched) scene update. Called
     /// on client commits: a commit can create scene layers (e.g. a popup)
     /// AFTER the prefetch ran, and drawing from the stale prefetch renders
