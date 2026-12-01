@@ -153,11 +153,9 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
     /// input path has to call this — a session that only ever sees mouse
     /// motion is not idle.
     ///
-    /// Returns whether this input powered a display back on. The caller then
-    /// drops the event: the key or click that wakes the screens is not meant
-    /// for whatever is under it. Where nothing went dark (a nested backend)
-    /// nothing is dropped.
-    pub fn note_input_activity(&mut self) -> bool {
+    /// Input also ends the `screen_off` stage. The event that does so is
+    /// delivered like any other, as other compositors deliver it.
+    pub fn note_input_activity(&mut self) {
         let had_fired = self.idle.fired != Fired::default();
         let now = Instant::now();
         self.idle.last_activity = now;
@@ -183,7 +181,9 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             let seat = self.seat.clone();
             self.idle_notifier_state.notify_activity(&seat);
         }
-        self.idle.screens_off && self.set_screens_powered(true)
+        if self.idle.screens_off {
+            self.set_screens_powered(true);
+        }
     }
 
     /// Otto's session went to the background (a VT switch, another user's
@@ -475,22 +475,6 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             extent.size.h as f32 * scale,
         ));
     }
-}
-
-/// Whether the input event that powered the displays back on is dropped
-/// rather than delivered. A key, a click or a touch that wakes the screens
-/// was aimed at a dark screen, not at whatever is under it. A switch (the
-/// lid) and a device coming or going are state, not aim, and still count.
-pub fn wake_consumes<B: smithay::backend::input::InputBackend>(
-    event: &smithay::backend::input::InputEvent<B>,
-) -> bool {
-    use smithay::backend::input::InputEvent;
-    !matches!(
-        event,
-        InputEvent::SwitchToggle { .. }
-            | InputEvent::DeviceAdded { .. }
-            | InputEvent::DeviceRemoved { .. }
-    )
 }
 
 fn power_source(on_battery: bool) -> PowerSource {

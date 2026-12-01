@@ -173,13 +173,13 @@ be told; `battery` applies when UPower reports `OnBattery`.
 - **screen_off** powers every display off. Outputs stay advertised to clients
   with their modes, positions and workspaces; nothing is torn down, and no
   frame is drawn while they are off. The first input after it powers them back
-  on, and that input is consumed: the key or click that wakes the screens
-  reaches no client. It is held off, and tried again a minute later, while the
+  on, and is delivered like any other input, as other compositors (niri,
+  GNOME) deliver it. It is held off, and tried again a minute later, while the
   screen is being captured (a portal screenshare, a remote client consuming a
-  virtual output, a pending screencopy): a dark display would freeze it. An internal panel already off because the lid is closed
-  stays off. Nested backends (winit, x11) have no displays of their own, and
-  the stage does nothing there: no display goes dark, so the input that ends
-  it is delivered as usual.
+  virtual output, a pending screencopy): a dark display would freeze it. An
+  internal panel already off because the lid is closed stays off. Nested
+  backends (winit, x11) have no displays of their own, and the stage does
+  nothing there.
 - **suspend** and **hibernate** ask logind to sleep that way. Neither fires
   while a remote client is consuming frames (the same rule as lid close,
   below), nor in login mode, where logind's own idle policy applies.
@@ -212,14 +212,21 @@ clients.
   as the idle stages (alive and on screen); `get_input_idle_notification`
   ignores them, as the protocol says. The protocol's timeouts are the client's
   and know nothing of power sources.
-- **`wlr-output-power-management-v1`** (v1). `set_mode(off)` powers that
-  display off like the `screen_off` stage, and it stays off until a client sets
-  it `on`; input does not wake it. A display is lit only when neither a client
-  nor the `screen_off` stage holds it off, and every control on it receives
-  `mode` with the result, at creation and on each change. Several controls on
-  one display are allowed. A control `failed`s when its output is gone, is
-  virtual, or the backend has no displays of its own (winit, x11, headless).
-  A display plugged in while the `screen_off` stage holds is dark too.
+- **`wlr-output-power-management-v1`** (v1), behaving as wlroots (sway) does.
+  `set_mode(off)` powers that display off like the `screen_off` stage, and it
+  stays off until it is set `on` again — by a client, or by the command below
+  — including after the client that turned it off has gone; input does not
+  wake it. A display is lit only when neither that nor the `screen_off` stage
+  holds it off, and its control receives `mode` with the result, at creation
+  and on each change. One control per display at a time: a second one
+  `failed`s while the first lives. A control also `failed`s when its output is
+  gone, is virtual, or the backend has no displays of its own (winit, x11,
+  headless). A display plugged in while the `screen_off` stage holds is dark
+  too.
+- **`output <name>|* power on|off|toggle`** (and sway's older `dpms`), through
+  `otto-msg` and `org.otto.Shell.RunCommand`: sway's command, the same request
+  as a client's `set_mode`, and the way back for a display a tool left off. It
+  fails, saying so, where no display matches or none can be powered.
 
 ## Sleep buttons
 

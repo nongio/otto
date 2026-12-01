@@ -161,6 +161,21 @@ pub enum Command {
     /// solid_color` and `background reset` — Otto's own: the focused
     /// workspace's wallpaper, over its output's.
     WorkspaceBackground(BackgroundArg),
+    /// `output <name>|* power on|off|toggle` (and sway's older spelling,
+    /// `dpms`) — sway's command: a display powered off stays off until
+    /// powered on again. `None` is `*`, every display.
+    OutputPower {
+        output: Option<String>,
+        power: PowerArg,
+    },
+}
+
+/// What `output … power` asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerArg {
+    On,
+    Off,
+    Toggle,
 }
 
 /// What a wallpaper command sets.
@@ -690,10 +705,12 @@ fn parse_input(cursor: &mut Cursor<'_>) -> Result<Command, ParseError> {
     Ok(Command::SwitchLayout(target))
 }
 
-/// `output <name>|* bg|background …`. sway's other output subcommands —
-/// mode, scale, position — are the displays configuration's in Otto.
+/// `output <name>|* bg|background …` and `output <name>|* power …`. sway's
+/// other output subcommands — mode, scale, position — are the displays
+/// configuration's in Otto.
 fn parse_output(cursor: &mut Cursor<'_>) -> Result<Command, ParseError> {
-    const EXPECTED: &str = "'<name>|* bg <file> [<mode>] [<#colour>]'";
+    const EXPECTED: &str =
+        "'<name>|* bg <file> [<mode>] [<#colour>]' or '<name>|* power on|off|toggle'";
     let offset = cursor.offset();
     let output = match cursor.next() {
         Some((_, "*")) => None,
@@ -703,6 +720,17 @@ fn parse_output(cursor: &mut Cursor<'_>) -> Result<Command, ParseError> {
     let offset = cursor.offset();
     match cursor.next() {
         Some((_, "bg" | "background")) => {}
+        Some((_, "power" | "dpms")) => {
+            const POWER: &str = "'on', 'off' or 'toggle'";
+            let offset = cursor.offset();
+            let power = match cursor.next() {
+                Some((_, "on")) => PowerArg::On,
+                Some((_, "off")) => PowerArg::Off,
+                Some((_, "toggle")) => PowerArg::Toggle,
+                _ => return Err(invalid(offset, "output power", POWER)),
+            };
+            return Ok(Command::OutputPower { output, power });
+        }
         Some((offset, other)) => return Err(unsupported(offset, &join("output", other))),
         None => return Err(invalid(offset, "output", EXPECTED)),
     }
@@ -1083,6 +1111,34 @@ mod tests {
             mode,
             color: color.map(str::to_string),
         }
+    }
+
+    /// sway's display power command ports unchanged, `dpms` included.
+    #[test]
+    fn output_power_reads_like_sway() {
+        assert_eq!(
+            one("output * power off"),
+            Command::OutputPower {
+                output: None,
+                power: PowerArg::Off,
+            }
+        );
+        assert_eq!(
+            one("output eDP-1 power toggle"),
+            Command::OutputPower {
+                output: Some("eDP-1".into()),
+                power: PowerArg::Toggle,
+            }
+        );
+        assert_eq!(
+            one("output DP-1 dpms on"),
+            Command::OutputPower {
+                output: Some("DP-1".into()),
+                power: PowerArg::On,
+            }
+        );
+        assert!(error("output * power").message.contains("expected"));
+        assert!(error("output * power dim").message.contains("expected"));
     }
 
     /// sway's wallpaper command ports unchanged.

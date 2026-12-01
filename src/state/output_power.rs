@@ -1,11 +1,15 @@
 //! `wlr-output-power-management-unstable-v1`: clients turning displays off
 //! and on, the way `wlopm` does and `swayidle` drives it.
 //!
-//! A client's `off` is kept per output until a client sets it `on` again;
-//! input does not undo it. The idle `screen_off` stage (`crate::idle`) is a
-//! second, separate reason for a display to be dark, and input does undo that
-//! one. A display is lit when neither holds it off, and every control on it is
-//! told the mode it ends up in. See `specs/lid-power.md#protocols`.
+//! As in wlroots (sway) and Hyprland, a display set `off` stays off until it
+//! is set `on` again — by a client, or by `output <name>|* power on` — and
+//! input does not undo it. As in wlroots, one client at a time controls a
+//! display: a second control on it fails until the first is destroyed.
+//!
+//! The idle `screen_off` stage (`crate::idle`) is a second, separate reason
+//! for a display to be dark, and input does undo that one. A display is lit
+//! when neither holds it off, and its control is told the mode it ends up in.
+//! See `specs/lid-power.md#protocols`.
 
 use std::collections::HashSet;
 
@@ -22,12 +26,12 @@ use tracing::debug;
 
 use crate::state::{Backend, Otto};
 
-/// The protocol's state: every live control, and the outputs a client has
-/// turned off.
+/// The protocol's state: every live control, and the outputs asked to be
+/// off.
 #[derive(Debug, Default)]
 pub struct OutputPowerManagerState {
     controls: Vec<ZwlrOutputPowerV1>,
-    /// Output names a client set to `off`.
+    /// Output names set `off`, by a client or a command.
     off_by_client: HashSet<String>,
 }
 
@@ -117,6 +121,16 @@ impl<BackendData: Backend + 'static> Dispatch<ZwlrOutputPowerManagerV1, (), Otto
                     control.failed();
                     return;
                 };
+                // One controller per display, as in wlroots.
+                if state
+                    .output_power_manager
+                    .controls_on(&target)
+                    .next()
+                    .is_some()
+                {
+                    control.failed();
+                    return;
+                }
                 let lit = state.output_lit(&target);
                 control.mode(if lit { Mode::On } else { Mode::Off });
                 state.output_power_manager.controls.push(control);
@@ -157,13 +171,7 @@ impl<BackendData: Backend + 'static> Dispatch<ZwlrOutputPowerV1, WlOutput, Otto<
                     }
                 };
                 debug!(output = output.name(), on, "output power set by a client");
-                let name = output.name();
-                if on {
-                    state.output_power_manager.off_by_client.remove(&name);
-                } else {
-                    state.output_power_manager.off_by_client.insert(name);
-                }
-                state.apply_output_power(&output);
+                state.request_output_power(&output, on);
             }
             zwlr_output_power_v1::Request::Destroy => {}
             _ => {}
@@ -180,5 +188,19 @@ impl<BackendData: Backend + 'static> Dispatch<ZwlrOutputPowerV1, WlOutput, Otto<
             .output_power_manager
             .controls
             .retain(|control| control != resource);
+    }
+}
+
+impl<BackendData: Backend + 'static> Otto<BackendData> {
+    /// Ask for `output` to be on or off, until asked otherwise: what a
+    /// client's `set_mode` and `output … power` both do.
+    pub fn request_output_power(&mut self, output: &Output, on: bool) {
+        let name = output.name();
+        if on {
+            self.output_power_manager.off_by_client.remove(&name);
+        } else {
+            self.output_power_manager.off_by_client.insert(name);
+        }
+        self.apply_output_power(output);
     }
 }

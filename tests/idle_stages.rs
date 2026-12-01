@@ -139,18 +139,13 @@ mod idle_stages_tests {
 
     #[test]
     #[serial]
-    fn input_ends_screen_off_but_is_kept_where_nothing_went_dark() {
-        // The headless backend, like winit and x11, has no displays to power
-        // off: the stage is noted, but the key that ends it was not aimed at a
-        // dark screen, so it is delivered.
+    fn input_ends_screen_off() {
+        // The event that does so is delivered like any other: there is
+        // nothing for the input path to drop.
         let handle = start();
         handle.query(|state| state.set_screens_powered(false));
         assert!(screens_off(&handle));
-
-        assert!(
-            !handle.query(|state| state.note_input_activity()),
-            "nothing went dark, so nothing is dropped"
-        );
+        handle.query(|state| state.note_input_activity());
         assert!(!screens_off(&handle), "input ends the stage");
     }
 
@@ -224,5 +219,17 @@ mod idle_stages_tests {
             .get_output_power(client.output.as_ref().expect("wl_output"), &qh, ());
         until(&handle, &mut queue, &mut client, |c| c.power_failed);
         assert!(client.power_failed);
+    }
+
+    #[test]
+    #[serial]
+    fn output_power_says_so_where_no_display_can_be_powered() {
+        let handle = start();
+        let results = handle.query(|state| state.run_command("output * power off"));
+        assert_eq!(results.len(), 1);
+        let error = results[0]
+            .clone()
+            .expect_err("headless has no displays to power");
+        assert!(error.contains("no display"), "{error}");
     }
 }

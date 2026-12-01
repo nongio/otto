@@ -160,7 +160,7 @@ battery* groups.
 | Stage | What happens |
 |-------|--------------|
 | `lock` | Launches the locker, as the lock shortcut does |
-| `screen_off` | Powers every display off. Windows, workspaces and monitor arrangement stay exactly as they are. The first key, click or touch turns them back on and goes nowhere else, so you cannot type into a window by accident. |
+| `screen_off` | Powers every display off. Windows, workspaces and monitor arrangement stay exactly as they are. Any key, click, touch or pointer motion turns them back on. |
 | `suspend` | Suspends through logind |
 | `hibernate` | Hibernates through logind |
 
@@ -224,10 +224,19 @@ swayidle -w \
   before-sleep 'otto-lock'
 ```
 
-A display a tool turns off stays off until a tool turns it back on: unlike
-Otto's own `screen_off`, a keypress does not wake it. Only real displays can be
-switched; under `--winit` or `--x11` the request fails. Sandboxed (Flatpak)
-apps are offered neither protocol.
+These behave as in sway. A display a tool turns off stays off until something
+turns it back on, even after the tool has exited: unlike Otto's own
+`screen_off`, a keypress does not wake it. If it is left dark, turn it back on
+with sway's command, from a terminal on another display, over SSH, or bound to
+a key:
+
+```sh
+otto-msg 'output * power on'      # or: output eDP-1 power off|on|toggle
+```
+
+One tool at a time controls a display. Only real displays can be switched;
+under `--winit` or `--x11` the request fails. Sandboxed (Flatpak) apps are
+offered neither protocol.
 
 ## A couple of recipes
 

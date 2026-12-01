@@ -305,9 +305,7 @@ pub fn run_udev<A: RendererApi>() {
             let dh = data.backend_data.dh.clone();
             match data.filter_edge_swipe(event) {
                 Filtered::Deliver(event) => data.process_input_event(&dh, event),
-                Filtered::Consumed => {
-                    data.note_input_activity();
-                }
+                Filtered::Consumed => data.note_input_activity(),
                 Filtered::Replay(events) => {
                     for event in events {
                         data.process_input_event(&dh, event);

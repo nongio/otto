@@ -26,9 +26,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
     ) {
         // Every event, whatever it turns into: the idle stages measure from
         // the last one (see `crate::idle`).
-        if self.note_input_activity() && crate::idle::wake_consumes(&event) {
-            return;
-        }
+        self.note_input_activity();
         self.note_press(&event);
         match event {
             InputEvent::Keyboard { event, .. } => {
