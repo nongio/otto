@@ -1296,6 +1296,10 @@ bar-network-wifi-soft-blocked = Off with airplane mode
 bar-network-connecting = { $name } — connecting…
 # Beside a network that asks for a password, in the shortcut column.
 bar-network-secured = Secured
+# Beside a network the menu is joining, in the shortcut column.
+bar-network-joining = Connecting…
+# Beside a network that could not be joined, in the shortcut column.
+bar-network-join-failed = Couldn't join
 bar-network-none-found = No networks found
 # The submenu holding networks that are not saved.
 bar-network-other = Other Networks
