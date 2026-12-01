@@ -328,6 +328,7 @@ pub fn run_udev<A: RendererApi>() {
             SessionEvent::PauseSession => {
                 libinput_context.suspend();
                 info!("pausing session");
+                data.idle_session_paused();
 
                 // Keys held while we leave for another VT never report their
                 // release here, so xkb would keep them latched for the rest of
@@ -358,6 +359,7 @@ pub fn run_udev<A: RendererApi>() {
                 // an empty frame over an empty plane. Damage the whole scene so
                 // the first frame after the switch is a complete one.
                 data.damage_whole_scene();
+                data.idle_session_activated();
                 for (node, backend) in data
                     .backend_data
                     .backends
@@ -839,12 +841,11 @@ pub fn run_udev<A: RendererApi>() {
                 smithay::backend::drm::DrmNode,
                 smithay::reexports::drm::control::crtc::Handle,
             )> = Vec::new();
-            // With the screens off for idle nothing is drawn, whatever
-            // clients commit; the input that powers them on asks for a redraw.
-            let screens_on = !state.idle.screens_off();
+            // A powered-off display draws nothing, whatever clients commit,
+            // and is not kicked: powering it on asks for a redraw.
             for (node, device) in state.backend_data.backends.iter_mut() {
                 for (crtc, surface) in device.surfaces.iter_mut() {
-                    if screens_on
+                    if !surface.powered_off
                         && super::schedule::wake_idle_surface(
                             surface.frame_scheduled,
                             redraw_gen,

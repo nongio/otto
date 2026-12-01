@@ -163,6 +163,11 @@ user. Any other `ext-session-lock-v1` client works too.
   twice.
 - Auto-lock is off in login mode: the greeter *is* the screen, and there is no
   session behind it to hide.
+- A display that is powered off when the lock is asked for (the idle
+  `screen_off` stage, or a client through `wlr-output-power-management-v1`)
+  gets its blank at rest straight away rather than sliding in, and the lock
+  does not wait for it to present: nothing on it is visible, and the first
+  frame it shows when it is lit again is the blank.
 - `lock.auto_lock_timeout`, the setting this replaces, is still read as a
   migration (see [lid-power.md](./lid-power.md#migration)).
 - Launching the locker is the only mechanism; anything else that wants to lock

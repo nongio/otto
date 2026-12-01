@@ -153,6 +153,10 @@ be told; `battery` applies when UPower reports `OnBattery`.
   timeout falls. Input starts a new stretch.
 - Waking from sleep starts a new stretch: the machine does not lock, blank or
   sleep again the moment it wakes.
+- While Otto's session is not the active one (another VT, another user's
+  session), the clock is stopped: no input can reach it, and a machine in use
+  elsewhere must not be put to sleep from here. Becoming active again starts a
+  new stretch.
 - Plugging in or unplugging switches to the other table at once without
   restarting the clock: a stage whose new timeout has already passed fires
   right away, unless it fired already in this stretch. Changing a timeout in
@@ -170,9 +174,12 @@ be told; `battery` applies when UPower reports `OnBattery`.
   with their modes, positions and workspaces; nothing is torn down, and no
   frame is drawn while they are off. The first input after it powers them back
   on, and that input is consumed: the key or click that wakes the screens
-  reaches no client. An internal panel already off because the lid is closed
+  reaches no client. It is held off, and tried again a minute later, while the
+  screen is being captured (a portal screenshare, a remote client consuming a
+  virtual output, a pending screencopy): a dark display would freeze it. An internal panel already off because the lid is closed
   stays off. Nested backends (winit, x11) have no displays of their own, and
-  the stage does nothing there.
+  the stage does nothing there: no display goes dark, so the input that ends
+  it is delivered as usual.
 - **suspend** and **hibernate** ask logind to sleep that way. Neither fires
   while a remote client is consuming frames (the same rule as lid close,
   below), nor in login mode, where logind's own idle policy applies.

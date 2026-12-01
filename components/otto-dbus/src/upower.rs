@@ -8,8 +8,6 @@
 pub const SERVICE: &str = "org.freedesktop.UPower";
 /// The aggregate device's object path.
 pub const PATH: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
-/// The daemon's own object path, where the machine-wide state lives.
-pub const MANAGER_PATH: &str = "/org/freedesktop/UPower";
 
 /// `org.freedesktop.UPower`: the daemon itself.
 #[zbus::proxy(

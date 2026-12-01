@@ -20,6 +20,12 @@ use crate::state::{Backend, Otto};
 /// suspend held off by a remote client watching the session.
 const RETRY: Duration = Duration::from_secs(60);
 
+/// How often input is passed on to `ext-idle-notify-v1`. Each pass re-arms a
+/// timer per notification, and a 1 kHz mouse would do that a thousand times a
+/// second; a notification fires at most this much early, and the first input
+/// after an idle stretch always goes through at once.
+const NOTIFY_INTERVAL: Duration = Duration::from_millis(100);
+
 /// One idle stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
@@ -111,6 +117,12 @@ pub struct Idle {
     screens_off: bool,
     /// Whether the deprecated `lock.auto_lock_timeout` was reported.
     legacy_reported: bool,
+    /// When input was last passed on to `ext-idle-notify-v1`.
+    notified_at: Option<Instant>,
+    /// Otto's session is not the active one (another VT, another user's
+    /// session): no input reaches it, so the clock is stopped rather than
+    /// sleeping a machine someone is using elsewhere.
+    paused: bool,
 }
 
 impl Default for Idle {
@@ -123,6 +135,8 @@ impl Default for Idle {
             configured: false,
             screens_off: false,
             legacy_reported: false,
+            notified_at: None,
+            paused: false,
         }
     }
 }
@@ -139,12 +153,14 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
     /// input path has to call this — a session that only ever sees mouse
     /// motion is not idle.
     ///
-    /// Returns whether this input powered the displays back on. The caller
-    /// then drops the event: the key or click that wakes the screens is not
-    /// meant for whatever is under it.
+    /// Returns whether this input powered a display back on. The caller then
+    /// drops the event: the key or click that wakes the screens is not meant
+    /// for whatever is under it. Where nothing went dark (a nested backend)
+    /// nothing is dropped.
     pub fn note_input_activity(&mut self) -> bool {
         let had_fired = self.idle.fired != Fired::default();
-        self.idle.last_activity = Instant::now();
+        let now = Instant::now();
+        self.idle.last_activity = now;
         self.idle.fired = Fired::default();
         // Once a stage has fired the timer is asleep until a later one, or has
         // dropped itself after the last; either way the new stretch's first
@@ -157,14 +173,33 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         // Clients watching for idleness (`ext-idle-notify-v1`: swayidle,
         // hypridle) are told the user is back. An inhibitor shown or hidden
         // since is picked up here too: what is on screen changes with input.
-        self.sync_idle_notifier_inhibited();
-        let seat = self.seat.clone();
-        self.idle_notifier_state.notify_activity(&seat);
-        if self.idle.screens_off {
-            self.set_screens_powered(true);
-            return true;
+        if self
+            .idle
+            .notified_at
+            .is_none_or(|at| now.duration_since(at) >= NOTIFY_INTERVAL)
+        {
+            self.idle.notified_at = Some(now);
+            self.sync_idle_notifier_inhibited();
+            let seat = self.seat.clone();
+            self.idle_notifier_state.notify_activity(&seat);
         }
-        false
+        self.idle.screens_off && self.set_screens_powered(true)
+    }
+
+    /// Otto's session went to the background (a VT switch, another user's
+    /// session): stop the clock.
+    pub fn idle_session_paused(&mut self) {
+        self.idle.paused = true;
+        if let Some(token) = self.idle.timer.take() {
+            self.handle.remove(token);
+        }
+    }
+
+    /// Otto's session is the active one again: a new stretch, as after any
+    /// other input.
+    pub fn idle_session_activated(&mut self) {
+        self.idle.paused = false;
+        self.rearm_idle();
     }
 
     /// Tell `ext-idle-notify-v1` whether an inhibitor holds idleness off, by
@@ -209,6 +244,9 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
     pub fn arm_idle_timer(&mut self) {
         if let Some(token) = self.idle.timer.take() {
             self.handle.remove(token);
+        }
+        if self.idle.paused {
+            return;
         }
         let timeouts = self.idle_timeouts();
         self.idle.configured = Stage::ALL.iter().any(|s| s.timeout(&timeouts).is_some());
@@ -331,6 +369,13 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                 }
             }
             Stage::ScreenOff => {
+                // Screen sharing and screenshots draw from the displays'
+                // frames: a dark display would freeze a share someone is
+                // watching, or leave a screenshot waiting.
+                if self.remote_session_active() || !self.pending_screencopy_frames.is_empty() {
+                    info!("screen off held off: the screen is being captured");
+                    return Outcome::Retry;
+                }
                 info!(idle_secs, "turning idle screens off");
                 self.set_screens_powered(false);
             }
@@ -355,18 +400,22 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
     /// Outputs, workspaces and clients are left as they are; only scanout
     /// stops. A display a client turned off
     /// (`wlr-output-power-management-v1`) stays off either way.
-    pub fn set_screens_powered(&mut self, on: bool) {
+    ///
+    /// Returns whether any display changed.
+    pub fn set_screens_powered(&mut self, on: bool) -> bool {
         if self.idle.screens_off != on {
-            return;
+            return false;
         }
         self.idle.screens_off = !on;
         if on {
             info!("screens back on");
         }
         let outputs: Vec<_> = self.workspaces.outputs().cloned().collect();
+        let mut changed = false;
         for output in &outputs {
-            self.apply_output_power(output);
+            changed |= self.apply_output_power(output);
         }
+        changed
     }
 
     /// Whether `output` should be lit: neither the idle `screen_off` stage
@@ -376,15 +425,17 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
     }
 
     /// Bring `output`'s display in line with [`Otto::output_lit`], and tell
-    /// the clients controlling its power.
-    pub fn apply_output_power(&mut self, output: &smithay::output::Output) {
+    /// the clients controlling its power. Returns whether it changed.
+    pub fn apply_output_power(&mut self, output: &smithay::output::Output) -> bool {
         let lit = self.output_lit(output);
-        if self.backend_data.set_output_powered(output, lit) && lit {
+        let changed = self.backend_data.set_output_powered(output, lit);
+        if changed && lit {
             // The planes come back empty and nothing in the scene moved while
             // they were off, so the first frame has to be a complete one.
             self.damage_whole_scene();
         }
         self.output_power_manager.send_mode(output, lit);
+        changed
     }
 
     /// Whether a remote client is consuming the session's frames: a portal
@@ -493,7 +544,7 @@ pub fn system_sleep(kind: crate::config::SleepAction) {
     let mut child = match child {
         Ok(child) => child,
         Err(err) => {
-            tracing::error!("failed to run systemctl {verb}: {err}");
+            tracing::error!(verb, %err, "failed to run systemctl");
             return;
         }
     };
@@ -503,13 +554,13 @@ pub fn system_sleep(kind: crate::config::SleepAction) {
         .name("system-sleep".into())
         .spawn(move || match child.wait() {
             Ok(status) if !status.success() => {
-                warn!(%status, "systemctl {verb} was refused");
+                warn!(verb, %status, "systemctl refused to sleep");
             }
             Ok(_) => {}
-            Err(err) => warn!("waiting for systemctl {verb}: {err}"),
+            Err(err) => warn!(verb, %err, "lost track of systemctl"),
         });
     if let Err(err) = spawned {
-        warn!("could not watch systemctl {verb}: {err}");
+        warn!(verb, %err, "could not watch systemctl");
     }
 }
 

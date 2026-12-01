@@ -562,11 +562,24 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         // short of a VT switch. Nothing of the session is visible on one
         // either way: its blank goes up with all the others below, and a
         // stream that starts later finds it there.
+        //
+        // A display powered off (the idle `screen_off` stage, or a client)
+        // shows nothing either, and presents no frame until it is lit again:
+        // its blank is put at rest below, so the first frame it shows when it
+        // comes back is the blank, not the session with a shade on its way
+        // down.
+        let dark: HashSet<String> = self
+            .workspaces
+            .outputs()
+            .filter(|output| !self.output_lit(output))
+            .map(|output| output.name())
+            .collect();
         let pending: HashSet<String> = self
             .workspaces
             .outputs()
             .filter(|output| !crate::virtual_output::is_virtual_output(output))
             .map(|output| output.name())
+            .filter(|name| !dark.contains(name))
             .filter(|name| self.workspaces.output_workspaces.contains_key(name))
             .collect();
 
@@ -612,6 +625,13 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             let margin = height_px * SLIDE_OVERSHOOT;
             ows.lock_plane
                 .set_size(Size::points(width_px, height_px + margin), None);
+            if dark.contains(&name) {
+                // Nobody sees it fall: at rest straight away.
+                ows.lock_plane
+                    .set_position(Point { x: 0.0, y: -margin }, None);
+                ows.lock_plane.set_hidden(false);
+                continue;
+            }
             // Fully above the screen, then down to rest with only the slack
             // off-screen.
             ows.lock_plane.set_position(

@@ -139,20 +139,19 @@ mod idle_stages_tests {
 
     #[test]
     #[serial]
-    fn the_input_that_wakes_the_screens_is_the_only_one_consumed() {
+    fn input_ends_screen_off_but_is_kept_where_nothing_went_dark() {
+        // The headless backend, like winit and x11, has no displays to power
+        // off: the stage is noted, but the key that ends it was not aimed at a
+        // dark screen, so it is delivered.
         let handle = start();
         handle.query(|state| state.set_screens_powered(false));
         assert!(screens_off(&handle));
 
         assert!(
-            handle.query(|state| state.note_input_activity()),
-            "the first input powers the screens back on"
-        );
-        assert!(!screens_off(&handle));
-        assert!(
             !handle.query(|state| state.note_input_activity()),
-            "later input is delivered as usual"
+            "nothing went dark, so nothing is dropped"
         );
+        assert!(!screens_off(&handle), "input ends the stage");
     }
 
     #[test]
