@@ -249,6 +249,9 @@ impl Doc {
             crate::content::draw(canvas, &viewer, &theme);
             if viewer.chat_open {
                 if let Some(picture) = &viewer.chat_picture {
+                    if let Some(panel) = viewer.chat_rect() {
+                        crate::chat::draw_ground(canvas, panel, &theme);
+                    }
                     canvas.draw_picture(picture, None, None);
                 }
             }

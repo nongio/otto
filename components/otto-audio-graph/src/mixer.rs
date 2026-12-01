@@ -224,7 +224,10 @@ impl Graph {
     /// A stream counts when it is an audio playback stream with a volume
     /// read. Filters' own streams (the ones an effect or an echo canceller
     /// plays into a device with) and level monitors are left out: they are
-    /// not an app.
+    /// not an app. So are event sounds (`media.role` `Event`), the clicks
+    /// and chimes played as feedback: each lasts a moment, and listing it
+    /// would add a row and take it away again, as a volume key's click
+    /// would under the sound menu that key changes.
     #[must_use]
     pub fn app_streams(&self) -> Vec<AppStreams> {
         let mut apps: Vec<AppStreams> = Vec::new();
@@ -255,6 +258,9 @@ fn is_app_playback(node: &Node) -> bool {
     node.media_class() == "Stream/Output/Audio"
         && node.prop("node.link-group").is_none()
         && node.prop("stream.monitor") != Some("true")
+        && !node
+            .prop("media.role")
+            .is_some_and(|role| role.eq_ignore_ascii_case("event"))
 }
 
 /// `{ "name": "<name>" }`, the JSON the `default` metadata holds.
@@ -871,5 +877,34 @@ mod tests {
         graph.apply(Event::Removed(12));
         assert_eq!(graph.app_streams().len(), 1);
         assert_eq!(graph.volume(12), None);
+    }
+
+    /// A feedback click, the compositor's `Event` or libcanberra's
+    /// lowercase `event`, is not an app playing.
+    #[test]
+    fn event_sounds_are_not_apps() {
+        let mut graph = Graph::new();
+        let streams = [
+            (20, "Firefox", None),
+            (21, "pw-cat", Some("Event")),
+            (22, "gtk", Some("event")),
+        ];
+        for (id, app, role) in streams {
+            let mut props = vec![
+                ("media.class", "Stream/Output/Audio"),
+                ("application.name", app),
+            ];
+            if let Some(role) = role {
+                props.push(("media.role", role));
+            }
+            graph.apply(Event::Node(node(id, &props)));
+            graph.apply(Event::Volume {
+                node: id,
+                volume: volume(0.5),
+            });
+        }
+        let apps = graph.app_streams();
+        let names: Vec<&str> = apps.iter().map(|a| a.app.as_str()).collect();
+        assert_eq!(names, vec!["Firefox"]);
     }
 }

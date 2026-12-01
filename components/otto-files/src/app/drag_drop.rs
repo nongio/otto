@@ -251,6 +251,25 @@ impl Browser {
             ));
         }
 
+        // The path bar's leaf: the one selected file, lifted off the bar.
+        if let Some(crumb) = self.path_leaf_grab_at(x, y) {
+            let entry = self.selected_entries().into_iter().next()?;
+            let (image_w, image_h) = view::drag_image_size(self.mode);
+            let (left, top) = (crumb.left.min(x), crumb.top.min(y));
+            let right = (crumb.left + image_w).max(x + 8.0 + view::drag_badge_width(1));
+            let bottom = (crumb.top + image_h).max(y + 30.0);
+            let thumb = self.thumbs.image(&entry.path, entry.modified).cloned();
+            return Some((
+                DragPicture::Entries(vec![view::DragItem {
+                    entry,
+                    thumb,
+                    start: (crumb.left - left, crumb.top - top),
+                }]),
+                (right - left, bottom - top),
+                (x - left, y - top),
+            ));
+        }
+
         let (depth, grabbed) = self.entry_at(x, y)?;
         let names: Vec<String> = self
             .selected_entries()

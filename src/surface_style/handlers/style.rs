@@ -395,6 +395,17 @@ impl<BackendData: Backend> Dispatch<OttoSurfaceStyleV1, OttoLayerUserData> for O
                 let alpha = wl_fixed_to_f32(alpha);
 
                 let color = layers::types::Color::new_rgba(red, green, blue, alpha);
+                // A window's frame is drawn as the lit edge, by its window
+                // view (`WindowView::set_lit_edge`), so its surface keeps no
+                // flat stroke of its own. Popups and layer surfaces do.
+                let requested_width = width;
+                let width = if smithay::wayland::compositor::get_role(&sstyle.surface)
+                    == Some(smithay::wayland::shell::xdg::XDG_TOPLEVEL_ROLE)
+                {
+                    0.0
+                } else {
+                    width
+                };
 
                 if let Some(txn_id) = active_transaction {
                     // Create both changes before accumulating
@@ -418,7 +429,7 @@ impl<BackendData: Backend> Dispatch<OttoSurfaceStyleV1, OttoLayerUserData> for O
                 let surface_id = sstyle.surface.id();
                 if let Some(style_list) = state.surfaces_style.get_mut(&surface_id) {
                     if let Some(s) = style_list.iter_mut().find(|l| l.wl_style.id() == layer_id) {
-                        s.bordered = width > 0.0 && alpha > 0.0;
+                        s.bordered = requested_width > 0.0 && alpha > 0.0;
                     }
                 }
                 state.refresh_window_material(&surface_id);

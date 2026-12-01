@@ -199,7 +199,9 @@ impl LogPainter {
     fn font(&self, style: Style) -> Font {
         let weight = match style {
             Style::Prompt => Weight::SEMI_BOLD,
-            Style::Request | Style::Answer | Style::Note => Weight::NORMAL,
+            // Medium, as the answer's document is set: both sides of the
+            // conversation, and the notes on it, in one weight.
+            Style::Request | Style::Answer | Style::Note => Weight::MEDIUM,
         };
         let size = match style {
             Style::Note => NOTE_TEXT,

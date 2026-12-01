@@ -510,6 +510,11 @@ pub async fn connect_wifi(
     let access_point = object_path(&network.access_point)?;
     match &network.saved {
         Some(saved) => {
+            let interface = at!(DeviceProxy, conn, device.as_str())
+                .await?
+                .interface()
+                .await?;
+            rebind_to(conn, saved, &interface).await?;
             nm.activate_connection(&object_path(saved)?, &device, &access_point)
                 .await?;
         }
@@ -733,6 +738,19 @@ async fn edit_profile(
     let mut settings = proxy.get_settings().await?;
     edit(&mut settings);
     proxy.update(settings).await
+}
+
+/// Bind the saved connection at `connection` to `interface` when it is
+/// bound to another one ([`crate::profile::rebind_interface`]), so a join
+/// chosen by hand is not refused for a stale interface name.
+async fn rebind_to(conn: &Connection, connection: &str, interface: &str) -> zbus::Result<()> {
+    let proxy = at!(SettingsConnectionProxy, conn, connection).await?;
+    let _writing = PROFILE_WRITES.lock().await;
+    let mut settings = proxy.get_settings().await?;
+    if crate::profile::rebind_interface(&mut settings, interface) {
+        proxy.update(settings).await?;
+    }
+    Ok(())
 }
 
 /// Let NetworkManager join the saved connection at `connection` by itself,

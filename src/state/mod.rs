@@ -2564,6 +2564,11 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                     model.w,
                     model.h,
                 );
+                window_view.set_lit_edge(
+                    self.lit_edge_radius(&id).filter(|_| !fullscreen),
+                    model.w,
+                    model.h,
+                );
                 if window.is_decorated() {
                     let model = self.decoration_model_for(
                         window,
@@ -2759,6 +2764,17 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
     /// promoted (tile, maximize, resize) must be reflected here or the shadow
     /// ghosts at the pre-change size and the bar keeps the width it had before
     /// — a tiled window maximized on a plane wearing a half-screen titlebar.
+    /// The corner radius, in physical pixels, of the frame a window's client
+    /// asked for, or `None` when it asked for none: otto-kit windows ask
+    /// for a hairline, which the compositor draws as the lit edge instead.
+    fn lit_edge_radius(&self, surface_id: &ObjectId) -> Option<f32> {
+        self.surfaces_style
+            .get(surface_id)?
+            .iter()
+            .find(|s| s.bordered)
+            .map(|s| s.corner_radius_px)
+    }
+
     pub fn refresh_window_chrome_geometry(&mut self, window: &WindowElement) {
         let scale_factor = Config::with(|c| c.screen_scale);
         let Some(id) = window.wl_surface().map(|s| s.id()) else {
@@ -2818,6 +2834,11 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                 window.decoration_variant()
                     == otto_kit::components::titlebar::DecorationVariant::Hidden,
                 current.active,
+                w,
+                h,
+            );
+            window_view.set_lit_edge(
+                self.lit_edge_radius(&id).filter(|_| !current.fullscreen),
                 w,
                 h,
             );

@@ -5,13 +5,13 @@
 //! read the same numbers — the otto-kit convention. Nothing here holds state.
 
 use otto_kit::components::dropdown::{field, DropdownInteraction};
-use otto_kit::components::icon::Icon;
 use otto_kit::components::scroll::{ScrollRenderer, ScrollState};
 use otto_kit::components::segmented;
 use otto_kit::components::selectable_text::{TextRun, TextSelection};
 use otto_kit::components::titlebar::{
     DecorationVariant, WindowControl, WindowControls, WindowControlsState, WindowDecoration,
 };
+use otto_kit::components::{floating_card, nav_pair};
 use otto_kit::controls_side::ControlsSide;
 use otto_kit::icons;
 use otto_kit::prelude::*;
@@ -79,32 +79,26 @@ fn controls_group() -> WindowControls {
     WindowControls::new().with_size(WindowDecoration::control_size_for(decoration_variant()))
 }
 
-/// How far the window's chrome — the lights, the header's rows and the
-/// sidebar's content — moves up under the decoration the window wears.
-///
-/// A minimal tile draws its lights smaller and closer to the top edge, and
-/// the header and sidebar follow by the same distance so the chrome stays one
-/// aligned block. Under *none* the header keeps its place; only the sidebar
-/// moves, into the row the absent lights leave — see [`sidebar_lift`].
-fn chrome_lift() -> f32 {
-    match decoration_variant() {
-        DecorationVariant::Minimal => {
-            let floating = CONTROLS_INSET + WindowDecoration::CONTROL_SIZE / 2.0;
-            let minimal = WindowDecoration::MINIMAL_HEIGHT / 2.0;
-            floating - minimal
-        }
-        _ => 0.0,
+/// How far the sidebar's content moves up: under a minimal tile, by as much
+/// as the lights rise into the compositor's compact strip; with no lights at
+/// all, into the row they would have taken. The header stays where it is
+/// under every decoration: its control row already sits close to the top
+/// edge, beside the compact strip rather than under it.
+fn sidebar_lift() -> f32 {
+    if !controls_shown() {
+        SIDEBAR_LIFT
+    } else if decoration_variant() == DecorationVariant::Minimal {
+        floating_lights_cy() - WindowDecoration::MINIMAL_HEIGHT / 2.0
+    } else {
+        0.0
     }
 }
 
-/// How far the sidebar's content moves up: with the chrome under a minimal
-/// tile, and into the lights' otherwise empty row when there are none.
-fn sidebar_lift() -> f32 {
-    if controls_shown() {
-        chrome_lift()
-    } else {
-        SIDEBAR_LIFT
-    }
+/// The centre line the sidebar's content was spaced from: the floating
+/// lights', where the kit places them.
+fn floating_lights_cy() -> f32 {
+    WindowDecoration::sidebar_controls_origin(DecorationVariant::Floating).1
+        + WindowDecoration::CONTROL_SIZE / 2.0
 }
 
 /// What the sidebar gains when the lights' row is empty. Leaves the heading
@@ -112,45 +106,42 @@ fn sidebar_lift() -> f32 {
 const SIDEBAR_LIFT: f32 = 30.0;
 
 /// How far in from the window's leading edge the lights sit under the
-/// decoration the window wears: a minimal tile's smaller dots sit closer to
-/// the edge, the way the compositor's own compact bar places them.
+/// decoration the window wears, as every sidebar window places them.
 fn controls_inset() -> f32 {
-    match decoration_variant() {
-        DecorationVariant::Minimal => MINIMAL_CONTROLS_INSET,
-        _ => CONTROLS_INSET,
-    }
+    WindowDecoration::sidebar_controls_origin(decoration_variant()).0
 }
 
-/// How far down from the window's top edge the leading lights sit. A minimal
-/// tile centres them in the strip the compositor's compact bar is — the
-/// horizontal inset would put them lower than a server-decorated tile's dots
-/// beside it.
+/// How far down from the window's top edge the leading lights sit, as every
+/// sidebar window places them.
 fn controls_top() -> f32 {
-    match decoration_variant() {
-        DecorationVariant::Minimal => {
-            (WindowDecoration::MINIMAL_HEIGHT - WindowDecoration::MINIMAL_CONTROL_SIZE) / 2.0
-        }
-        _ => CONTROLS_INSET,
-    }
+    WindowDecoration::sidebar_controls_origin(decoration_variant()).1
 }
 
-/// The header's height under the decoration the window wears — [`HEADER_H`]
-/// less whatever the chrome moved up by.
+/// The header's height: [`HEADER_H`], or nothing on the desk.
 fn header_base_h() -> f32 {
     if is_desk() {
         return 0.0;
     }
-    HEADER_H - chrome_lift()
+    HEADER_H
 }
 
-/// The control row's centre line under the decoration the window wears.
+/// The control row's centre line.
 fn control_cy() -> f32 {
-    CONTROL_CY - chrome_lift()
+    CONTROL_CY
 }
 
-/// The picker toolbar's row under the decoration the window wears.
+/// The trailing controls' centre line: the view switcher, the size slider
+/// and the Photos grouping button, a little below the leading row. Beside
+/// the bold title the nav pair reads level with it; alone at the far end,
+/// the controls look high on the same line.
+fn trailing_cy() -> f32 {
+    control_cy() + TRAILING_DROP
+}
+const TRAILING_DROP: f32 = 3.0;
+
+/// The picker toolbar's row.
 fn toolbar_cy() -> f32 {
-    TOOLBAR_CY - chrome_lift()
+    TOOLBAR_CY
 }
 
 /// Full-height sidebar — the header sits beside it, not above.
@@ -493,7 +484,7 @@ fn empty_message(f: &Frame) -> &'static str {
 pub const PREVIEW_W: f32 = 280.0;
 /// The "big header": tall enough for a large title with a subtitle under it,
 /// which is what makes the window read as a document rather than a dialog.
-pub const HEADER_H: f32 = 92.0;
+pub const HEADER_H: f32 = 74.0;
 
 /// The filter strip's height, when it is open: a field on one line with the
 /// air above and below it that keeps it off both the header's hairline and
@@ -558,14 +549,9 @@ pub const COLUMNS_H: f32 = 28.0;
 pub const ROW_H: f32 = 24.0;
 const CONTENT_PAD: f32 = 20.0;
 pub const ICON_SIZE: f32 = 18.0;
-const CONTROLS_INSET: f32 = 18.0;
-/// The leading inset under a minimal tile, whose 11pt dots sit closer to the
-/// edge; vertically they are centred in the compact strip — see
-/// [`controls_top`].
-const MINIMAL_CONTROLS_INSET: f32 = 10.0;
 /// Optical centres of the header's two text lines, within `HEADER_H`.
-const TITLE_CY: f32 = 40.0;
-const SUBTITLE_CY: f32 = 66.0;
+const TITLE_CY: f32 = 25.0;
+const SUBTITLE_CY: f32 = 51.0;
 
 /// Where the title line actually sits. The browser keeps it on [`TITLE_CY`],
 /// under the window controls and beside the nav pair. The Trash window has
@@ -582,7 +568,7 @@ fn title_cy() -> f32 {
     if shell() == Shell::Trash && otto_kit::controls_side::side() == ControlsSide::Left {
         (controls_top() + controls_group().size / 2.0).max(TRASH_BTN_TOP_MIN + SWITCHER_H / 2.0)
     } else {
-        TITLE_CY - chrome_lift()
+        TITLE_CY
     }
 }
 
@@ -592,11 +578,9 @@ fn subtitle_cy() -> f32 {
 }
 /// The back/forward pair sits to the left of the title as one split button:
 /// a single rounded capsule the width of both halves, divided by a hairline.
-const NAV_BTN_W: f32 = 30.0;
-const NAV_BTN_H: f32 = 26.0;
-const NAV_GROUP_W: f32 = NAV_BTN_W * 2.0;
-const NAV_RADIUS: f32 = 7.0;
-const NAV_ICON_SIZE: f32 = 13.0;
+const NAV_BTN_H: f32 = nav_pair::HEIGHT;
+const NAV_GROUP_W: f32 = nav_pair::WIDTH;
+const NAV_RADIUS: f32 = nav_pair::RADIUS;
 /// The side of a toolbar button's Solar glyph: the nav arrows, New Folder
 /// and the view switcher's segments.
 const TOOLBAR_GLYPH: f32 = 16.0;
@@ -622,7 +606,7 @@ fn subtitle_x() -> f32 {
     if nav_hidden() {
         title_x()
     } else {
-        sidebar_w() + CONTENT_PAD
+        nav_group_rect().left
     }
 }
 
@@ -640,7 +624,7 @@ fn leading_clearance() -> f32 {
 
 /// The picker toolbar's single row, optically centred in the header the way
 /// the browser's two text lines are.
-pub const TOOLBAR_CY: f32 = 52.0;
+pub const TOOLBAR_CY: f32 = 34.0;
 /// The location control's width. Wide enough for a deep directory name and
 /// narrow enough to leave the switcher its corner.
 const LOCATION_W: f32 = 260.0;
@@ -834,6 +818,15 @@ impl MillerWidths {
 
 /// How close the pointer must be to a column boundary to grab it.
 const COLUMN_GRAB: f32 = 4.0;
+/// The column the listing is sorted by is named a step heavier than the rest.
+const SORTED_COLUMN_STYLE: otto_kit::typography::TextStyle = otto_kit::typography::TextStyle {
+    weight: 700,
+    ..styles::SUBHEADLINE_EMPHASIZED
+};
+/// How far before a column's text its divider stands.
+const COLUMN_DIVIDER_GAP: f32 = 8.0;
+/// The divider's height, centred in the strip.
+const COLUMN_DIVIDER_H: f32 = 12.0;
 /// Column widths cannot be dragged below this — thinner and a header label
 /// no longer fits.
 pub const COLUMN_MIN_W: f32 = 48.0;
@@ -1137,6 +1130,43 @@ impl GridSections {
                     .collect(),
             )
     }
+}
+
+/// How much of a cell has to fit past the last whole column before the grid
+/// takes that column too, cut off at the window's edge, and scrolls sideways
+/// to show the rest. Under it the room is left as margin.
+const GRID_PARTIAL_COLUMN: f32 = 0.4;
+
+/// How wide the icon grid is laid out for a file area `visible` wide: as wide
+/// as the area while the columns fit, or wide enough for one more column when
+/// [`GRID_PARTIAL_COLUMN`] of it fits, which the grid pans sideways to show.
+/// The desk never pans and is always its panel's width.
+pub fn grid_content_width(visible: f32) -> f32 {
+    if is_desk() {
+        return visible;
+    }
+    let cell = cell_w();
+    let room = visible - GRID_PAD * 2.0;
+    let whole = (room / cell).floor().max(1.0);
+    if room - whole * cell >= cell * GRID_PARTIAL_COLUMN {
+        GRID_PAD * 2.0 + (whole + 1.0) * cell
+    } else {
+        visible
+    }
+}
+
+/// The icon grid in window coordinates: [`grid_content_width`] wide, slid
+/// left by the pan. Wider than the file area when the last column only partly
+/// fits; what can be seen of it is still [`content_viewport`].
+pub fn grid_area(width: f32, height: f32, pan: f32) -> Rect {
+    let shown = content_viewport(width, height, ViewMode::Grid);
+    let left = shown.left - pan;
+    Rect::from_ltrb(
+        left,
+        shown.top,
+        left + grid_content_width(shown.width()),
+        shown.bottom,
+    )
 }
 
 /// How many cells fit across `area`. Never zero, so a very narrow window
@@ -1949,14 +1979,12 @@ pub fn nav_group_rect() -> Rect {
 
 /// The Back half of the split button.
 pub fn nav_back_rect() -> Rect {
-    let group = nav_group_rect();
-    Rect::from_xywh(group.left, group.top, NAV_BTN_W, group.height())
+    nav_pair::side_rect(nav_group_rect(), NavButton::Back)
 }
 
 /// The Forward half of the split button.
 pub fn nav_forward_rect() -> Rect {
-    let group = nav_group_rect();
-    Rect::from_xywh(group.left + NAV_BTN_W, group.top, NAV_BTN_W, group.height())
+    nav_pair::side_rect(nav_group_rect(), NavButton::Forward)
 }
 
 /// Which nav arrow, if either, sits under `(x, y)`.
@@ -1964,21 +1992,10 @@ pub fn nav_button_at(x: f32, y: f32) -> Option<NavButton> {
     if nav_hidden() {
         return None;
     }
-    let p = Point::new(x, y);
-    if nav_back_rect().contains(p) {
-        Some(NavButton::Back)
-    } else if nav_forward_rect().contains(p) {
-        Some(NavButton::Forward)
-    } else {
-        None
-    }
+    nav_pair::side_at(nav_group_rect(), x, y)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NavButton {
-    Back,
-    Forward,
-}
+pub use otto_kit::components::nav_pair::NavSide as NavButton;
 
 /// The view-switcher segments, in the header's top right.
 ///
@@ -1990,7 +2007,7 @@ pub fn switcher_rect(width: f32) -> Rect {
     let w = SWITCHER_SEG_W * SWITCHER_MODES.len() as f32;
     Rect::from_xywh(
         width - CONTENT_PAD - controls_clearance() - w,
-        control_cy() - SWITCHER_H / 2.0,
+        trailing_cy() - SWITCHER_H / 2.0,
         w,
         SWITCHER_H,
     )
@@ -2008,7 +2025,7 @@ const SWITCHER_SEG_W: f32 = 38.0;
 /// than on its box — so a control lined up with the title's text is visibly
 /// out of line with the controls at the other end of the window.
 const SWITCHER_H: f32 = 26.0;
-const CONTROL_CY: f32 = 37.0;
+const CONTROL_CY: f32 = 27.0;
 
 /// How much of the header's trailing edge the traffic lights claim — nothing
 /// at all when they are over at the leading edge.
@@ -2033,7 +2050,7 @@ pub fn window_controls(width: f32) -> WindowControls {
         // its centre line rather than at the window's own corner inset —
         // two things side by side that don't line up read as a mistake.
         ControlsSide::Right => controls
-            .at(width - CONTENT_PAD - group_w, control_cy() - group_h / 2.0)
+            .at(width - CONTENT_PAD - group_w, trailing_cy() - group_h / 2.0)
             .with_reversed(true),
     }
 }
@@ -2065,7 +2082,7 @@ const TRASH_BTN_INSET: f32 = 12.0;
 /// The least room the pair keeps above it — the gap a minimal tile's lights
 /// keep from the same edge. The title row a minimal tile lifts to is centred
 /// on 11pt dots, and a 26pt button on that centre nearly touches the top.
-const TRASH_BTN_TOP_MIN: f32 = MINIMAL_CONTROLS_INSET;
+const TRASH_BTN_TOP_MIN: f32 = WindowDecoration::MINIMAL_CONTROL_INSET;
 
 /// The row the Trash's actions sit on: the title's, so the header reads as
 /// one line of chrome — except when the controls are at the trailing edge,
@@ -2075,7 +2092,7 @@ const TRASH_BTN_TOP_MIN: f32 = MINIMAL_CONTROLS_INSET;
 fn trash_actions_cy() -> f32 {
     let cy = match otto_kit::controls_side::side() {
         ControlsSide::Left => title_cy(),
-        ControlsSide::Right => control_cy(),
+        ControlsSide::Right => trailing_cy(),
     };
     cy.max(TRASH_BTN_TOP_MIN + SWITCHER_H / 2.0)
 }
@@ -2177,13 +2194,28 @@ pub const PHOTOS_WALL_SHARE: f32 = 0.85;
 pub const PHOTOS_WALL_MIN: f32 = 800.0;
 
 /// How wide the wall is in a file area `viewport` wide: all the info panel
-/// leaves when that is at least [`PHOTOS_WALL_MIN`], else its share of it.
+/// leaves when that is at least [`PHOTOS_WALL_MIN`], else its share of it,
+/// then widened to take one more column of folder cards when more than half
+/// of one already fits. The panel slides further off to make the room, and
+/// the wall never grows past the file area itself.
 pub fn photos_wall_width(viewport: f32) -> f32 {
     let beside = viewport - PHOTOS_INFO_W;
-    if beside >= PHOTOS_WALL_MIN {
+    let wall = if beside >= PHOTOS_WALL_MIN {
         beside
     } else {
         viewport * PHOTOS_WALL_SHARE
+    };
+    let pitch = FOLDER_CARD_W + PHOTOS_GAP;
+    let columns = (wall - 2.0 * PHOTOS_PAD + PHOTOS_GAP) / pitch;
+    let spare = columns.fract();
+    if columns < 1.0 || spare <= 0.5 {
+        return wall;
+    }
+    let snapped = columns.ceil() * pitch - PHOTOS_GAP + 2.0 * PHOTOS_PAD;
+    if snapped <= viewport {
+        snapped
+    } else {
+        wall
     }
 }
 
@@ -2392,12 +2424,17 @@ fn draw_photos_info(canvas: &Canvas, f: &Frame, data: &PhotosInfoData<'_>) {
     paint.set_anti_alias(true);
     paint.set_color(content_ground());
     canvas.draw_rect(panel, &paint);
-    paint.set_color(theme.fill_tertiary);
+    // A full point wide, not a device hairline: a single physical pixel of
+    // the edge tone reads as barely there on a HiDPI output.
+    paint.set_anti_alias(false);
+    paint.set_color(theme.control_edge);
+    paint.set_stroke_width(1.0);
     canvas.draw_line(
-        Point::new(panel.left, panel.top),
-        Point::new(panel.left, panel.bottom),
+        Point::new(panel.left + 0.5, panel.top),
+        Point::new(panel.left + 0.5, panel.bottom),
         &paint,
     );
+    paint.set_anti_alias(true);
 
     canvas.save();
     canvas.clip_rect(panel, ClipOp::Intersect, true);
@@ -2472,7 +2509,7 @@ fn draw_photos_info(canvas: &Canvas, f: &Frame, data: &PhotosInfoData<'_>) {
             };
             if let Some(label) = label {
                 Label::new(label)
-                    .with_style(styles::CAPTION_1)
+                    .with_style(styles::SUBHEADLINE)
                     .with_color(theme.text_secondary)
                     .centered_at(rect.center_x(), rect.bottom + 12.0)
                     .render(canvas);
@@ -2512,8 +2549,8 @@ pub fn photos_info_runs(panel: Rect, data: &PhotosInfoData<'_>, theme: &Theme) -
     };
     let line = |text: &str, cy: f32| {
         TextRun::at(
-            ellipsize(&styles::CALLOUT.font(), text, room),
-            styles::CALLOUT,
+            ellipsize(&styles::SUBHEADLINE.font(), text, room),
+            styles::SUBHEADLINE,
             theme.text_secondary,
             left,
             cy,
@@ -2857,19 +2894,28 @@ const PHOTOS_SLIDER_W: f32 = 100.0;
 /// that say which way is bigger.
 const PHOTOS_SLIDER_GLYPH: f32 = 22.0;
 const PHOTOS_CONTROLS_GAP: f32 = 12.0;
-/// Below this window width the slider gives its room to the title. Ctrl+=,
-/// Ctrl+- and a pinch still size the tiles.
-const PHOTOS_SLIDER_MIN_WIDTH: f32 = 900.0;
+/// The room the title keeps past its leading edge. A trailing control that
+/// would reach into it is hidden: the size slider first, then the grouping
+/// button. Ctrl+=, Ctrl+- and a pinch still size the tiles, and the View
+/// menu still groups them.
+const HEADER_TITLE_ROOM: f32 = 240.0;
 
-/// The grouping button, left of the view switcher.
-pub fn photos_group_rect(width: f32) -> Rect {
+/// Whether a control starting at `left` leaves the title its room.
+fn clears_title(left: f32) -> bool {
+    left - PHOTOS_CONTROLS_GAP >= title_x() + HEADER_TITLE_ROOM
+}
+
+/// The grouping button, left of the view switcher. `None` when it would
+/// crowd the title.
+pub fn photos_group_rect(width: f32) -> Option<Rect> {
     let switcher = switcher_rect(width);
-    Rect::from_xywh(
+    let rect = Rect::from_xywh(
         switcher.left - PHOTOS_CONTROLS_GAP - PHOTOS_GROUP_W,
         switcher.top,
         PHOTOS_GROUP_W,
         switcher.height(),
-    )
+    );
+    clears_title(rect.left).then_some(rect)
 }
 
 /// The Photos view's size slider's track, left of the grouping button, when
@@ -2880,23 +2926,22 @@ pub fn photos_slider_rect(width: f32) -> Option<Rect> {
 
 /// The size slider's track: left of the grouping button when the view has
 /// one (`grouped`), left of the view switcher when it does not. `None` when
-/// the window is too narrow to spare the room.
+/// it would crowd the title, and whenever the grouping button it sits beside
+/// is hidden.
 pub fn zoom_slider_rect(width: f32, grouped: bool) -> Option<Rect> {
-    if width < PHOTOS_SLIDER_MIN_WIDTH {
-        return None;
-    }
     let beside = if grouped {
-        photos_group_rect(width)
+        photos_group_rect(width)?
     } else {
         switcher_rect(width)
     };
     let right = beside.left - PHOTOS_CONTROLS_GAP - PHOTOS_SLIDER_GLYPH;
-    Some(Rect::from_xywh(
+    let rect = Rect::from_xywh(
         right - PHOTOS_SLIDER_W,
         beside.top,
         PHOTOS_SLIDER_W,
         beside.height(),
-    ))
+    );
+    clears_title(rect.left - PHOTOS_SLIDER_GLYPH).then_some(rect)
 }
 
 /// The slider and the grouping button, with the glyphs either side of the
@@ -2940,10 +2985,10 @@ fn draw_photos_controls(canvas: &Canvas, f: &Frame, controls: PhotosControls) {
             );
         }
     }
-    if let Some(group) = controls.group {
+    if let (Some(group), Some(rect)) = (controls.group, photos_group_rect(f.width)) {
         field::draw_placed(
             canvas,
-            photos_group_rect(f.width),
+            rect,
             group.label(),
             if controls.group_open {
                 DropdownInteraction::Open
@@ -2995,6 +3040,18 @@ pub(crate) fn column_edges(width: f32, widths: ListColumnWidths) -> (f32, f32, f
     }
 }
 
+/// Where the column-name strip draws its dividers, in the gap before the
+/// Size, Kind and Modified columns — `None` once the layout has fallen back
+/// to the narrow-window spread, whose edges are not real column widths.
+fn column_dividers(width: f32, widths: ListColumnWidths) -> Option<[f32; 3]> {
+    let (size_x, kind_x, modified_x) = column_edges(width, widths);
+    let modified_x_stored = width - CONTENT_PAD - widths.modified;
+    if (modified_x - modified_x_stored).abs() > 0.5 {
+        return None;
+    }
+    Some([size_x, kind_x, modified_x].map(|x| x - COLUMN_DIVIDER_GAP))
+}
+
 /// The divider the pointer is over, in the column-name strip — `None` once
 /// the layout has fallen back to the narrow-window spread (those edges are
 /// not draggable, since they are not real column widths).
@@ -3007,13 +3064,7 @@ pub fn column_boundary_at(
     if !(header_h()..=header_h() + COLUMNS_H).contains(&y) || x < sidebar_w() {
         return None;
     }
-    let (size_x, kind_x, modified_x) = column_edges(width, widths);
-    let modified_x_stored = width - CONTENT_PAD - widths.modified;
-    if (modified_x - modified_x_stored).abs() > 0.5 {
-        // The narrow-window fallback spread is active — those edges are not
-        // real column widths, so there is nothing to drag.
-        return None;
-    }
+    let [size_x, kind_x, modified_x] = column_dividers(width, widths)?;
     for (edge, boundary) in [
         (size_x, ColumnBoundary::Size),
         (kind_x, ColumnBoundary::Kind),
@@ -3084,14 +3135,7 @@ pub fn miller_rename_rect(
 /// Where an in-place rename's text field sits over grid cell `index` — over
 /// the caption, sized like the selection pill it replaces so the cell does not
 /// visibly change shape when the field appears.
-pub fn grid_rename_rect(
-    width: f32,
-    height: f32,
-    sections: &GridSections,
-    scroll: f32,
-    index: usize,
-) -> Rect {
-    let area = content_viewport(width, height, ViewMode::Grid);
+pub fn grid_rename_rect(area: Rect, sections: &GridSections, scroll: f32, index: usize) -> Rect {
     grid_rename_rect_over(grid_cell_rect_in(area, sections, index, scroll))
 }
 
@@ -3233,7 +3277,7 @@ pub fn drop_highlight_rect(f: &Frame, target: DropHighlight) -> Option<Rect> {
         DropHighlight::Place { index } => (index < f.places.len()).then(|| place_rect(index)),
         DropHighlight::PlaceGap { slot } => (slot <= f.places.len()).then(|| place_gap_rect(slot)),
         DropHighlight::Slot { slot } => {
-            let grid = content_viewport(f.width, f.height, ViewMode::Grid);
+            let grid = grid_area(f.width, f.height, f.pan);
             let scroll = f.panes.first().map_or(0.0, |pane| pane.scroll);
             let cell = grid_slot_rect(grid, slot, scroll);
             let icon = entry_icon_rect(cell, ViewMode::Grid);
@@ -3255,7 +3299,7 @@ pub fn drop_highlight_rect(f: &Frame, target: DropHighlight) -> Option<Rect> {
         }
         DropHighlight::Row { depth, index } => {
             let pane = f.panes.get(depth)?;
-            let grid = content_viewport(f.width, f.height, ViewMode::Grid);
+            let grid = grid_area(f.width, f.height, f.pan);
             let rect = match f.mode {
                 ViewMode::Grid => f
                     .desk_overflow
@@ -3498,7 +3542,7 @@ fn draw_drag_entry(
 ) {
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
-    let font = styles::BODY_MEDIUM.font();
+    let font = styles::BODY_EMPHASIZED.font();
 
     match mode {
         // A picture picked up out of the wall travels as a grid cell: the
@@ -3517,9 +3561,11 @@ fn draw_drag_entry(
             } else {
                 let chain = entry.icon_chain();
                 let refs: Vec<&str> = chain.iter().map(String::as_str).collect();
-                if let Some(image) =
-                    icons::cached_icon_chain_at(&refs, grid_icon() as i32, icons::FULL_COLOUR_SIZE)
-                {
+                if let Some(image) = icons::cached_icon_chain_at(
+                    &refs,
+                    device_px(canvas, grid_icon()),
+                    icons::FULL_COLOUR_SIZE,
+                ) {
                     icons::draw_icon(canvas, &image, icon_box, &Paint::default());
                 }
             }
@@ -3588,7 +3634,7 @@ fn draw_drag_entry(
             );
 
             Label::new(name)
-                .with_style(styles::BODY_MEDIUM)
+                .with_style(styles::BODY_EMPHASIZED)
                 .with_color(Color::WHITE)
                 .centered_on(name_x, center_y)
                 .render(canvas);
@@ -3760,10 +3806,10 @@ pub fn pane_viewport(
 
 /// The strip's height. Small: it is a caption on the window, not a control
 /// surface, and every point it takes is a point of listing.
-pub const PATH_BAR_H: f32 = 26.0;
+pub const PATH_BAR_H: f32 = 28.0;
 /// What the trail keeps from the strip's leading and trailing edges.
 const PATH_BAR_PAD: f32 = 12.0;
-const PATH_BAR_ICON: f32 = 14.0;
+const PATH_BAR_ICON: f32 = 15.0;
 /// Icon to its own label.
 const PATH_BAR_GAP: f32 = 5.0;
 /// The chevron cell between one crumb and the next.
@@ -3779,6 +3825,9 @@ pub struct PathCrumb {
     /// leaf of a file's path is a label and nothing more.
     pub path: std::path::PathBuf,
     pub is_dir: bool,
+    /// The leaf file's modification time, which its thumbnail is keyed on;
+    /// `None` on every directory crumb.
+    pub modified: Option<std::time::SystemTime>,
 }
 
 /// The strip itself, beside the sidebar and above the picker's action row —
@@ -3791,7 +3840,7 @@ pub fn path_bar_rect(width: f32, window_height: f32, footer: f32) -> Rect {
 
 /// One crumb's width: its icon, the gap, and its name.
 fn crumb_w(crumb: &PathCrumb) -> f32 {
-    PATH_BAR_ICON + PATH_BAR_GAP + styles::FOOTNOTE.font().measure_str(&crumb.label, None).0
+    PATH_BAR_ICON + PATH_BAR_GAP + styles::SUBHEADLINE.font().measure_str(&crumb.label, None).0
 }
 
 /// Where each crumb sits, in window coordinates.
@@ -3848,7 +3897,7 @@ pub fn path_crumb_at(
 pub fn path_bar_trail_right(bar: Rect, note: Option<&str>) -> f32 {
     match note {
         Some(note) => {
-            let width = styles::FOOTNOTE.font().measure_str(note, None).0;
+            let width = styles::SUBHEADLINE.font().measure_str(note, None).0;
             bar.right - PATH_BAR_PAD - width - PATH_BAR_PAD
         }
         None => bar.right,
@@ -3880,9 +3929,9 @@ fn draw_path_bar(canvas: &Canvas, f: &Frame) {
     // The selection count, at the trailing end, in the trail's quieter tone:
     // a fact about the listing, not a step through it.
     if let Some(note) = f.path_bar_note.as_deref() {
-        let width = styles::FOOTNOTE.font().measure_str(note, None).0;
+        let width = styles::SUBHEADLINE.font().measure_str(note, None).0;
         Label::new(note)
-            .with_style(styles::FOOTNOTE)
+            .with_style(styles::SUBHEADLINE)
             .with_color(theme.text_secondary)
             .centered_on(bar.right - PATH_BAR_PAD - width, bar.center_y())
             .render(canvas);
@@ -3920,15 +3969,35 @@ fn draw_path_bar(canvas: &Canvas, f: &Frame) {
         }
 
         let names: Vec<&str> = crumb.icon.iter().map(String::as_str).collect();
-        if let Some(image) =
+        let dst = Rect::from_xywh(
+            rect.left,
+            rect.center_y() - PATH_BAR_ICON / 2.0,
+            PATH_BAR_ICON,
+            PATH_BAR_ICON,
+        );
+        // A file with a preview shows it, as the listing does.
+        let thumb = (!crumb.is_dir)
+            .then(|| f.thumbs?.image(&crumb.path, crumb.modified))
+            .flatten();
+        let file_icon = (!crumb.is_dir && thumb.is_none())
+            .then(|| {
+                icons::cached_icon_chain_at(
+                    &names,
+                    device_px(canvas, PATH_BAR_ICON),
+                    icons::FULL_COLOUR_SIZE,
+                )
+            })
+            .flatten();
+        if let Some(image) = thumb {
+            draw_thumbnail(canvas, image, dst, false);
+        } else if let Some(image) = file_icon {
+            // A file is shown as the listing shows it, in its own colours:
+            // its icon says what kind of file it is, which a monochrome
+            // outline loses.
+            icons::draw_icon(canvas, &image, dst, &Paint::default());
+        } else if let Some(image) =
             icons::cached_glyph_chain(&names, device_px(canvas, PATH_BAR_ICON), Color::BLACK)
         {
-            let dst = Rect::from_xywh(
-                rect.left,
-                rect.center_y() - PATH_BAR_ICON / 2.0,
-                PATH_BAR_ICON,
-                PATH_BAR_ICON,
-            );
             // Otto's own glyph where it has one. Recoloured the way the
             // sidebar's places are, and for the same reason: at this size the
             // theme's art is a monochrome outline baked at whatever tone its
@@ -3944,9 +4013,9 @@ fn draw_path_bar(canvas: &Canvas, f: &Frame) {
 
         Label::new(&crumb.label)
             .with_style(if leading {
-                styles::FOOTNOTE
+                styles::SUBHEADLINE
             } else {
-                styles::FOOTNOTE_EMPHASIZED
+                styles::SUBHEADLINE_EMPHASIZED
             })
             .with_color(tone)
             .centered_on(rect.left + PATH_BAR_ICON + PATH_BAR_GAP, rect.center_y())
@@ -3963,6 +4032,26 @@ fn draw_path_bar(canvas: &Canvas, f: &Frame) {
     }
 
     canvas.restore();
+}
+
+/// The light shadow a bar casts down onto what scrolls under it, from `edge`.
+///
+/// Painted over the files rather than by the bar's layer: the files are drawn
+/// after the panels, and would cover a shadow the layer cast.
+fn draw_edge_shadow(canvas: &Canvas, left: f32, right: f32, edge: f32) {
+    let Some(shader) = otto_kit::skia::gradient_shader::linear(
+        (Point::new(0.0, edge), Point::new(0.0, edge + 6.0)),
+        [Color::from_argb(10, 0, 0, 0), Color::from_argb(0, 0, 0, 0)].as_slice(),
+        None,
+        otto_kit::skia::TileMode::Clamp,
+        None,
+        None,
+    ) else {
+        return;
+    };
+    let mut shade = Paint::default();
+    shade.set_shader(shader);
+    canvas.draw_rect(Rect::from_ltrb(left, edge, right, edge + 6.0), &shade);
 }
 
 /// The separator: a chevron rather than a slash, so the trail reads as steps
@@ -4318,9 +4407,7 @@ pub fn pane_content_height_in(
     photos: &PhotosLayout,
 ) -> f32 {
     match mode {
-        ViewMode::Grid => {
-            grid_content_height_in(content_viewport(width, height, mode), sections, count)
-        }
+        ViewMode::Grid => grid_content_height_in(grid_area(width, height, 0.0), sections, count),
         ViewMode::Photos => photos.content_height(),
         // Miller rows start a little way down the pane; the list starts flush.
         ViewMode::Columns => content_height(count) + MILLER_ROW_INSET,
@@ -4359,7 +4446,7 @@ pub fn item_span_in(
         // Miller rows start a little way down the pane.
         ViewMode::Columns => (MILLER_ROW_INSET + index as f32 * ROW_H, ROW_H),
         ViewMode::Grid => {
-            let area = content_viewport(width, height, mode);
+            let area = grid_area(width, height, 0.0);
             let cell = sections.cell_rect(index, area.width());
             (cell.top, cell.height())
         }
@@ -4827,15 +4914,24 @@ pub fn draw(canvas: &Canvas, f: &Frame) {
 
     match f.mode {
         ViewMode::List => {
-            draw_column_strip(canvas, f);
             draw_list(canvas, f);
+            draw_column_strip(canvas, f);
         }
         // The column stack is on surfaces of its own; see
         // [`crate::pane_surfaces`].
         ViewMode::Columns => {}
-        ViewMode::Grid => draw_grid(canvas, f),
+        ViewMode::Grid => {
+            draw_grid(canvas, f);
+            let shown = content_viewport(f.width, f.height, ViewMode::Grid);
+            draw_edge_shadow(canvas, shown.left, shown.right, shown.top);
+            if let Some(pan) = f.pan_bar {
+                ScrollRenderer::draw(canvas, pan, f.theme, |_, _| {});
+            }
+        }
         ViewMode::Photos => {
             draw_photos(canvas, f);
+            let shown = content_viewport(f.width, f.height, ViewMode::Photos);
+            draw_edge_shadow(canvas, shown.left, shown.right, shown.top);
             if let Some(data) = f.photos_info.as_ref() {
                 draw_photos_info(canvas, f, data);
             }
@@ -5013,9 +5109,21 @@ pub fn draw_confirm(
 // See `specs/file-command-palette.md`.
 
 pub const PALETTE_W: f32 = 560.0;
-pub const PALETTE_FIELD_H: f32 = 46.0;
-pub const PALETTE_ROW_H: f32 = 28.0;
-pub const PALETTE_HEADING_H: f32 = 26.0;
+pub const PALETTE_FIELD_H: f32 = 52.0;
+pub const PALETTE_ROW_H: f32 = 32.0;
+pub const PALETTE_HEADING_H: f32 = 28.0;
+/// What is typed in the field, and the prompt in front of it: the largest
+/// text on the card, since it is what is being looked at.
+const PALETTE_FIELD_TEXT: TextStyle = styles::TITLE_2;
+/// The prompt before the field, the field's size a weight up.
+pub const PALETTE_PROMPT: TextStyle = styles::TITLE_2_EMPHASIZED;
+/// A row's title, and the message in place of the rows.
+const PALETTE_TEXT: TextStyle = styles::TITLE_3;
+const PALETTE_TEXT_EMPHASIZED: TextStyle = styles::TITLE_3_EMPHASIZED;
+/// A group's name over its rows.
+const PALETTE_HEADING: TextStyle = styles::CALLOUT_EMPHASIZED;
+/// A row's shortcut and the dimmer facts beside its title.
+const PALETTE_DETAIL: TextStyle = styles::CALLOUT;
 pub const PALETTE_PAD: f32 = 8.0;
 /// How far down the window the card's top edge rests, before any drag. Over
 /// the lower part of the header rather than clear of it: the panel belongs to
@@ -5219,36 +5327,21 @@ pub fn draw_palette(canvas: &Canvas, theme: &Theme, width: f32, data: &PaletteDa
     let message = data.message.is_some();
     let card = palette_rect(width, &data.rows, message);
 
-    // The translucent material the compositor's blur sits under, filled in
-    // wherever it cannot frost a subsurface — see `Theme::card_material`. The
-    // shadow is the compositor's too, cast outside the card's bounds, which is
-    // the one place a shadow is worth having.
+    // A surface of its own: the compositor frosts behind it and casts its
+    // shadow, so the card draws its material and lit edge.
     let radius = palette_radius();
-    paint.set_color(otto_kit::frosting::material(theme.card_material()));
-    canvas.draw_rrect(RRect::new_rect_xy(card, radius, radius), &paint);
-
-    // The hairline is what says the card is above the listing rather than part
-    // of it: the ground is the same colour on both sides of the edge, exactly
-    // as it is around the Get Info panel.
-    //
-    // A ring rather than a stroke: the card's own rounded rect, less the same
-    // shape one hairline in. A stroke centred half a point inside the edge
-    // needs its radius shrunk by that half point to stay concentric, and with
-    // the card's radius kept it was not — the corner curve pulled away from
-    // the card's edge, leaving a sliver of material outside the line exactly
-    // where the compositor's rounded clip meets it. Built from the card's
-    // rect, the outer edge of the ring *is* the card's edge, at every radius.
-    paint.set_color(theme.hairline());
-    let outer = RRect::new_rect_xy(card, radius, radius);
-    let inset = Theme::HAIRLINE_WIDTH;
-    let inner_radius = (radius - inset).max(0.0);
-    let inner = RRect::new_rect_xy(card.with_inset((inset, inset)), inner_radius, inner_radius);
-    canvas.draw_drrect(outer, inner, &paint);
+    floating_card::draw(
+        canvas,
+        card,
+        radius,
+        floating_card::Frost::Compositor,
+        theme,
+    );
 
     let field = palette_field_rect(width);
     if let Some(prompt) = data.prompt {
         Label::new(prompt)
-            .with_style(styles::BODY_EMPHASIZED)
+            .with_style(PALETTE_PROMPT)
             .with_color(theme.text_secondary)
             .centered_on(field.left, field.center_y())
             .render(canvas);
@@ -5270,7 +5363,7 @@ pub fn draw_palette(canvas: &Canvas, theme: &Theme, width: f32, data: &PaletteDa
         // Under the rows when there are rows, in their place when there are
         // none: either way the last line of the card.
         Label::new(message)
-            .with_style(styles::BODY)
+            .with_style(PALETTE_TEXT)
             .with_color(theme.text_secondary)
             .centered_on(
                 card.left + PALETTE_PAD + 8.0,
@@ -5296,7 +5389,7 @@ pub(crate) fn draw_palette_rows(
         let rect = palette_row_rect(width, &data.rows, index);
         if row.kind == PaletteRowKind::Heading {
             Label::new(row.title)
-                .with_style(styles::FOOTNOTE_EMPHASIZED)
+                .with_style(PALETTE_HEADING)
                 .with_color(theme.text_tertiary)
                 .centered_on(rect.left + 8.0, rect.center_y() + 3.0)
                 .render(canvas);
@@ -5320,7 +5413,7 @@ pub(crate) fn draw_palette_rows(
             } else {
                 (theme.text_primary, theme.text_tertiary, theme.accent_red)
             };
-            let font = styles::BODY.font();
+            let font = PALETTE_TEXT.font();
             let mut x = rect.left + 8.0;
 
             // The mark: a disc for a line in the run, a ring for one left out.
@@ -5340,7 +5433,7 @@ pub(crate) fn draw_palette_rows(
             if excluded {
                 let name = row.subtitle.unwrap_or(row.title);
                 Label::new(name)
-                    .with_style(styles::BODY)
+                    .with_style(PALETTE_TEXT)
                     .with_color(dim)
                     .centered_on(x, rect.center_y())
                     .render(canvas);
@@ -5357,13 +5450,13 @@ pub(crate) fn draw_palette_rows(
             }
             if let Some(from) = row.subtitle {
                 Label::new(from)
-                    .with_style(styles::BODY)
+                    .with_style(PALETTE_TEXT)
                     .with_color(dim)
                     .centered_on(x, rect.center_y())
                     .render(canvas);
                 x += font.measure_str(from, None).0 + 8.0;
                 Label::new("→")
-                    .with_style(styles::BODY)
+                    .with_style(PALETTE_TEXT)
                     .with_color(dim)
                     .centered_on(x, rect.center_y())
                     .render(canvas);
@@ -5371,9 +5464,9 @@ pub(crate) fn draw_palette_rows(
             }
             Label::new(row.title)
                 .with_style(if conflict {
-                    styles::BODY_EMPHASIZED
+                    PALETTE_TEXT_EMPHASIZED
                 } else {
-                    styles::BODY
+                    PALETTE_TEXT
                 })
                 .with_color(if conflict { red } else { strong })
                 .centered_on(x, rect.center_y())
@@ -5393,7 +5486,7 @@ pub(crate) fn draw_palette_rows(
 
         let title_x = rect.left + 8.0;
         Label::new(row.title)
-            .with_style(styles::BODY)
+            .with_style(PALETTE_TEXT)
             .with_color(title_color)
             .centered_on(title_x, rect.center_y())
             .render(canvas);
@@ -5403,9 +5496,9 @@ pub(crate) fn draw_palette_rows(
             // phrase as the title — "Go to Path › path" — and a smaller run
             // reads as an annotation about the row rather than as the rest of
             // what the row says.
-            let advance = styles::BODY.font().measure_str(row.title, None).0;
+            let advance = PALETTE_TEXT.font().measure_str(row.title, None).0;
             Label::new(badge)
-                .with_style(styles::BODY)
+                .with_style(PALETTE_TEXT)
                 .with_color(dim_color)
                 .centered_on(title_x + advance + 10.0, rect.center_y())
                 .render(canvas);
@@ -5415,22 +5508,22 @@ pub(crate) fn draw_palette_rows(
         // against it, then whatever second fact the row has.
         let mut right = rect.right - 8.0;
         if let Some(shortcut) = row.shortcut {
-            let advance = styles::FOOTNOTE.font().measure_str(shortcut, None).0;
+            let advance = PALETTE_DETAIL.font().measure_str(shortcut, None).0;
             Label::new(shortcut)
-                .with_style(styles::FOOTNOTE)
+                .with_style(PALETTE_DETAIL)
                 .with_color(dim_color)
                 .centered_on(right - advance, rect.center_y() + 1.0)
                 .render(canvas);
             right -= advance + 12.0;
         }
         if let Some(subtitle) = row.subtitle {
-            let font = styles::FOOTNOTE.font();
+            let font = PALETTE_DETAIL.font();
             let available = right - title_x - 120.0;
             if available > 40.0 {
                 let text = ellipsize(&font, subtitle, available);
                 let advance = font.measure_str(&text, None).0;
                 Label::new(text)
-                    .with_style(styles::FOOTNOTE)
+                    .with_style(PALETTE_DETAIL)
                     .with_color(dim_color)
                     .centered_on(right - advance, rect.center_y() + 1.0)
                     .render(canvas);
@@ -5861,7 +5954,8 @@ fn draw_preview_icon(canvas: &Canvas, stage: Rect, icon_chain: &[String]) {
         return;
     }
     let refs: Vec<&str> = icon_chain.iter().map(String::as_str).collect();
-    let Some(image) = icons::cached_icon_chain_at(&refs, side as i32, icons::FULL_COLOUR_SIZE)
+    let Some(image) =
+        icons::cached_icon_chain_at(&refs, device_px(canvas, side), icons::FULL_COLOUR_SIZE)
     else {
         return;
     };
@@ -5874,46 +5968,44 @@ fn draw_preview_icon(canvas: &Canvas, stage: Rect, icon_chain: &[String]) {
     icons::draw_icon(canvas, &image, dst, &Paint::default());
 }
 
-/// `size` points in the canvas's device pixels, so a glyph rasterised at
-/// it stays sharp on a scaled output.
 fn device_px(canvas: &Canvas, size: f32) -> i32 {
-    let scale = canvas.local_to_device_as_3x3().scale_x().abs().max(1.0);
-    (size * scale).round() as i32
+    icons::device_px(canvas, size)
 }
 
-/// Draw Otto's Solar glyph `name`, `size` points square, centred on
-/// `center` and already tinted `color`.
-///
-/// `false` when the set isn't installed or lacks the glyph, so the caller
-/// draws its own stand-in.
 fn draw_solar_glyph(canvas: &Canvas, name: &str, center: Point, size: f32, color: Color) -> bool {
-    let Some(image) = icons::solar_icon(
+    icons::draw_solar_glyph(
+        canvas,
         name,
-        device_px(canvas, size),
-        icons::SolarStyle::Linear,
+        center,
+        size,
         color,
-    ) else {
-        return false;
-    };
-    let half = size / 2.0;
-    let dst = Rect::from_ltrb(
-        center.x - half,
-        center.y - half,
-        center.x + half,
-        center.y + half,
-    );
-    icons::draw_icon(canvas, &image, dst, &Paint::default());
-    true
+        icons::LINEAR_STROKE_WIDTH,
+    )
 }
 
 fn draw_sidebar(canvas: &Canvas, f: &Frame) {
     let theme = f.theme;
 
+    // Set like the header's subtitle, the item count, so the two quiet
+    // lines at the top of the window read as one voice.
     Label::new(otto_kit::t!("files-places"))
-        .with_style(styles::SUBHEADLINE_EMPHASIZED)
-        .with_color(theme.text_tertiary)
+        .with_style(styles::SUBHEADLINE)
+        .with_color(if f.focused {
+            theme.text_secondary
+        } else {
+            theme.text_tertiary
+        })
         .centered_on(20.0, 54.0 - sidebar_lift())
         .render(canvas);
+
+    // The sidebar's edge, with the content pane's shadow cast across it.
+    otto_kit::components::source_list::draw_trailing_edge(
+        canvas,
+        sidebar_w(),
+        0.0,
+        f.window_h(),
+        theme,
+    );
 
     let dragging = f.dragging_place.map(|drag| drag.index);
     for (i, place) in f.places.iter().enumerate() {
@@ -5968,12 +6060,9 @@ pub fn place_ghost_rect(drag: PlaceDragFrame, count: usize) -> Rect {
 
 /// A place's icon and label, in `rect`.
 fn draw_place_content(canvas: &Canvas, theme: &Theme, place: &Place, rect: Rect, selected: bool) {
-    // A selected place reads white on the selection, like its label.
-    let tone = if selected {
-        Color::WHITE
-    } else {
-        theme.text_secondary
-    };
+    // Place icons wear the accent, as Settings' sidebar does; a selected
+    // place reads white on the selection, like its label.
+    let tone = if selected { Color::WHITE } else { theme.accent };
     if let Some(image) = icons::cached_glyph_chain(
         &[place.icon.as_str(), "folder"],
         device_px(canvas, 16.0),
@@ -6062,7 +6151,7 @@ fn draw_header(canvas: &Canvas, f: &Frame) {
             .render(canvas);
 
         Label::new(&f.subtitle)
-            .with_style(styles::CALLOUT)
+            .with_style(styles::SUBHEADLINE)
             .with_color(if f.focused {
                 theme.text_secondary
             } else {
@@ -6293,105 +6382,13 @@ fn draw_location_button(canvas: &Canvas, f: &Frame) {
     }
 }
 
-/// The Back/Forward split button: one capsule, a hairline down the middle,
-/// each half dimmed when there is nowhere for it to go. Drawn like the view
-/// switcher on the other end of the header, so the two read as one family.
 fn draw_nav_buttons(canvas: &Canvas, f: &Frame) {
-    let theme = f.theme;
-    let group = nav_group_rect();
-
-    let mut paint = Paint::default();
-    paint.set_anti_alias(true);
-    paint.set_color(theme.fill_tertiary);
-    canvas.draw_rrect(RRect::new_rect_xy(group, NAV_RADIUS, NAV_RADIUS), &paint);
-
-    // The held half darkens for as long as it is down. A disabled half is
-    // never armed, so nothing here has to check whether it can go anywhere.
-    if let Some(pressed) = f.nav_pressed {
-        let (rect, back) = match pressed {
-            NavButton::Back => (nav_back_rect(), true),
-            NavButton::Forward => (nav_forward_rect(), false),
-        };
-        paint.set_color(theme.fill_secondary);
-        canvas.draw_rrect(nav_half_rrect(rect, back), &paint);
-    }
-
-    // The divider stops short of the capsule's ends so it reads as a seam
-    // between two halves rather than a cut through the shape.
-    paint.set_color(theme.fill_secondary);
-    paint.set_stroke_width(1.0);
-    let split = group.left + NAV_BTN_W;
-    canvas.draw_line(
-        Point::new(split, group.top + 5.0),
-        Point::new(split, group.bottom - 5.0),
-        &paint,
-    );
-
-    draw_nav_button(
-        canvas,
-        theme,
-        nav_back_rect(),
-        NavButton::Back,
-        f.can_go_back,
-        f.nav_pressed == Some(NavButton::Back),
-    );
-    draw_nav_button(
-        canvas,
-        theme,
-        nav_forward_rect(),
-        NavButton::Forward,
-        f.can_go_forward,
-        f.nav_pressed == Some(NavButton::Forward),
-    );
-}
-
-/// One half of the capsule as its own shape: rounded on the capsule's outside
-/// edge, square against the seam, so a pressed half fills its corner of the
-/// capsule instead of floating inside it as a pill.
-fn nav_half_rrect(rect: Rect, back: bool) -> RRect {
-    let round = Point::new(NAV_RADIUS, NAV_RADIUS);
-    let square = Point::new(0.0, 0.0);
-    // Radii run from the top left, clockwise.
-    let radii = if back {
-        [round, square, square, round]
-    } else {
-        [square, round, round, square]
+    let pair = nav_pair::NavPair {
+        can_go_back: f.can_go_back,
+        can_go_forward: f.can_go_forward,
+        pressed: f.nav_pressed,
     };
-    RRect::new_rect_radii(rect, &radii)
-}
-
-fn draw_nav_button(
-    canvas: &Canvas,
-    theme: &Theme,
-    rect: Rect,
-    button: NavButton,
-    enabled: bool,
-    pressed: bool,
-) {
-    let color = match (enabled, pressed) {
-        // Held: the arrow comes forward with the fill under it, so the press
-        // reads at a glance rather than as a faint change of ground.
-        (true, true) => theme.text_primary,
-        (true, false) => theme.text_secondary,
-        (false, _) => theme.text_tertiary,
-    };
-    // Otto's own arrow; the kit's drawn chevron stands in without the set.
-    let (glyph, chevron) = match button {
-        NavButton::Back => ("go-previous-symbolic", "chevron-left"),
-        NavButton::Forward => ("go-next-symbolic", "chevron-right"),
-    };
-    let center = Point::new(rect.center_x(), rect.center_y());
-    if draw_solar_glyph(canvas, glyph, center, TOOLBAR_GLYPH, color) {
-        return;
-    }
-    Icon::new(chevron)
-        .with_size(NAV_ICON_SIZE)
-        .with_color(color)
-        .at(
-            rect.center_x() - NAV_ICON_SIZE / 2.0,
-            rect.center_y() - NAV_ICON_SIZE / 2.0,
-        )
-        .render(canvas);
+    nav_pair::draw(canvas, nav_group_rect(), pair, f.theme);
 }
 
 /// The view switcher: list, icon grid, Miller columns, photo wall, as the
@@ -6508,11 +6505,12 @@ fn draw_photos_glyph(canvas: &Canvas, c: Point, color: Color) {
 /// call it with its own rects.
 fn draw_grid(canvas: &Canvas, f: &Frame) {
     let theme = f.theme;
-    let area = content_viewport(f.width, f.height, ViewMode::Grid);
+    let shown = content_viewport(f.width, f.height, ViewMode::Grid);
+    let area = grid_area(f.width, f.height, f.pan);
     let Some(pane) = f.panes.last() else { return };
 
     canvas.save();
-    canvas.clip_rect(area, ClipOp::Intersect, true);
+    canvas.clip_rect(shown, ClipOp::Intersect, true);
 
     // The desk says nothing about a folder that is empty, missing or still
     // being read: a sentence in the middle of the wallpaper would be the only
@@ -6893,7 +6891,7 @@ pub fn draw_folder_card(
             let refs: Vec<&str> = chain.iter().map(String::as_str).collect();
             let edge = DEFAULT_GRID_ICON;
             if let Some(image) =
-                icons::cached_icon_chain_at(&refs, edge as i32, icons::FULL_COLOUR_SIZE)
+                icons::cached_icon_chain_at(&refs, device_px(canvas, edge), icons::FULL_COLOUR_SIZE)
             {
                 icons::draw_icon(
                     canvas,
@@ -6927,9 +6925,11 @@ pub fn draw_folder_card(
     let name_cy = mosaic.bottom + 15.0;
     let chain = entry.icon_chain();
     let refs: Vec<&str> = chain.iter().map(String::as_str).collect();
-    if let Some(image) =
-        icons::cached_icon_chain_at(&refs, CAPTION_ICON as i32, icons::FULL_COLOUR_SIZE)
-    {
+    if let Some(image) = icons::cached_icon_chain_at(
+        &refs,
+        device_px(canvas, CAPTION_ICON),
+        icons::FULL_COLOUR_SIZE,
+    ) {
         icons::draw_icon(
             canvas,
             &image,
@@ -6960,7 +6960,7 @@ pub fn draw_folder_card(
         .render(canvas);
     if let Some(modified) = entry.modified {
         Label::new(model::format_time(modified))
-            .with_style(styles::FOOTNOTE)
+            .with_style(styles::SUBHEADLINE)
             .with_color(secondary)
             .centered_on(name_x, name_cy + 18.0)
             .render(canvas);
@@ -7036,7 +7036,7 @@ fn draw_photo_card(
             let chain = entry.icon_chain();
             let refs: Vec<&str> = chain.iter().map(String::as_str).collect();
             if let Some(image) =
-                icons::cached_icon_chain_at(&refs, edge as i32, icons::FULL_COLOUR_SIZE)
+                icons::cached_icon_chain_at(&refs, device_px(canvas, edge), icons::FULL_COLOUR_SIZE)
             {
                 let mut paint = Paint::default();
                 if cut {
@@ -7049,7 +7049,7 @@ fn draw_photo_card(
     if entry.is_symlink {
         draw_link_badge(canvas, icon, cut);
     }
-    let style = styles::FOOTNOTE;
+    let style = styles::SUBHEADLINE;
     let name = ellipsize(&style.font(), &entry.name, tile.width() - 16.0);
     Label::new(name)
         .with_style(style)
@@ -7088,7 +7088,7 @@ fn draw_photo_caption(canvas: &Canvas, entry: &Entry, tile: Rect) {
         paint.set_shader(shader);
         canvas.draw_rect(shade, &paint);
     }
-    let style = styles::FOOTNOTE_EMPHASIZED;
+    let style = styles::SUBHEADLINE_EMPHASIZED;
     let name = ellipsize(&style.font(), &entry.name, tile.width() - 16.0);
     Label::new(name)
         .with_style(style)
@@ -7163,7 +7163,7 @@ fn draw_grid_headers(
         canvas.draw_rect(placed, &paint);
 
         Label::new(text.as_str())
-            .with_style(styles::SUBHEADLINE_EMPHASIZED)
+            .with_style(styles::HEADLINE)
             .with_color(theme.text_secondary)
             .centered_on(placed.left + 2.0, placed.center_y() + 3.0)
             .render(canvas);
@@ -7264,26 +7264,43 @@ fn draw_grid_icon(
     thumb: Option<&otto_kit::skia::Image>,
 ) {
     // A contact shadow lifts the icon off its ground and gives a pale icon on
-    // a light ground the edge it would otherwise lack. The wallpaper under the
-    // desk is busy enough to take a soft one; on a window's flat pane the same
-    // spread reads as a halo, so there it stays tight and under the icon.
-    let (blur, drop, alpha) = if is_desk() {
-        DESK_ICON_SHADOW
+    // a light ground the edge it would otherwise lack. On a window's flat pane
+    // a wide spread reads as a halo, so there it is the contact shadow alone,
+    // tight and under the icon. The wallpaper under the desk is busy and can
+    // be as bright as the icon, so there a soft ambient shadow below the
+    // contact one lifts the icon clear of it. The desk's grow with its icon
+    // size, so a large desk icon is lifted as far as a default-sized one.
+    let desk_shadows;
+    let (shadows, grow): (&[IconShadow], f32) = if is_desk() {
+        let shade = desk_shade();
+        desk_shadows = [shade.soft, shade.contact];
+        (&desk_shadows, box_rect.width() / DEFAULT_GRID_ICON)
     } else {
-        PANE_ICON_SHADOW
+        (&PANE_ICON_SHADOWS, 1.0)
     };
+    let filters = shadows
+        .iter()
+        .map(|shadow| {
+            otto_kit::skia::image_filters::drop_shadow_only(
+                (0.0, shadow.drop * grow),
+                (shadow.blur * grow, shadow.blur * grow),
+                Color::from_argb(shadow.alpha, 0, 0, 0),
+                None,
+                None,
+                None,
+            )
+        })
+        // `None` is the icon itself, merged over its shadows.
+        .chain(std::iter::once(None));
+    let reach = shadows
+        .iter()
+        .map(|shadow| (shadow.blur * 3.0 + shadow.drop) * grow)
+        .fold(0.0, f32::max);
     let mut layer = Paint::default();
-    layer.set_image_filter(otto_kit::skia::image_filters::drop_shadow(
-        (0.0, drop),
-        (blur, blur),
-        Color::from_argb(alpha, 0, 0, 0),
-        None,
-        None,
-        None,
-    ));
+    layer.set_image_filter(otto_kit::skia::image_filters::merge(filters, None));
     canvas.save_layer(
         &otto_kit::skia::canvas::SaveLayerRec::default()
-            .bounds(&box_rect.with_outset((12.0, 12.0)))
+            .bounds(&box_rect.with_outset((reach, reach)))
             .paint(&layer),
     );
     draw_grid_icon_face(canvas, entry, box_rect, thumb);
@@ -7293,10 +7310,84 @@ fn draw_grid_icon(
     canvas.restore();
 }
 
-/// A grid icon's shadow on the desk and in a window: blur sigma and drop in
-/// points, and opacity.
-const DESK_ICON_SHADOW: (f32, f32, u8) = (2.5, 1.5, 85);
-const PANE_ICON_SHADOW: (f32, f32, u8) = (1.75, 2.5, 60);
+/// One black shadow a grid icon casts, lit from straight above.
+///
+/// The desk's are measured for an icon of [`DEFAULT_GRID_ICON`] points and
+/// scaled with its icon size when drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct IconShadow {
+    /// Blur sigma, in points.
+    pub blur: f32,
+    /// How far the shadow falls below the icon, in points.
+    pub drop: f32,
+    /// Opacity, out of 255.
+    pub alpha: u8,
+}
+
+/// How the desk shades its icons and captions, from `[desk.shadow]`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DeskShade {
+    /// The tight shadow right under each icon.
+    pub contact: IconShadow,
+    /// The wider soft shadow under the contact one.
+    pub soft: IconShadow,
+    /// The tight caption halo: how far it reaches past each stroke before it
+    /// is blurred, in points, its blur sigma and its opacity out of 255.
+    pub label_spread: f32,
+    pub label_blur: f32,
+    pub label_alpha: u8,
+    /// The wide caption halo around the words: blur sigma and opacity.
+    pub label_soft_blur: f32,
+    pub label_soft_alpha: u8,
+}
+
+/// The desk's shading where `[desk.shadow]` sets nothing.
+///
+/// The contact shadow is the pane's, a little firmer, under a soft one held
+/// close, which separates the icon from a wallpaper as bright as it is.
+/// Dropped further and the icon reads as floating; lighter and a white page
+/// on white surf loses its outline. The caption's tight halo, past a spread
+/// of about 0.6 points, fills the counters of small letters and reads as a
+/// smudge.
+pub const DEFAULT_DESK_SHADE: DeskShade = DeskShade {
+    contact: IconShadow {
+        blur: 1.5,
+        drop: 1.5,
+        alpha: 66,
+    },
+    soft: IconShadow {
+        blur: 3.5,
+        drop: 1.5,
+        alpha: 54,
+    },
+    label_spread: 0.6,
+    label_blur: 1.0,
+    label_alpha: 166,
+    label_soft_blur: 3.0,
+    label_soft_alpha: 107,
+};
+
+static DESK_SHADE: std::sync::RwLock<DeskShade> = std::sync::RwLock::new(DEFAULT_DESK_SHADE);
+
+/// Set the desk's shading — see [`DeskShade`].
+pub fn set_desk_shade(shade: DeskShade) {
+    if let Ok(mut current) = DESK_SHADE.write() {
+        *current = shade;
+    }
+}
+
+/// The desk's shading as last set.
+fn desk_shade() -> DeskShade {
+    DESK_SHADE.read().map(|s| *s).unwrap_or(DEFAULT_DESK_SHADE)
+}
+
+/// A grid icon's shadow in a window: a contact shadow only, so the light pane
+/// shows no halo around the icon.
+const PANE_ICON_SHADOWS: [IconShadow; 1] = [IconShadow {
+    blur: 1.75,
+    drop: 2.5,
+    alpha: 60,
+}];
 
 fn draw_grid_icon_face(
     canvas: &Canvas,
@@ -7309,9 +7400,11 @@ fn draw_grid_icon_face(
     } else {
         let chain = entry.icon_chain();
         let refs: Vec<&str> = chain.iter().map(String::as_str).collect();
-        if let Some(image) =
-            icons::cached_icon_chain_at(&refs, box_rect.width() as i32, icons::FULL_COLOUR_SIZE)
-        {
+        if let Some(image) = icons::cached_icon_chain_at(
+            &refs,
+            device_px(canvas, box_rect.width()),
+            icons::FULL_COLOUR_SIZE,
+        ) {
             icons::draw_icon(canvas, &image, box_rect, &Paint::default());
         }
     }
@@ -7397,14 +7490,7 @@ fn draw_grid_caption(
             GRID_LABEL_LINE * 3.0,
         );
         let mut layer = Paint::default();
-        layer.set_image_filter(otto_kit::skia::image_filters::drop_shadow(
-            (0.0, 1.0),
-            (1.5, 1.5),
-            Color::from_argb(150, 0, 0, 0),
-            None,
-            None,
-            None,
-        ));
+        layer.set_image_filter(caption_halo());
         canvas.save_layer(
             &otto_kit::skia::canvas::SaveLayerRec::default()
                 .bounds(&bounds)
@@ -7434,11 +7520,43 @@ fn draw_grid_caption(
             GRID_LABEL_LINE
         };
         Label::new(folder)
-            .with_style(styles::FOOTNOTE)
+            .with_style(styles::SUBHEADLINE)
             .with_color(theme.text_tertiary)
             .centered_at(cell.center_x(), label_center_y + used + GRID_LABEL_LINE)
             .render(canvas);
     }
+}
+
+/// The dark halo behind a desk caption's white text, as an image filter that
+/// draws the text over it.
+///
+/// Two layers, set by [`DeskShade`]: a tight one, the glyphs thickened and
+/// lightly blurred, that outlines every stroke so the text holds on white
+/// surf or pale sand; and a wide soft one that darkens the ground around the
+/// words. On a dark wallpaper both disappear into it.
+fn caption_halo() -> Option<otto_kit::skia::ImageFilter> {
+    use otto_kit::skia::image_filters;
+
+    let shade = desk_shade();
+    let spread = shade.label_spread;
+    let tight = image_filters::drop_shadow_only(
+        (0.0, 0.5),
+        (shade.label_blur, shade.label_blur),
+        Color::from_argb(shade.label_alpha, 0, 0, 0),
+        None,
+        image_filters::dilate((spread, spread), None, None),
+        None,
+    );
+    let wide = image_filters::drop_shadow_only(
+        (0.0, 1.0),
+        (shade.label_soft_blur, shade.label_soft_blur),
+        Color::from_argb(shade.label_soft_alpha, 0, 0, 0),
+        None,
+        None,
+        None,
+    );
+    // `None` is the caption itself, merged over its halo.
+    image_filters::merge([wide, tight, None], None)
 }
 
 /// Split a name across at most two lines of `per_line` characters, eliding the
@@ -7489,7 +7607,7 @@ pub use otto_kit::typography::ellipsize;
 /// The width the Name column needs to show every given name in full — what a
 /// double-click on the Name/Size divider fits it to, the way Finder does.
 pub fn widest_name(names: impl Iterator<Item = impl AsRef<str>>) -> f32 {
-    let font = styles::BODY_MEDIUM.font();
+    let font = styles::BODY_EMPHASIZED.font();
     names.fold(0.0f32, |max, name| {
         max.max(font.measure_str(name.as_ref(), None).0)
     })
@@ -7519,12 +7637,17 @@ fn draw_column_strip(canvas: &Canvas, f: &Frame) {
     ] {
         let active = f.sort == key;
         let label = f.column_label(key);
+        let style = if active {
+            SORTED_COLUMN_STYLE
+        } else {
+            styles::SUBHEADLINE_EMPHASIZED
+        };
         Label::new(label)
-            .with_style(styles::SUBHEADLINE)
+            .with_style(style)
             .with_color(if active {
                 theme.text_primary
             } else {
-                theme.text_tertiary
+                theme.text_secondary
             })
             .centered_on(x, cy)
             .render(canvas);
@@ -7533,7 +7656,7 @@ fn draw_column_strip(canvas: &Canvas, f: &Frame) {
             let mut paint = Paint::default();
             paint.set_anti_alias(true);
             paint.set_color(theme.text_secondary);
-            let label_w = styles::SUBHEADLINE.font().measure_str(label, None).0;
+            let label_w = style.font().measure_str(label, None).0;
             let cx = x + label_w + 8.0;
             let dir = if f.ascending { -1.0 } else { 1.0 };
             let mut builder = PathBuilder::new();
@@ -7544,6 +7667,28 @@ fn draw_column_strip(canvas: &Canvas, f: &Frame) {
             canvas.draw_path(&builder.detach(), &paint);
         }
     }
+
+    // The dividers a drag resizes the columns by, a hairline in the gap
+    // before each column. None once the narrow-window spread is in charge:
+    // those edges are not real widths and cannot be dragged.
+    if let Some(dividers) = column_dividers(f.width, f.list_columns) {
+        let mut line = Paint::default();
+        line.set_anti_alias(false);
+        line.set_color(theme.control_edge);
+        line.set_stroke_width(1.0);
+        for x in dividers {
+            let x = x.round() - 0.5;
+            canvas.draw_line(
+                Point::new(x, cy - COLUMN_DIVIDER_H / 2.0),
+                Point::new(x, cy + COLUMN_DIVIDER_H / 2.0),
+                &line,
+            );
+        }
+    }
+
+    // The same light shadow the path bar casts, here cast down onto the rows
+    // scrolling under the strip.
+    draw_edge_shadow(canvas, sidebar_w(), f.width, header_h() + COLUMNS_H);
 
     let mut paint = Paint::default();
     paint.set_color(theme.fill_tertiary);
@@ -7625,10 +7770,10 @@ fn draw_list(canvas: &Canvas, f: &Frame) {
 
         if f.renaming != Some((depth, index)) {
             let name_x = rect.left + CONTENT_PAD + ICON_SIZE + 10.0;
-            let name_font = styles::BODY_MEDIUM.font();
+            let name_font = styles::BODY_EMPHASIZED.font();
             let name = ellipsize(&name_font, &entry.name, size_x - 12.0 - name_x);
             Label::new(name)
-                .with_style(styles::BODY_MEDIUM)
+                .with_style(styles::BODY_EMPHASIZED)
                 .with_color(if cut {
                     dim_color(text_color)
                 } else {
@@ -7646,7 +7791,7 @@ fn draw_list(canvas: &Canvas, f: &Frame) {
         // The third column is the only one that can hold something long — a
         // Trash row's original location is a path — so it is cut to the gap
         // before the next column rather than drawn over it.
-        let detail_font = styles::SUBHEADLINE.font();
+        let detail_font = styles::BODY_MEDIUM.font();
         let third = ellipsize(
             &detail_font,
             &f.third_column(entry),
@@ -7661,7 +7806,7 @@ fn draw_list(canvas: &Canvas, f: &Frame) {
             ),
         ] {
             Label::new(&text)
-                .with_style(styles::SUBHEADLINE)
+                .with_style(styles::BODY_MEDIUM)
                 .with_color(detail_color)
                 .centered_on(x, centre)
                 .render(canvas);
@@ -7788,7 +7933,7 @@ pub fn palette_field_style(theme: Theme) -> TextInputStyle {
     // already the only thing taking keys says nothing.
     style.focus_ring_width = 0.0;
     style.horizontal_padding = 0.0;
-    style.text_style = styles::TITLE_3;
+    style.text_style = PALETTE_FIELD_TEXT;
     style
 }
 
@@ -7894,21 +8039,64 @@ fn draw_entry_icon(
     thumb: Option<&otto_kit::skia::Image>,
 ) {
     let box_rect = Rect::from_xywh(left, center_y - ICON_SIZE / 2.0, ICON_SIZE, ICON_SIZE);
+    let chain = entry.icon_chain();
+    draw_row_icon(canvas, &chain, box_rect, cut, entry.is_symlink, thumb);
+}
+
+/// A row's icon in `box_rect`: the thumbnail when there is one, else the first
+/// of `chain` the theme has, rasterised at device pixels, either way wearing
+/// the row's contact shadow and, for a link, the link badge. The list and the
+/// Miller columns both draw through here.
+pub(crate) fn draw_row_icon(
+    canvas: &Canvas,
+    chain: &[String],
+    box_rect: Rect,
+    cut: bool,
+    link: bool,
+    thumb: Option<&otto_kit::skia::Image>,
+) {
+    // Half a point up: centred on the row, an icon reads low beside the
+    // name, whose capitals sit above the row's middle.
+    let box_rect = box_rect.with_offset((0.0, -ROW_ICON_LIFT));
+    // The grid icon's contact shadow, scaled to a row's icon, so an icon reads
+    // the same lifted object in every view.
+    let (blur, drop, alpha) = ROW_ICON_SHADOW;
+    let mut layer = Paint::default();
+    layer.set_image_filter(otto_kit::skia::image_filters::drop_shadow(
+        (0.0, drop),
+        (blur, blur),
+        Color::from_argb(if cut { alpha / 2 } else { alpha }, 0, 0, 0),
+        None,
+        None,
+        None,
+    ));
+    canvas.save_layer(
+        &otto_kit::skia::canvas::SaveLayerRec::default()
+            .bounds(&box_rect.with_outset((6.0, 6.0)))
+            .paint(&layer),
+    );
     if let Some(image) = thumb {
         draw_thumbnail(canvas, image, box_rect, cut);
     } else {
-        draw_entry_icon_face(canvas, entry, box_rect, cut);
+        draw_icon_face(canvas, chain, box_rect, cut);
     }
-    if entry.is_symlink {
+    if link {
         draw_link_badge(canvas, box_rect, cut);
     }
+    canvas.restore();
 }
 
-fn draw_entry_icon_face(canvas: &Canvas, entry: &Entry, box_rect: Rect, cut: bool) {
-    let chain = entry.icon_chain();
+/// How far a row's icon sits above the row's middle, to centre it on the
+/// name's capitals.
+const ROW_ICON_LIFT: f32 = 0.5;
+
+/// A list or column row icon's contact shadow: blur, drop and opacity.
+const ROW_ICON_SHADOW: (f32, f32, u8) = (1.2, 1.4, 115);
+
+fn draw_icon_face(canvas: &Canvas, chain: &[String], box_rect: Rect, cut: bool) {
     let refs: Vec<&str> = chain.iter().map(String::as_str).collect();
     if let Some(image) =
-        icons::cached_icon_chain_at(&refs, ICON_SIZE as i32, icons::FULL_COLOUR_SIZE)
+        icons::cached_icon_chain_at(&refs, device_px(canvas, ICON_SIZE), icons::FULL_COLOUR_SIZE)
     {
         let dst = box_rect;
         let mut paint = Paint::default();
@@ -9125,13 +9313,13 @@ pub fn draw_open_pulse(canvas: &Canvas, f: &Frame) {
             draw_entry_icon(canvas, entry, icon.left, icon.center_y(), false, thumb);
 
             let name_x = icon.right + if f.mode == ViewMode::List { 10.0 } else { 8.0 };
-            let font = styles::BODY_MEDIUM.font();
+            let font = styles::BODY_EMPHASIZED.font();
             Label::new(ellipsize(
                 &font,
                 &entry.name,
                 (rect.right - 12.0 - name_x).max(20.0),
             ))
-            .with_style(styles::BODY_MEDIUM)
+            .with_style(styles::BODY_EMPHASIZED)
             .with_color(text_color)
             .centered_on(name_x, rect.center_y())
             .render(canvas);
@@ -9245,7 +9433,9 @@ pub fn cursor_entry_rect_in(
     let count = pane.entries.len();
     let rect = match mode {
         ViewMode::List => RowStrip::list(width, count, pane.scroll).rect(index),
-        ViewMode::Grid => grid_cell_rect_in(viewport, grid, index, pane.scroll),
+        ViewMode::Grid => {
+            grid_cell_rect_in(grid_area(width, height, pan), grid, index, pane.scroll)
+        }
         ViewMode::Photos => photos.tile_rect(viewport, index, pane.scroll),
         ViewMode::Columns => RowStrip::miller(
             miller_pane_rect(depth, height, pan, miller),
@@ -9822,6 +10012,34 @@ mod fit_tests {
 
 #[cfg(test)]
 mod geometry_tests {
+    #[test]
+    fn a_grid_whose_columns_fit_is_as_wide_as_the_file_area() {
+        let visible = GRID_PAD * 2.0 + cell_w() * 5.0 + cell_w() * 0.2;
+        assert_eq!(grid_content_width(visible), visible);
+        assert_eq!(
+            grid_columns(Rect::from_xywh(
+                0.0,
+                0.0,
+                grid_content_width(visible),
+                400.0
+            )),
+            5
+        );
+    }
+
+    #[test]
+    fn a_column_that_mostly_fits_is_cut_off_and_scrolled_to() {
+        let visible = GRID_PAD * 2.0 + cell_w() * 5.0 + cell_w() * 0.6;
+        let width = grid_content_width(visible);
+        assert!(width > visible);
+        assert_eq!(grid_columns(Rect::from_xywh(0.0, 0.0, width, 400.0)), 6);
+        // Panned all the way, the trailing margin lines up with the edge.
+        let pan = width - visible;
+        let area = Rect::from_xywh(0.0, 0.0, 1000.0, 700.0);
+        let grid = grid_area(area.width(), area.height(), pan);
+        assert_eq!(grid.left, sidebar_w() - pan);
+    }
+
     fn item(title: &str) -> PaletteRow<'_> {
         PaletteRow {
             kind: PaletteRowKind::Item,
@@ -9975,17 +10193,15 @@ mod geometry_tests {
     /// harness's threads. `search_band` is global for the same reason, so this
     /// restores it too.
     #[test]
-    fn the_headers_controls_all_sit_on_one_line() {
-        // The nav pair at one end of the header and the view switcher at the
-        // other are read against each other across the window, where a few
-        // points of difference is plainly visible. They were three apart,
-        // because the arrows were centred on the title's text rather than on
-        // the line the other controls share.
+    fn the_trailing_controls_sit_a_set_step_below_the_nav_pair() {
+        // The nav pair rides the title's optical centre; the trailing
+        // controls sit a fixed step lower. Read against each other across the
+        // window, any drift from that step is plainly visible.
         for width in [720.0_f32, 1440.0] {
             let nav = nav_group_rect();
             let switcher = switcher_rect(width);
             assert_eq!(
-                nav.center_y(),
+                nav.center_y() + TRAILING_DROP,
                 switcher.center_y(),
                 "nav {nav:?} vs switcher {switcher:?} at {width}"
             );
@@ -10217,6 +10433,7 @@ mod geometry_tests {
             icon: vec!["folder".to_string()],
             path: std::path::PathBuf::from(label),
             is_dir,
+            modified: None,
         }
     }
 

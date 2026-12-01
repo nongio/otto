@@ -132,6 +132,9 @@ pub struct TopBarApp {
     open_layout_menu: Option<ContextMenu>,
     /// The network menu, while it is open.
     open_network_menu: Option<ContextMenu>,
+    /// The open network menu's width: it grows to fit and never narrows
+    /// while open, so a scan or a join does not make it jump.
+    network_menu_width: f32,
     /// Whether the network menu's Other Networks submenu was open on the
     /// last update, to scan when it opens.
     network_submenu_was_open: bool,
@@ -174,6 +177,7 @@ impl TopBarApp {
             open_power_menu: None,
             open_layout_menu: None,
             open_network_menu: None,
+            network_menu_width: 0.0,
             network_submenu_was_open: false,
             last_network_gen: 0,
             open_sound_menu: None,
@@ -659,7 +663,9 @@ impl TopBarApp {
     fn close_network_menu(&mut self) {
         if let Some(menu) = self.open_network_menu.take() {
             menu.hide_animated();
+            crate::network::menu_closed();
         }
+        self.network_menu_width = 0.0;
         if let Some(ref surface) = self.right_surface {
             surface.set_keyboard_interactivity(KeyboardInteractivity::None);
         }
@@ -696,18 +702,25 @@ impl TopBarApp {
         if items.is_empty() {
             return;
         }
-        let menu = ContextMenu::new(items).on_item_click(|action_id| {
-            if action_id == "settings" {
-                open_settings(&["--pane", "network"]);
-            } else {
-                crate::network::activate(action_id);
-            }
-        });
+        let mut style = otto_kit::components::context_menu::ContextMenuStyle::default();
+        // Wide enough for a network's name, its note and its details, so the
+        // usual list fits without the menu changing width as it fills in.
+        let width = network_menu_width(&items, &style).max(self.network_menu_width);
+        self.network_menu_width = width;
+        style.width = Some(width);
+        let menu = ContextMenu::new(items)
+            .with_style(style.clone())
+            .on_item_click(|action_id| {
+                if action_id == "settings" {
+                    open_settings(&["--pane", "network"]);
+                } else {
+                    crate::network::activate(action_id);
+                }
+            });
 
         let Ok(positioner) = XdgPositioner::new(AppContext::xdg_shell_state()) else {
             return;
         };
-        let style = otto_kit::components::context_menu::ContextMenuStyle::default();
         let state = menu.state();
         let menu_items = state.borrow().items_at_depth(0).to_vec();
         let (menu_w, menu_h) =
@@ -746,8 +759,18 @@ impl TopBarApp {
             self.close_network_menu();
             return;
         }
-        if let MenuRefresh::Resized = menu.refresh(network_menu_items()) {
+        let items = network_menu_items();
+        let style = otto_kit::components::context_menu::ContextMenuStyle::default();
+        let wanted = network_menu_width(&items, &style);
+        if wanted > self.network_menu_width {
+            self.network_menu_width = wanted;
+            menu.set_width(Some(wanted));
+        }
+        if let MenuRefresh::Resized = menu.refresh(items) {
+            // Reopened at the width it has grown to, not its first one.
+            let width = self.network_menu_width;
             self.close_network_menu();
+            self.network_menu_width = width;
             self.show_network_menu();
         }
     }
@@ -2332,6 +2355,20 @@ fn app_name_menu_items(app_name: &str) -> Vec<KitMenuItem> {
         ))
         .with_action_id("quit".to_string()),
     ]
+}
+
+/// The least width of the network menu, in points: room for a network's
+/// name and its note, so the usual list fits without the menu widening as
+/// it fills in.
+const NETWORK_MENU_MIN_WIDTH: f32 = 260.0;
+
+/// How wide the network menu wants to be for `items`.
+fn network_menu_width(
+    items: &[KitMenuItem],
+    style: &otto_kit::components::context_menu::ContextMenuStyle,
+) -> f32 {
+    otto_kit::components::context_menu::ContextMenuRenderer::compute_optimal_width(items, style)
+        .max(NETWORK_MENU_MIN_WIDTH)
 }
 
 /// The network menu's items, from the snapshot as it is now.

@@ -188,7 +188,7 @@ fn bench_text_shaping() {
     let all = entries(5_000);
     let sorted = visible_uncounted(&all, false, SortKey::Name, true);
     let band: Vec<&Entry> = sorted[..VISIBLE].to_vec();
-    let font = styles::BODY_MEDIUM.font();
+    let font = styles::BODY_EMPHASIZED.font();
     let mut surface = surfaces::raster_n32_premul((900, 1000)).unwrap();
 
     let draw_row =
@@ -618,7 +618,7 @@ fn bench_layers_vs_immediate() {
 
     let all = entries(5_000);
     let sorted = visible_uncounted(&all, false, SortKey::Name, true);
-    let font = styles::BODY_MEDIUM.font();
+    let font = styles::BODY_EMPHASIZED.font();
     let icon = bench_icon();
     let mut surface = surfaces::raster_n32_premul((PANE_W as i32, PANE_H as i32)).unwrap();
 
@@ -852,7 +852,7 @@ fn bench_layers_vs_immediate_egl() {
 
     let all = entries(5_000);
     let sorted = visible_uncounted(&all, false, SortKey::Name, true);
-    let font = styles::BODY_MEDIUM.font();
+    let font = styles::BODY_EMPHASIZED.font();
     let icon = bench_icon();
 
     // The surface is borrowed by the arms, so hand them a clone of the handle

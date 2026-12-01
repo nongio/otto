@@ -501,6 +501,20 @@ position = ["5%", "10%"]  # top-left corner, optional; ignored with fill
 padding = 24              # points between the edge and the icons
 icon_size = 64            # points
 overflow = "scroll"       # scroll | stack
+
+[desk.shadow]           # blurs, drops and spreads in points at a 64-point
+                        # icon, growing with icon_size; opacities 0 to 1
+contact_blur = 1.5      # the tight shadow right under each icon
+contact_drop = 1.5
+contact_opacity = 0.26
+soft_blur = 3.5         # the softer shadow under it
+soft_drop = 1.5
+soft_opacity = 0.21
+label_spread = 0.6      # the halo outlining each caption letter
+label_blur = 1.0
+label_opacity = 0.65
+label_soft_blur = 3.0   # the wide halo around the words
+label_soft_opacity = 0.42
 ```
 
 ## Not there yet

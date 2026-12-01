@@ -590,11 +590,7 @@ impl Ui {
                 &fill(sidebar_ground(theme)),
             );
         }
-        canvas.draw_line(
-            Point::new(SIDEBAR_W - 0.5, top),
-            Point::new(SIDEBAR_W - 0.5, self.size.1),
-            &stroke(theme.hairline, 1.0),
-        );
+        source_list::draw_trailing_edge(canvas, SIDEBAR_W, top, self.size.1, theme);
         // The status line: whether the audio service runs, or the first
         // thing worth a look, named, once the graph is in.
         let known = self.graph.is_connected() && self.graph.is_synced();

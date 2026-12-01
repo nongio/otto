@@ -452,6 +452,28 @@ impl IpConfig {
     }
 }
 
+/// Bind a profile locked to another interface to `interface` instead,
+/// returning whether it changed. A profile carried over from other hardware
+/// can name an interface this machine lacks, and NetworkManager then refuses
+/// to join it on any device; choosing it by hand says it is meant for this
+/// one. A profile bound to no interface is left free.
+pub(crate) fn rebind_interface(settings: &mut Settings, interface: &str) -> bool {
+    let Some(connection) = settings.get_mut("connection") else {
+        return false;
+    };
+    match string(connection, "interface-name") {
+        Some(bound) if !bound.is_empty() && bound != interface => {
+            connection.insert(
+                "interface-name".to_string(),
+                OwnedValue::try_from(Value::from(interface.to_string()))
+                    .expect("a string holds no file descriptor"),
+            );
+            true
+        }
+        _ => false,
+    }
+}
+
 fn string(map: &HashMap<String, OwnedValue>, key: &str) -> Option<String> {
     map.get(key)
         .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
@@ -1003,6 +1025,33 @@ mod tests {
 
     fn owned(value: Value<'_>) -> OwnedValue {
         OwnedValue::try_from(value).unwrap()
+    }
+
+    fn bound_to(interface: Option<&str>) -> Settings {
+        let mut connection = HashMap::new();
+        connection.insert("id".to_string(), owned(Value::from("Phone")));
+        if let Some(interface) = interface {
+            connection.insert("interface-name".to_string(), owned(Value::from(interface)));
+        }
+        let mut settings = Settings::new();
+        settings.insert("connection".to_string(), connection);
+        settings
+    }
+
+    #[test]
+    fn a_profile_bound_elsewhere_is_rebound_to_the_device_joining_it() {
+        let mut settings = bound_to(Some("wlp2s0"));
+        assert!(rebind_interface(&mut settings, "wlan0"));
+        assert_eq!(
+            string(&settings["connection"], "interface-name").as_deref(),
+            Some("wlan0")
+        );
+
+        // Bound to this device already, or to none: nothing to write.
+        assert!(!rebind_interface(&mut settings, "wlan0"));
+        let mut free = bound_to(None);
+        assert!(!rebind_interface(&mut free, "wlan0"));
+        assert!(!free["connection"].contains_key("interface-name"));
     }
 
     fn manual() -> IpConfig {

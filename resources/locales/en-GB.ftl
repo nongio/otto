@@ -1296,6 +1296,10 @@ bar-network-wifi-soft-blocked = Off with airplane mode
 bar-network-connecting = { $name } — connecting…
 # Beside a network that asks for a password, in the shortcut column.
 bar-network-secured = Secured
+# Beside a network the menu is joining, in the shortcut column.
+bar-network-joining = Connecting…
+# Beside a network that could not be joined, in the shortcut column.
+bar-network-join-failed = Couldn't join
 bar-network-none-found = No networks found
 # The submenu holding networks that are not saved.
 bar-network-other = Other Networks
@@ -2184,8 +2188,14 @@ studio-open-filter-all = Pictures and documents
 studio-open-filter-pictures = Pictures
 # The empty window under the open dialog, when Studio starts with no file.
 studio-pick-hint = Choose a file to open
-# The window's title while a PDF has changes not yet saved. $name is the file's name.
-studio-title-edited = { $name } (edited)
+# The line under the file's name in the header: how many pages it has.
+studio-subtitle-pages =
+    { $count ->
+        [one] { $count } page
+       *[other] { $count } pages
+    }
+# The same line, while the file holds changes not yet saved.
+studio-subtitle-edited = Edited
 # Asked when a window with unsaved changes is closed. $name is the file's name.
 studio-close-title = Save changes to { $name }?
 studio-close-body = Your changes are lost if you don't save them.

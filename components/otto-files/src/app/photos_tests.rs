@@ -142,7 +142,7 @@ fn the_slider_and_the_zoom_chords_size_the_rows() {
     assert!(!browser.photos_slider.is_dragging());
 
     // The grouping button asks for its menu.
-    let group = view::photos_group_rect(browser.size.0);
+    let group = view::photos_group_rect(browser.size.0).expect("room for the grouping button");
     let after = browser.photos_controls_press(group.center_x(), group.center_y(), 7);
     assert!(matches!(
         after,
@@ -212,7 +212,7 @@ fn the_info_panel_peeks_past_the_wall_and_describes_the_selection() {
     let full = view::content_viewport(width, height, ViewMode::Photos);
     let area = browser.photos.area(width, height);
     // The wall keeps its share; the panel's edge shows in what is left …
-    assert_eq!(area.width(), full.width() * view::PHOTOS_WALL_SHARE);
+    assert_eq!(area.width(), view::photos_wall_width(full.width()));
     let panel = browser.photos.panel_rect(width, height);
     assert_eq!(panel.left, area.right);
     assert!(panel.right > full.right);
@@ -461,7 +461,7 @@ fn the_icon_view_has_a_size_of_its_own() {
     browser.columns[0].scroll.state.set_offset(1_200.0);
     let scroll = browser.columns[0].scroll.offset();
     assert!(scroll > 0.0, "scrolled");
-    let area = view::content_viewport(browser.size.0, browser.content_h(), ViewMode::Grid);
+    let area = browser.grid_cells(browser.size.0, browser.content_h());
     let first =
         view::grid_visible_range_in(area, &browser.recent_sections, 200, scroll, area).start;
     let before = browser.entry_rect(0, first).top;
@@ -478,7 +478,8 @@ fn the_icon_view_has_a_size_of_its_own() {
 /// Pan the Photos view all the way to its info panel, as a sideways scroll
 /// would.
 fn reveal_info_panel(browser: &mut Browser) {
-    browser.pan.state.set_offset(view::PHOTOS_INFO_W);
+    let max = browser.pan.state.max_offset();
+    browser.pan.state.set_offset(max);
     browser.sync_scroll_metrics();
 }
 
@@ -492,7 +493,7 @@ fn panning_brings_the_whole_info_panel_in() {
     assert_eq!(browser.photos.panel_rect(width, height).right, full.right);
     assert_eq!(
         browser.photos.area(width, height).width(),
-        full.width() * view::PHOTOS_WALL_SHARE
+        view::photos_wall_width(full.width())
     );
     // What slid behind the sidebar is not there to be clicked.
     let tile = browser.entry_rect(0, 0);
@@ -503,7 +504,15 @@ fn panning_brings_the_whole_info_panel_in() {
 #[test]
 fn a_window_with_room_for_the_whole_panel_does_not_pan() {
     let mut browser = photos_over(vec![entry("a.jpg", Kind::Image, 0)]);
-    browser.size.0 = 3000.0;
+    // A wide window whose spare room is too little to earn the wall another
+    // folder-card column, which would push the panel off the edge instead.
+    browser.size.0 = (3000..3400)
+        .map(|w| w as f32)
+        .find(|&w| {
+            let viewport = view::content_viewport(w, 800.0, ViewMode::Photos).width();
+            view::photos_wall_width(viewport) + view::PHOTOS_INFO_W <= viewport
+        })
+        .expect("a width where the panel fits beside the wall");
     browser.sync_scroll_metrics();
     let (width, height) = (browser.size.0, browser.content_h());
     let full = view::content_viewport(width, height, ViewMode::Photos);

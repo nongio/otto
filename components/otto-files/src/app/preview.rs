@@ -245,7 +245,7 @@ impl Browser {
                 self.desk_overflow_shown().unwrap_or_default()
             }
             view::ViewMode::Grid => view::grid_visible_range_in(
-                area,
+                self.grid_cells(self.size.0, self.content_h()),
                 &self.recent_sections,
                 entries.len(),
                 scroll,

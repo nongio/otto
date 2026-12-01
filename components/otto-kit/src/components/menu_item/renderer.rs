@@ -6,6 +6,19 @@ use skia_safe::{Canvas, Font, Paint, Point, RRect, Rect};
 
 /// Room before a toggle's label for its check.
 pub const CHECK_GUTTER: f32 = 16.0;
+/// A menu switch's size: the toggle's 40×24 scaled to sit in a 23pt row.
+pub const SWITCH_WIDTH: f32 = 26.0;
+pub const SWITCH_HEIGHT: f32 = 16.0;
+/// The least room between a label and the switch after it.
+pub const SWITCH_GAP: f32 = 20.0;
+/// A shortcut of just this character is drawn as a stroked check mark, at
+/// the check's own weight rather than the font's: the dropdown marks its
+/// chosen value with it.
+pub const TRAILING_CHECK: &str = "\u{2713}";
+/// Stroke width of a check mark, in points.
+const CHECK_STROKE_WIDTH: f32 = 2.0;
+/// Width of a check mark, in points.
+const CHECK_WIDTH: f32 = 10.0;
 
 /// The round toggle of a slider row.
 const TOGGLE_DIAMETER: f32 = 24.0;
@@ -344,13 +357,16 @@ impl MenuItemRenderer {
     ) {
         let label = data.label().unwrap_or("");
 
-        // Draw background if hovered
-        if data.visual_state() == VisualState::Hovered {
+        // A switch row has no highlight of its own: its switch is the
+        // target, and shows the hover itself.
+        let hovered = data.visual_state() == VisualState::Hovered;
+        if hovered && data.switch.is_none() {
             Self::draw_hover_background(canvas, style, x, y, width, data.height);
         }
 
         // Get text color based on state
         let text_color = match data.visual_state() {
+            VisualState::Hovered if data.switch.is_some() => style.text_color_normal,
             VisualState::Normal => style.text_color_normal,
             VisualState::Hovered => style.text_color_hovered,
             VisualState::Disabled => style.text_color_disabled,
@@ -405,8 +421,29 @@ impl MenuItemRenderer {
             );
         }
 
-        // Draw submenu indicator or shortcut
-        if data.has_submenu() {
+        // Draw the switch, submenu indicator or shortcut
+        if let Some(on) = data.switch {
+            let rect = Rect::from_xywh(
+                x + width - style.horizontal_padding - SWITCH_WIDTH,
+                y + (data.height - SWITCH_HEIGHT) / 2.0,
+                SWITCH_WIDTH,
+                SWITCH_HEIGHT,
+            );
+            let interaction = if !data.is_enabled() {
+                crate::components::toggle::ToggleInteraction::Disabled
+            } else if hovered {
+                crate::components::toggle::ToggleInteraction::Hovered
+            } else {
+                crate::components::toggle::ToggleInteraction::Normal
+            };
+            crate::components::toggle::draw(
+                canvas,
+                rect,
+                crate::components::toggle::knob_fraction_for(on),
+                interaction,
+                &style.theme,
+            );
+        } else if data.has_submenu() {
             Self::draw_submenu_indicator(canvas, text_color, x, y, width, data.height, style);
         } else if let Some(shortcut_text) = data.shortcut() {
             Self::draw_shortcut(
@@ -429,14 +466,14 @@ impl MenuItemRenderer {
         paint.set_color(color);
         paint.set_anti_alias(true);
         paint.set_style(skia_safe::PaintStyle::Stroke);
-        paint.set_stroke_width(1.6);
+        paint.set_stroke_width(CHECK_STROKE_WIDTH);
         paint.set_stroke_cap(skia_safe::paint::Cap::Round);
         paint.set_stroke_join(skia_safe::paint::Join::Round);
         let mid = y + height / 2.0;
         let mut path = skia_safe::PathBuilder::new();
         path.move_to((left + 1.5, mid));
         path.line_to((left + 4.5, mid + 3.0));
-        path.line_to((left + 10.0, mid - 3.5));
+        path.line_to((left + 1.5 + CHECK_WIDTH - 1.5, mid - 3.5));
         canvas.draw_path(&path.detach(), &paint);
     }
 
@@ -687,6 +724,16 @@ impl MenuItemRenderer {
             VisualState::Hovered => style.shortcut_color_hovered,
             _ => style.shortcut_color_normal,
         };
+        if shortcut == TRAILING_CHECK {
+            // In the label's ink: the faint shortcut grey read as disabled.
+            let color = match visual_state {
+                VisualState::Hovered => style.text_color_hovered,
+                _ => style.text_color_normal,
+            };
+            let right = x + width - style.horizontal_padding;
+            Self::draw_check(canvas, color, right - CHECK_WIDTH - 1.5, y, height);
+            return;
+        }
 
         let mut paint = Paint::default();
         paint.set_color(shortcut_color);

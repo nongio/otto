@@ -12,7 +12,8 @@ How it works: [otto-kit](../../docs/developer/otto-kit.md).
 
 ## Develop
 - `cargo build -p otto-kit`; `cargo run -p otto-kit --example simple_app`. `examples/` (one per component or surface pattern) is the practical reference.
-- Against a dev compositor: `cargo run -- --winit &`, then `WAYLAND_DISPLAY=wayland-1 cargo run -p otto-kit --example form_controls_gallery`.
+- `examples/kitchen_sink.rs` puts every control in one live window in the file browser's chrome (sidebar, header, menus, a Ctrl+P palette), for judging contrast, alignment and depth in light and dark.
+- Against a dev compositor: `cargo run -- --winit &`, then `WAYLAND_DISPLAY=wayland-1 cargo run -p otto-kit --example kitchen_sink`. `form_controls_gallery` renders the form controls offscreen to a PNG instead.
 - `RUST_LOG` through `logging::init` (otto-foundations' setup: stderr, else the app's default filter). `OTTO_COLOR_SCHEME` (light/dark fallback), `OTTO_SOLAR_ICONS` (the glyph set) and `OTTO_KIT_BACKDROP=effect|none` change what an app draws.
 - Tests: `cargo test -p otto-kit`. Each icon-theme test in `tests/` is its own binary on purpose: the icon lookup reads the XDG directories once. `cargo bench -p otto-kit --bench pane_paint` measures pane painting.
 - The `testing` feature exposes `otto_kit::testing::TestClient`, the SHM-only client the compositor's `headless` tests drive.

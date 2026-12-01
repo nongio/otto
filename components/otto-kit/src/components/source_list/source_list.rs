@@ -1,9 +1,58 @@
 // Rust guideline compliant 2026-02-21
 
-use skia_safe::{Canvas, Color, Contains, Paint, Point, RRect, Rect};
+use skia_safe::{gradient_shader, Canvas, Color, Contains, Paint, Point, RRect, Rect, TileMode};
 
 use crate::theme::Theme;
 use crate::typography::{ellipsize, styles, TextStyle};
+
+/// How far the content pane's shadow reaches into the sidebar, in points.
+const PANE_SHADOW_WIDTH: f32 = 32.0;
+/// Alpha of the pane's shadow where it meets the sidebar's edge.
+const PANE_SHADOW_ALPHA_LIGHT: u8 = 0x14;
+const PANE_SHADOW_ALPHA_DARK: u8 = 0x40;
+
+/// Draws the sidebar's trailing edge at `x`, from `top` to `bottom`.
+///
+/// A hairline, with the content pane's shadow falling left of it across the
+/// sidebar: the pane sits a step above the sidebar and casts onto it.
+pub fn draw_trailing_edge(canvas: &Canvas, x: f32, top: f32, bottom: f32, theme: &Theme) {
+    let alpha = if theme.is_dark() {
+        PANE_SHADOW_ALPHA_DARK
+    } else {
+        PANE_SHADOW_ALPHA_LIGHT
+    };
+    // Eased rather than linear, the way a blurred shadow falls off: most of
+    // the darkness hugs the edge and the tail fades out slowly.
+    let shade = |t: f32| Color::from_argb((f32::from(alpha) * t).round() as u8, 0, 0, 0);
+    let stops = [shade(0.0), shade(0.12), shade(0.35), shade(1.0)];
+    let positions = [0.0, 0.45, 0.75, 1.0];
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    if let Some(shader) = gradient_shader::linear(
+        (Point::new(x - PANE_SHADOW_WIDTH, top), Point::new(x, top)),
+        &stops[..],
+        &positions[..],
+        TileMode::Clamp,
+        None,
+        None,
+    ) {
+        paint.set_shader(shader);
+        canvas.draw_rect(
+            Rect::from_ltrb(x - PANE_SHADOW_WIDTH, top, x, bottom),
+            &paint,
+        );
+    }
+
+    let mut hairline = Paint::default();
+    hairline.set_anti_alias(true);
+    hairline.set_color(theme.fill_tertiary);
+    hairline.set_stroke_width(Theme::HAIRLINE_WIDTH);
+    canvas.draw_line(
+        Point::new(x - 0.5, top),
+        Point::new(x - 0.5, bottom),
+        &hairline,
+    );
+}
 
 /// One row's content: a title, an optional second line under it, and how many
 /// small trailing glyphs sit at the row's right end.

@@ -52,6 +52,13 @@ const TYPE_ICON_NAMES: &[&str] = &["folder"];
 /// only its coverage.
 pub(super) const INK: skia::Color = skia::Color::BLACK;
 
+/// The stroke width the linear glyphs are drawn with, in the set's 24-unit
+/// grid.
+///
+/// Solar ships its linear glyphs at 1.5; Otto draws them heavier so they hold
+/// up next to text at toolbar and menu sizes.
+pub const LINEAR_STROKE_WIDTH: f32 = 1.75;
+
 /// The folder the Solar set lives in, found once per process.
 ///
 /// `$OTTO_SOLAR_ICONS` first, then `share/otto/icons/solar` beside the
@@ -127,6 +134,27 @@ fn with_current_color(svg: &str, color: skia::Color) -> Option<String> {
     Some(tinted)
 }
 
+/// `svg` with the stroke width on its root element set to `width`.
+///
+/// Every linear glyph is drawn with strokes alone and carries one
+/// `stroke-width` on its root, which its paths inherit. A root without one
+/// gets it added.
+fn with_stroke_width(svg: &str, width: f32) -> Option<String> {
+    let start = svg.find("<svg")?;
+    let end = start + svg[start..].find('>')?;
+    let root = &svg[start..end];
+    let attribute = format!("stroke-width=\"{width}\"");
+    let root = match root.find("stroke-width=\"") {
+        Some(at) => {
+            let value_start = at + "stroke-width=\"".len();
+            let value_end = value_start + root[value_start..].find('"')?;
+            format!("{}{attribute}{}", &root[..at], &root[value_end + 1..])
+        }
+        None => format!("{root} {attribute}"),
+    };
+    Some(format!("{}{root}{}", &svg[..start], &svg[end..]))
+}
+
 /// `color` as `aarrggbb`, for a cache key.
 pub(super) fn color_key(color: skia::Color) -> String {
     format!(
@@ -140,20 +168,38 @@ pub(super) fn color_key(color: skia::Color) -> String {
 
 /// Rasterise the Solar glyph `name` at `size` pixels, drawn in `color`.
 ///
-/// Cached by name, size, style and colour. `None` when the set is not
-/// installed or does not have the glyph, so the caller can fall back to the
-/// theme or to drawing its own.
+/// Linear glyphs take Otto's stroke width, [`LINEAR_STROKE_WIDTH`]. Cached
+/// by name, size, style and colour. `None` when the set is not installed or
+/// does not have the glyph, so the caller can fall back to the theme or to
+/// drawing its own.
 pub fn solar_icon(
     name: &str,
     size: i32,
     style: SolarStyle,
     color: skia::Color,
 ) -> Option<skia::Image> {
+    solar_icon_with_stroke(name, size, style, color, LINEAR_STROKE_WIDTH)
+}
+
+/// Rasterise the Solar glyph `name` like [`solar_icon`], with linear strokes
+/// `stroke_width` wide.
+///
+/// The width is in the set's 24-unit grid, so the drawn line is
+/// `stroke_width * size / 24` pixels. For a glyph drawn small enough that
+/// the standard weight reads as hairline, such as a field's indicator. Bold
+/// glyphs are filled and ignore it.
+pub fn solar_icon_with_stroke(
+    name: &str,
+    size: i32,
+    style: SolarStyle,
+    color: skia::Color,
+    stroke_width: f32,
+) -> Option<skia::Image> {
     if size <= 0 {
         return None;
     }
     let cache_key = format!(
-        "solar:{}/{name}@{size}#{}",
+        "solar:{}/{name}@{size}~{stroke_width}#{}",
         style.directory(),
         color_key(color)
     );
@@ -164,6 +210,10 @@ pub fn solar_icon(
 
     let icon = solar_icon_path(name, style)
         .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|svg| match style {
+            SolarStyle::Linear => with_stroke_width(&svg, stroke_width),
+            SolarStyle::Bold => Some(svg),
+        })
         .and_then(|svg| with_current_color(&svg, color))
         .and_then(|svg| super::svg_image_from_bytes(svg.as_bytes(), (size, size).into()));
 
@@ -243,6 +293,18 @@ mod tests {
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><path stroke="currentColor"/></svg>"#;
         let tinted = with_current_color(svg, skia::Color::from_rgb(1, 2, 255)).unwrap();
         assert!(tinted.starts_with(r##"<svg color="#0102ff" opacity="1" xmlns="##));
+    }
+
+    #[test]
+    fn stroke_width_replaces_the_root_value_only() {
+        let svg = r#"<svg width="24" stroke-width="1.5"><path stroke-width="2"/></svg>"#;
+        let heavier = with_stroke_width(svg, 1.75).unwrap();
+        assert_eq!(
+            heavier,
+            r#"<svg width="24" stroke-width="1.75"><path stroke-width="2"/></svg>"#
+        );
+        let bare = with_stroke_width("<svg><path/></svg>", 2.0).unwrap();
+        assert_eq!(bare, r#"<svg stroke-width="2"><path/></svg>"#);
     }
 
     #[test]

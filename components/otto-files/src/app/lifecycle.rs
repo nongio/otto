@@ -208,8 +208,7 @@ impl FilesWindow {
                 )
             }
             ViewMode::Grid => {
-                let cells =
-                    view::content_viewport(browser.size.0, browser.content_h(), ViewMode::Grid);
+                let cells = browser.grid_cells(browser.size.0, browser.content_h());
                 let sections = browser.recent_sections.clone();
                 let shown = view::grid_visible_range_in(cells, &sections, count, scroll, cells);
                 (
@@ -899,8 +898,7 @@ impl FilesWindow {
                     ViewMode::Grid => match browser.desk_overflow_entry_rect(index) {
                         Some(cell) => view::grid_rename_rect_over(cell),
                         None => view::grid_rename_rect(
-                            width,
-                            height,
+                            browser.grid_cells(width, height),
                             &browser.recent_sections,
                             scroll,
                             index,

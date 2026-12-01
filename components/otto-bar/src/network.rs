@@ -39,6 +39,18 @@ static SYSTEM_BUS: LazyLock<Mutex<Option<Connection>>> = LazyLock::new(|| Mutex:
 /// When the open menu last asked for a scan.
 static LAST_SCAN_REQUEST: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// A join the menu started: the network, and how far it got.
+#[derive(Debug, Clone, PartialEq)]
+enum Join {
+    /// Asked for; `seen` once NetworkManager reported it connecting.
+    Pending { ssid: Vec<u8>, seen: bool },
+    /// NetworkManager refused it, or it fell back to idle.
+    Failed { ssid: Vec<u8> },
+}
+
+/// The join the menu started last, until it lands or the menu closes.
+static JOIN: Mutex<Option<Join>> = Mutex::new(None);
+
 /// How often an open menu asks for a scan. NetworkManager refuses more
 /// anyway; this saves asking.
 const SCAN_INTERVAL: Duration = Duration::from_secs(10);
@@ -123,6 +135,7 @@ async fn follow_network() {
             if *slot != *next {
                 *slot = next.clone();
                 drop(slot);
+                settle_join(next);
                 bump();
             }
         })
@@ -218,6 +231,70 @@ where
     });
 }
 
+/// Start joining `ssid`: the menu says so beside it until it lands.
+fn join<F, Fut>(ssid: Vec<u8>, work: F)
+where
+    F: FnOnce(Connection) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = zbus::Result<()>> + Send,
+{
+    *JOIN.lock().unwrap() = Some(Join::Pending {
+        ssid: ssid.clone(),
+        seen: false,
+    });
+    bump();
+    act("wifi connect", move |conn| async move {
+        let result = work(conn).await;
+        if result.is_err() {
+            fail_join(&ssid);
+        }
+        result
+    });
+}
+
+/// The join of `ssid` did not happen, if it is still the one under way.
+fn fail_join(ssid: &[u8]) {
+    let mut slot = JOIN.lock().unwrap();
+    if matches!(&*slot, Some(Join::Pending { ssid: s, .. }) if s == ssid) {
+        *slot = Some(Join::Failed {
+            ssid: ssid.to_vec(),
+        });
+        drop(slot);
+        bump();
+    }
+}
+
+/// Follow the join under way through what NetworkManager reports: done once
+/// the network is connected, failed once it went back to idle after trying.
+fn settle_join(snapshot: &Snapshot) {
+    let mut slot = JOIN.lock().unwrap();
+    let Some(Join::Pending { ssid, seen }) = &mut *slot else {
+        return;
+    };
+    let state = snapshot
+        .wifi
+        .as_ref()
+        .and_then(|wifi| wifi.networks.iter().find(|n| n.ssid == *ssid))
+        .map_or(LinkState::Idle, |n| n.state);
+    match state {
+        LinkState::Connected => *slot = None,
+        LinkState::Connecting => *seen = true,
+        LinkState::Idle if *seen => {
+            *slot = Some(Join::Failed {
+                ssid: std::mem::take(ssid),
+            });
+        }
+        LinkState::Idle => {}
+    }
+}
+
+/// The network menu closed: a failed join is not worth keeping.
+pub fn menu_closed() {
+    let mut slot = JOIN.lock().unwrap();
+    if matches!(&*slot, Some(Join::Failed { .. })) {
+        *slot = None;
+    }
+}
+
 /// Ask for a fresh scan, at most every [`SCAN_INTERVAL`]: the menu is
 /// open, and the list should be current while it is read.
 pub fn scan_soon() {
@@ -281,7 +358,7 @@ pub fn take_dialog_request() -> Option<crate::join_dialog::Purpose> {
 
 /// Join `network` with the password typed for it.
 pub fn join_with_password(device: String, network: WifiNetwork, password: String) {
-    act("wifi connect", move |conn| async move {
+    join(network.ssid.clone(), move |conn| async move {
         otto_network::connect_wifi_with_password(&conn, &device, &network, &password).await
     });
 }
@@ -326,7 +403,7 @@ pub fn activate(action_id: &str) {
             request_dialog(crate::join_dialog::Purpose::Join { device, network });
             return;
         }
-        act("wifi connect", move |conn| async move {
+        join(network.ssid.clone(), move |conn| async move {
             otto_network::connect_wifi(&conn, &device, &network).await
         });
     } else if action_id == "hidden" {
@@ -376,22 +453,51 @@ fn signal_icon(bars: u8) -> MenuItemIcon {
     MenuItemIcon::Named(name.into())
 }
 
-fn network_item(network: &WifiNetwork) -> KitMenuItem {
-    let name = network.name();
-    let label = match network.state {
-        LinkState::Connecting => otto_kit::t_owned!("bar-network-connecting", name = name),
-        _ => name,
-    };
-    let mut item = KitMenuItem::action(label)
-        .with_action_id(format!("net:{}", encode_ssid(&network.ssid)))
-        .with_icon(signal_icon(network.bars()));
-    if network.security.is_secured() {
-        // The lock, where a menu has room for one: beside the name, dimmed,
-        // in the shortcut column.
-        item = item.with_shortcut(otto_kit::t!("bar-network-secured"));
+/// How a network's row reads, with the menu's own join laid over what
+/// NetworkManager reports: the row picked says it is connecting at once, and the network
+/// being left loses its check.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum RowState {
+    Idle,
+    Joining,
+    Connected,
+    Failed,
+}
+
+fn row_state(network: &WifiNetwork, join: Option<&Join>) -> RowState {
+    match join {
+        Some(Join::Pending { ssid, .. }) if *ssid == network.ssid => RowState::Joining,
+        Some(Join::Pending { .. }) => match network.state {
+            LinkState::Connecting => RowState::Joining,
+            _ => RowState::Idle,
+        },
+        Some(Join::Failed { ssid }) if *ssid == network.ssid => RowState::Failed,
+        _ => match network.state {
+            LinkState::Idle => RowState::Idle,
+            LinkState::Connecting => RowState::Joining,
+            LinkState::Connected => RowState::Connected,
+        },
     }
-    item = match network.state {
-        LinkState::Connected => item.with_checked(true),
+}
+
+fn network_item(network: &WifiNetwork, state: RowState) -> KitMenuItem {
+    let mut item = KitMenuItem::action(network.name())
+        .with_action_id(format!("net:{}", encode_ssid(&network.ssid)))
+        .with_icon(signal_icon(network.bars()))
+        .stays_open();
+    // The dimmed column at the row's end: how the join is going, else the
+    // lock where a menu has room for one.
+    let note = match state {
+        RowState::Joining => Some(otto_kit::t!("bar-network-joining")),
+        RowState::Failed => Some(otto_kit::t!("bar-network-join-failed")),
+        _ if network.security.is_secured() => Some(otto_kit::t!("bar-network-secured")),
+        _ => None,
+    };
+    if let Some(note) = note {
+        item = item.with_shortcut(note);
+    }
+    item = match state {
+        RowState::Connected => item.with_checked(true),
         _ => item.with_check_gutter(),
     };
     if network.security == Security::Enterprise && network.saved.is_none() {
@@ -411,14 +517,16 @@ pub fn menu_items(snapshot: &Snapshot, settings: bool) -> Vec<KitMenuItem> {
             // Nothing on screen can turn it on: say what can.
             items.push(
                 KitMenuItem::action(otto_kit::t!("bar-network-wifi-hard-blocked"))
-                    .with_checked(false)
+                    .with_check_gutter()
+                    .with_switch(false)
                     .disabled(),
             );
         } else {
             items.push(
                 KitMenuItem::action(otto_kit::t!("bar-network-wifi"))
                     .with_action_id("wifi".to_string())
-                    .with_checked(snapshot.wifi_on()),
+                    .with_check_gutter()
+                    .with_switch(snapshot.wifi_on()),
             );
             if snapshot.wifi_soft_blocked() {
                 // Off with the airplane key or another switch: choosing
@@ -433,23 +541,28 @@ pub fn menu_items(snapshot: &Snapshot, settings: bool) -> Vec<KitMenuItem> {
 
         if snapshot.wifi_on() {
             items.push(KitMenuItem::separator());
+            let join = JOIN.lock().unwrap().clone();
+            let state_of = |n: &WifiNetwork| row_state(n, join.as_ref());
+            // A network being joined, or one that just failed, shows in the
+            // main list even when it is not saved, so its row stays in view.
             let (known, other): (Vec<_>, Vec<_>) = wifi
                 .networks
                 .iter()
-                .partition(|n| n.saved.is_some() || n.state != LinkState::Idle);
+                .partition(|n| n.saved.is_some() || state_of(n) != RowState::Idle);
             if wifi.networks.is_empty() {
                 items.push(KitMenuItem::action(otto_kit::t!("bar-network-none-found")).disabled());
             }
             for network in &known {
-                items.push(network_item(network));
-                if network.state == LinkState::Connected {
+                let state = state_of(network);
+                items.push(network_item(network, state));
+                if state == RowState::Connected {
                     if let Some(detail) = link_detail(wifi) {
                         items.push(KitMenuItem::action(detail).with_check_gutter().disabled());
                     }
                 }
             }
             if !other.is_empty() {
-                let others: Vec<_> = other.iter().map(|n| network_item(n)).collect();
+                let others: Vec<_> = other.iter().map(|n| network_item(n, state_of(n))).collect();
                 if known.is_empty() {
                     // Nothing saved in range: no reason to fold the list.
                     items.extend(others);
@@ -912,6 +1025,7 @@ mod tests {
         let items = menu_items(&snapshot, false);
         assert_eq!(items[0].action_id(), Some("wifi"));
         assert!(items[0].is_enabled());
+        assert_eq!(items[0].switch, Some(false));
         assert_eq!(
             items[1].label(),
             Some(otto_kit::t!("bar-network-wifi-soft-blocked"))

@@ -24,19 +24,24 @@ pub const LINE_H: f32 = 21.0;
 /// never quietly smaller than the other.
 pub const TEXT: f32 = 14.0;
 
-/// The prose style of an answer: the toolkit's body, at the log's size.
+/// The prose style of an answer: the toolkit's medium body, at the log's
+/// size, so the conversation holds up on a frosted panel.
 pub fn body() -> TextStyle {
     TextStyle {
         size: TEXT,
-        ..styles::BODY
+        ..styles::BODY_MEDIUM
     }
 }
 
 /// Height of one line of a note, which is set smaller than the conversation.
 pub const NOTE_LINE_H: f32 = 17.0;
 
-/// Space above and below an answer, so a heading does not sit on the request.
+/// Space above an answer, so a heading does not sit on the request.
 const ANSWER_PAD: f32 = 6.0;
+
+/// Space below an answer. Less than above it: the tool calls under an answer
+/// are a note about it, and sit close enough to read as one.
+const ANSWER_PAD_BELOW: f32 = 2.0;
 
 /// The tallest a picture is drawn in the log. A screenshot of a whole display
 /// would otherwise push the conversation off the card.
@@ -55,8 +60,8 @@ pub const BUBBLE_PAD_X: f32 = 12.0;
 /// Room between a request's words and the edge of its bubble, down.
 pub const BUBBLE_PAD_Y: f32 = 6.0;
 
-/// Space under a request's bubble, so what answers it does not touch it.
-pub const BUBBLE_GAP: f32 = 6.0;
+/// Space under a request's bubble, so what answers it does not crowd it.
+pub const BUBBLE_GAP: f32 = 10.0;
 
 /// Height of the footer, which needs a little more than a note line so the
 /// mode's pill is not pressed against the lines either side of it.
@@ -491,7 +496,11 @@ fn answer(lines: &mut Vec<Line>, markdown: &str, width: f32) {
     for line in &mut wrapped {
         line.top += ANSWER_PAD;
     }
-    place(lines, height + ANSWER_PAD * 2.0, Kind::Document(wrapped));
+    place(
+        lines,
+        height + ANSWER_PAD + ANSWER_PAD_BELOW,
+        Kind::Document(wrapped),
+    );
 }
 
 /// A picture under what came before it, as large as the log is wide but no

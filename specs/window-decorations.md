@@ -101,6 +101,15 @@ appears, and discarded if the surface dies first.
   and the client's surfaces still begin exactly where it ends. See
   [rendering.md](../docs/developer/rendering.md#sizes-not-just-origins).
 
+**Lit edge.** A toplevel that asks for a border through the surface-style
+protocol (every otto-kit window does) gets the kit's lit edge instead of a
+solid stroke: a hairline rim, light at the top and bottom and fading out across
+the middle, the same edge menus and palettes have. Otto draws it above the
+window's whole surface tree, so the client's subsurfaces cannot cover it, and
+follows the window's size, corner radius and the light or dark scheme. A
+fullscreen window has none. Surfaces that are not toplevels keep the solid
+border they ask for.
+
 **Fullscreen.** A fullscreen window covers its whole output, and a surface
 that covers the output has no frame: it is drawn with no title bar, no drop
 shadow and no resize border, however it negotiated its decoration. The

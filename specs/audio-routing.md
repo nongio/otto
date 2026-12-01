@@ -435,7 +435,11 @@ app does in depth. It follows the graph live, like the app, and never polls.
   inputs to pick from. A level meter under the slider moves while the menu
   is open, so a person can see the microphone hears them.
 - **Apps.** Every stream playing sound, by app, each with its own slider
-  and mute. An app with several streams shows once. After the slider, a
+  and mute. An app with several streams shows once. Event sounds
+  (`media.role` `Event`, such as the click a volume key plays, which
+  Otto's sound player tags so) are not listed: each lasts a moment, and
+  showing it would grow the open menu by a row and shrink it again.
+  After the slider, a
   compact button names the output the app plays to, or *Default* while it
   follows the default output. It opens a list under it: *Follow the
   default*, then every output by its name, the current one checked.

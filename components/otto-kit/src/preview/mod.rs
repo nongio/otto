@@ -25,7 +25,7 @@ pub use selection::{
     draw_selection, selection_lines, selection_text, word_at, word_near, WordSelection,
 };
 
-use skia_safe::{Canvas, Color, Contains, Image, Paint, Rect};
+use skia_safe::{BlurStyle, Canvas, Color, Contains, Image, MaskFilter, Paint, Rect};
 
 use crate::common::Renderable;
 use crate::components::label::Label;
@@ -420,6 +420,9 @@ pub const CORNER_RADIUS: f32 = 8.0;
 /// Enough that a page ends visibly rather than running into the next one,
 /// and not so much that scrolling spends its time on the gap.
 pub const PAGE_GAP: f32 = 14.0;
+/// The shadow under a document's page: how soft, and how far it drops.
+const PAGE_SHADOW_BLUR: f32 = 5.0;
+const PAGE_SHADOW_DROP: f32 = 2.0;
 
 /// The whole document as one thing: the width of its widest page, and the
 /// height of every page stacked with [`PAGE_GAP`] between them.
@@ -990,10 +993,25 @@ fn draw_pages(canvas: &Canvas, geometry: &PreviewLayout, pages: &[Page], theme: 
     paper.set_color(theme.fill_quaternary);
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
+    // A soft drop under each page, so it sits on the ground like paper.
+    let mut shadow = Paint::default();
+    shadow.set_anti_alias(true);
+    shadow.set_color(Color::from_argb(
+        if theme.is_dark() { 140 } else { 50 },
+        0,
+        0,
+        0,
+    ));
+    shadow.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, PAGE_SHADOW_BLUR, false));
+    let reach = 3.0 * PAGE_SHADOW_BLUR + PAGE_SHADOW_DROP;
 
     for (index, rect) in geometry.page_rects.iter().enumerate() {
-        // Off the top or the bottom of the panel: nothing to draw, and no
-        // image to hold on to for it.
+        // Off the top or the bottom of the panel, shadow and all: nothing to
+        // draw, and no image to hold on to for it.
+        if rect.bottom + reach < geometry.inner.top || rect.top - reach > geometry.inner.bottom {
+            continue;
+        }
+        canvas.draw_rect(rect.with_offset((0.0, PAGE_SHADOW_DROP)), &shadow);
         if rect.bottom < geometry.inner.top || rect.top > geometry.inner.bottom {
             continue;
         }

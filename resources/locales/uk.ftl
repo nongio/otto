@@ -2232,8 +2232,16 @@ studio-open-title = Відкрити в Studio
 studio-open-filter-all = Зображення й документи
 studio-open-filter-pictures = Зображення
 studio-pick-hint = Виберіть файл, щоб відкрити
-# The window's title while a PDF has changes not yet saved. $name is the file's name.
-studio-title-edited = { $name } (змінено)
+# The line under the file's name in the header: how many pages it has.
+studio-subtitle-pages =
+    { $count ->
+        [one] { $count } сторінка
+        [few] { $count } сторінки
+        [many] { $count } сторінок
+       *[other] { $count } сторінки
+    }
+# The same line, while the file holds changes not yet saved.
+studio-subtitle-edited = Змінено
 # Asked when a window with unsaved changes is closed. $name is the file's name.
 studio-close-title = Зберегти зміни в «{ $name }»?
 studio-close-body = Якщо не зберегти зміни, їх буде втрачено.
@@ -2387,6 +2395,8 @@ bar-network-wifi-hard-blocked = Wi-Fi — вимкнено перемикаче�
 bar-network-wifi-soft-blocked = Вимкнено режимом польоту
 bar-network-connecting = { $name } — під’єднання…
 bar-network-secured = Захищена
+bar-network-joining = Під’єднання…
+bar-network-join-failed = Не вдалося під’єднатися
 bar-network-none-found = Мереж не знайдено
 bar-network-other = Інші мережі
 bar-network-ethernet-connected = Ethernet — під’єднано

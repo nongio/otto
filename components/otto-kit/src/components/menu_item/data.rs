@@ -159,6 +159,14 @@ pub struct MenuItem {
     /// toggle in it keep their labels in line.
     pub check_gutter: bool,
 
+    /// `Some` for a switch at the row's end, on or off. Choosing the row
+    /// flips it and leaves the menu open. See [`MenuItem::with_switch`].
+    pub switch: Option<bool>,
+
+    /// Choosing the row fires its action and leaves the menu open, for an
+    /// action whose progress shows in the menu. See [`MenuItem::stays_open`].
+    pub stays_open: bool,
+
     /// The item shown in this one's place while Cmd is held: Hibernate under
     /// Sleep. Its label, icon, action and enabled state swap in; the row, its
     /// highlight and its place in the menu stay. See [`MenuItem::with_alternate`].
@@ -216,6 +224,8 @@ impl Hash for MenuItem {
         self.enabled.hash(state);
         self.checked.hash(state);
         self.check_gutter.hash(state);
+        self.switch.hash(state);
+        self.stays_open.hash(state);
         self.height.to_bits().hash(state);
         self.alternate.hash(state);
         self.alternate_shown.hash(state);
@@ -239,6 +249,8 @@ impl MenuItem {
             icon: None,
             checked: None,
             check_gutter: false,
+            switch: None,
+            stays_open: false,
             alternate: None,
             alternate_shown: false,
         }
@@ -469,6 +481,21 @@ impl MenuItem {
     pub fn with_checked(mut self, checked: bool) -> Self {
         self.checked = Some(checked);
         self.check_gutter = true;
+        self
+    }
+
+    /// A switch at the row's end, on when `on`: a setting the menu turns on
+    /// and off in place. Choosing the row flips the switch and fires the
+    /// item's action without closing the menu.
+    pub fn with_switch(mut self, on: bool) -> Self {
+        self.switch = Some(on);
+        self
+    }
+
+    /// Leave the menu open when the row is chosen, so what the action does
+    /// next (a note beside it, then a check) shows in place.
+    pub fn stays_open(mut self) -> Self {
+        self.stays_open = true;
         self
     }
 

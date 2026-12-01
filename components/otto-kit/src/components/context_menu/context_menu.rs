@@ -16,6 +16,15 @@ use smithay_client_toolkit::seat::pointer::PointerEventKind;
 use wayland_client::{backend::ObjectId, protocol::wl_keyboard, Proxy};
 use wayland_protocols::xdg::shell::client::xdg_surface;
 
+thread_local! {
+    /// Every root menu, for [`ContextMenu::route_key`] to find the open one.
+    static MENUS: RefCell<Vec<ContextMenu>> = const { RefCell::new(Vec::new()) };
+    /// The key the runtime has already handed to an open menu, while the app
+    /// is being given the same event: an app that forwards keys to its menu
+    /// itself would otherwise move the highlight twice.
+    static ROUTED_KEY: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
 /// How much of the menu a wheel notch or a finger's travel moves.
 ///
 /// The axis event arrives in the pointer's own units, which land a notch at
@@ -175,6 +184,7 @@ impl ContextMenu {
 
         // Register pointer handler only for root menu
         if register_handler {
+            MENUS.with(|menus| menus.borrow_mut().push(s.clone()));
             s.register_pointer_handler();
             s.register_keyboard_leave_handler();
             s.register_modifiers_handler();
@@ -205,6 +215,12 @@ impl ContextMenu {
     }
 
     // === Builder API ===
+
+    /// Fix the root list's width, or let it follow its content with `None`.
+    /// The next [`Self::refresh`] resizes the menu if that changes its size.
+    pub fn set_width(&self, width: Option<f32>) {
+        self.style.borrow_mut().width = width;
+    }
 
     pub fn with_style(self, style: ContextMenuStyle) -> Self {
         *self.style.borrow_mut() = style;
@@ -1077,7 +1093,7 @@ impl ContextMenu {
 
         // Hit test
         let style_borrowed = style.borrow();
-        let item_index = ContextMenuRenderer::hit_test_items(
+        let item_index = ContextMenuRenderer::hit_test_pointer(
             &items,
             &style_borrowed,
             x as f32,
@@ -1192,7 +1208,8 @@ impl ContextMenu {
 
         // Hit test
         let style_borrowed = style.borrow();
-        let item_index = ContextMenuRenderer::hit_test_items(&items, &style_borrowed, x, y, scroll);
+        let item_index =
+            ContextMenuRenderer::hit_test_pointer(&items, &style_borrowed, x, y, scroll);
         drop(style_borrowed);
 
         if let Some(idx) = item_index {
@@ -1222,6 +1239,7 @@ impl ContextMenu {
     }
 
     /// Flash the highlight on the selected item, fire the callback, then close.
+    /// A switch row instead flips, fires the callback and stays open.
     ///
     /// Deselects → redraws → brief pause → reselects → redraws → pause → fires
     /// callback → closes all popups.  Used by both mouse-click and keyboard-enter paths.
@@ -1242,6 +1260,37 @@ impl ContextMenu {
         };
 
         let style_borrowed = style.borrow();
+
+        // A switch row flips in place and the menu stays open: what it turns
+        // on (a list, say) shows up under it when the caller refreshes.
+        let flipped = (depth == 0)
+            .then(|| state.borrow_mut().root_item_mut(idx).and_then(flip_switch))
+            .flatten();
+        if flipped.is_some() {
+            if let Some(ref popup_ref) = popup_ref {
+                Self::render_menu_at_depth(state, &style_borrowed, popup_ref, depth);
+            }
+            drop(style_borrowed);
+            if let Some(callback) = on_item_click.borrow().as_ref() {
+                callback(callback_id);
+            }
+            return;
+        }
+
+        // A row that stays open fires and keeps the menu up: the caller's
+        // refresh shows what the action is doing.
+        let stays_open = state
+            .borrow()
+            .items_at_depth(depth)
+            .get(idx)
+            .is_some_and(|item| item.stays_open);
+        if stays_open {
+            drop(style_borrowed);
+            if let Some(callback) = on_item_click.borrow().as_ref() {
+                callback(callback_id);
+            }
+            return;
+        }
 
         // Flash: deselect → redraw → pause → reselect → redraw → pause
         state.borrow_mut().select_at_depth(depth, None);
@@ -1325,7 +1374,7 @@ impl ContextMenu {
             )
         };
         let style_borrowed = style.borrow();
-        let index = ContextMenuRenderer::hit_test_items(&items, &style_borrowed, x, y, scroll);
+        let index = ContextMenuRenderer::hit_test_pointer(&items, &style_borrowed, x, y, scroll);
         drop(style_borrowed);
         state.borrow_mut().select_at_depth(depth, index);
     }
@@ -1613,6 +1662,9 @@ impl ContextMenu {
 
     pub fn handle_key(&mut self, key: u32, key_state: wl_keyboard::KeyState) {
         if key_state != wl_keyboard::KeyState::Pressed {
+            return;
+        }
+        if ROUTED_KEY.with(Cell::get) == Some(key) {
             return;
         }
         // A slider row the keyboard is on: the arrows across move it, Return
@@ -2010,6 +2062,39 @@ impl ContextMenu {
         });
     }
 
+    /// Hand a key press to the open menu, if there is one, before the app
+    /// sees it: the menu holds the keyboard grab, so the arrows, Return and
+    /// Escape are its keys in every app, whether or not the app forwards
+    /// them. Returns whether a menu took it; the key counts as taken until
+    /// [`Self::end_routed_key`], and a forwarded copy of it does nothing.
+    pub(crate) fn route_key(key: u32) -> bool {
+        let open: Vec<ContextMenu> = MENUS.with(|menus| {
+            menus
+                .borrow()
+                .iter()
+                .filter(|menu| menu.is_visible())
+                .cloned()
+                .collect()
+        });
+        for mut menu in open {
+            menu.handle_key(key, wl_keyboard::KeyState::Pressed);
+            ROUTED_KEY.with(|routed| routed.set(Some(key)));
+        }
+        ROUTED_KEY.with(Cell::get).is_some()
+    }
+
+    /// The app has had the key [`Self::route_key`] gave a menu.
+    pub(crate) fn end_routed_key() {
+        ROUTED_KEY.with(|routed| routed.set(None));
+    }
+
+    /// Whether the key being delivered right now went to an open menu. An app
+    /// that has its own meaning for Escape or the arrows checks this first,
+    /// so closing a menu does not also act on what is behind it.
+    pub fn key_taken() -> bool {
+        ROUTED_KEY.with(Cell::get).is_some()
+    }
+
     // === State Access ===
     pub fn is_visible(&self) -> bool {
         self.popups
@@ -2054,6 +2139,16 @@ impl ContextMenu {
             self.hide();
         }
     }
+}
+
+/// Flip `item`'s switch if it has one and is enabled, returning the new value.
+fn flip_switch(item: &mut MenuItem) -> Option<bool> {
+    if !item.is_enabled() {
+        return None;
+    }
+    let on = !item.switch?;
+    item.switch = Some(on);
+    Some(on)
 }
 
 #[cfg(test)]

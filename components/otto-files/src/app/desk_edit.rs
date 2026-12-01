@@ -208,6 +208,7 @@ impl Browser {
             self.close_overflow_panel();
         }
         view::set_desk_layout(view::DeskLayout::from_config(&next));
+        view::set_desk_shade(next.shade);
         self.desk_config = Some(next);
         self.dirty = true;
     }

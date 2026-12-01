@@ -3,6 +3,7 @@ use skia_safe::{Canvas, Color, Paint, RRect, Rect};
 use crate::common::Renderable;
 use crate::components::icon::Icon;
 use crate::components::label::{Label, TextAlign};
+use crate::theme::Theme;
 use crate::typography::TextStyle;
 
 /// Button state for visual feedback
@@ -80,7 +81,7 @@ impl Button {
             padding_vertical: 8.0,
             icon_size: 20.0,
             icon_spacing: 8.0,
-            text_style: crate::typography::styles::BODY,
+            text_style: crate::typography::styles::BODY_MEDIUM,
         }
     }
 
@@ -104,7 +105,7 @@ impl Button {
             padding_vertical: 8.0,
             icon_size: 20.0,
             icon_spacing: 8.0,
-            text_style: crate::typography::styles::BODY,
+            text_style: crate::typography::styles::BODY_MEDIUM,
         }
     }
 
@@ -222,121 +223,11 @@ impl Button {
         self
     }
 
-    /// Get the default colors for the current variant and state
+    /// The default colours for the current variant and state, from the
+    /// app's theme: `(background, text, border)`.
     fn get_colors(&self) -> (Color, Color, Option<Color>) {
-        // Returns: (background, text, border)
-        match self.variant {
-            ButtonVariant::Primary => match self.state {
-                ButtonState::Normal => (
-                    Color::from_rgb(59, 130, 246), // Blue
-                    Color::WHITE,
-                    None,
-                ),
-                ButtonState::Hovered => (
-                    Color::from_rgb(37, 99, 235), // Darker blue
-                    Color::WHITE,
-                    None,
-                ),
-                ButtonState::Pressed => (
-                    Color::from_rgb(29, 78, 216), // Even darker blue
-                    Color::WHITE,
-                    None,
-                ),
-                ButtonState::Disabled => (
-                    Color::from_rgb(156, 163, 175), // Gray
-                    Color::from_rgb(209, 213, 219),
-                    None,
-                ),
-            },
-            ButtonVariant::Secondary => match self.state {
-                ButtonState::Normal => (
-                    Color::from_rgb(229, 231, 235),
-                    Color::from_rgb(55, 65, 81),
-                    None,
-                ),
-                ButtonState::Hovered => (
-                    Color::from_rgb(209, 213, 219),
-                    Color::from_rgb(31, 41, 55),
-                    None,
-                ),
-                ButtonState::Pressed => (
-                    Color::from_rgb(156, 163, 175),
-                    Color::from_rgb(17, 24, 39),
-                    None,
-                ),
-                ButtonState::Disabled => (
-                    Color::from_rgb(243, 244, 246),
-                    Color::from_rgb(156, 163, 175),
-                    None,
-                ),
-            },
-            ButtonVariant::Outline => match self.state {
-                ButtonState::Normal => (
-                    Color::TRANSPARENT,
-                    Color::from_rgb(55, 65, 81),
-                    Some(Color::from_rgb(209, 213, 219)),
-                ),
-                ButtonState::Hovered => (
-                    Color::from_rgb(249, 250, 251),
-                    Color::from_rgb(31, 41, 55),
-                    Some(Color::from_rgb(156, 163, 175)),
-                ),
-                ButtonState::Pressed => (
-                    Color::from_rgb(243, 244, 246),
-                    Color::from_rgb(17, 24, 39),
-                    Some(Color::from_rgb(107, 114, 128)),
-                ),
-                ButtonState::Disabled => (
-                    Color::TRANSPARENT,
-                    Color::from_rgb(156, 163, 175),
-                    Some(Color::from_rgb(229, 231, 235)),
-                ),
-            },
-            ButtonVariant::Ghost => match self.state {
-                ButtonState::Normal => (
-                    Color::TRANSPARENT,
-                    Color::from_argb(0x80, 0x00, 0x00, 0x00), // text_secondary - 50% opacity black
-                    None,
-                ),
-                ButtonState::Hovered => (
-                    Color::from_rgb(249, 250, 251),
-                    Color::from_argb(0xD9, 0x00, 0x00, 0x00), // text_primary on hover
-                    None,
-                ),
-                ButtonState::Pressed => (
-                    Color::from_rgb(243, 244, 246),
-                    Color::from_argb(0xD9, 0x00, 0x00, 0x00), // text_primary when pressed
-                    None,
-                ),
-                ButtonState::Disabled => (
-                    Color::TRANSPARENT,
-                    Color::from_argb(0x40, 0x00, 0x00, 0x00), // text_tertiary - 25% opacity
-                    None,
-                ),
-            },
-            ButtonVariant::Danger => match self.state {
-                ButtonState::Normal => (
-                    Color::from_rgb(239, 68, 68), // Red
-                    Color::WHITE,
-                    None,
-                ),
-                ButtonState::Hovered => (
-                    Color::from_rgb(220, 38, 38), // Darker red
-                    Color::WHITE,
-                    None,
-                ),
-                ButtonState::Pressed => (
-                    Color::from_rgb(185, 28, 28), // Even darker red
-                    Color::WHITE,
-                    None,
-                ),
-                ButtonState::Disabled => (
-                    Color::from_rgb(156, 163, 175),
-                    Color::from_rgb(209, 213, 219),
-                    None,
-                ),
-            },
-        }
+        let theme = crate::AppContext::current_theme();
+        variant_colors(self.variant, self.state, &theme)
     }
 
     /// Calculate the button dimensions if not explicitly set
@@ -551,4 +442,95 @@ impl Renderable for Button {
     fn intrinsic_size(&self) -> Option<(f32, f32)> {
         Some(self.calculate_dimensions())
     }
+}
+
+/// How far a secondary button's ground is taken past `fill_secondary`,
+/// resting and hovered: about 1.35:1 on white at rest, enough for the button
+/// to hold its shape with no outline.
+const SECONDARY_GROUND: f32 = 1.8;
+const SECONDARY_GROUND_HOVER: f32 = 2.3;
+
+/// The ground of a grey button at rest, shared with
+/// [`PushButton`](crate::components::push_button::PushButton) so the two
+/// read as one control.
+pub(crate) fn secondary_ground(theme: &Theme) -> Color {
+    with_alpha_scaled(theme.fill_secondary, SECONDARY_GROUND)
+}
+
+/// `(background, text, border)` for a button of `variant` in `state`.
+///
+/// The neutral variants use the theme's translucent fills, the same grounds
+/// as the push button and the segmented control, so every grey control in a
+/// window is the same grey. The filled variants take the accent and red.
+fn variant_colors(
+    variant: ButtonVariant,
+    state: ButtonState,
+    theme: &Theme,
+) -> (Color, Color, Option<Color>) {
+    use ButtonState::{Disabled, Hovered, Normal, Pressed};
+    let filled = |base: Color| match state {
+        Normal => (base, Color::WHITE, None),
+        Hovered => (shade(base, 0.90), Color::WHITE, None),
+        Pressed => (shade(base, 0.80), Color::WHITE, None),
+        Disabled => (theme.fill_tertiary, theme.text_tertiary, None),
+    };
+    match variant {
+        ButtonVariant::Primary => filled(theme.accent),
+        ButtonVariant::Danger => filled(theme.accent_red),
+        ButtonVariant::Secondary => match state {
+            Normal => (secondary_ground(theme), theme.text_primary, None),
+            Hovered => (
+                with_alpha_scaled(theme.fill_secondary, SECONDARY_GROUND_HOVER),
+                theme.text_primary,
+                None,
+            ),
+            Pressed => (theme.fill_primary, theme.text_primary, None),
+            Disabled => (theme.fill_tertiary, theme.text_tertiary, None),
+        },
+        ButtonVariant::Outline => match state {
+            Normal => (
+                Color::TRANSPARENT,
+                theme.text_primary,
+                Some(theme.fill_primary),
+            ),
+            Hovered => (
+                theme.fill_tertiary,
+                theme.text_primary,
+                Some(theme.fill_primary),
+            ),
+            Pressed => (
+                theme.fill_secondary,
+                theme.text_primary,
+                Some(theme.fill_primary),
+            ),
+            Disabled => (
+                Color::TRANSPARENT,
+                theme.text_tertiary,
+                Some(theme.fill_secondary),
+            ),
+        },
+        ButtonVariant::Ghost => match state {
+            Normal => (Color::TRANSPARENT, theme.text_secondary, None),
+            Hovered => (theme.fill_tertiary, theme.text_primary, None),
+            Pressed => (theme.fill_secondary, theme.text_primary, None),
+            Disabled => (Color::TRANSPARENT, theme.text_tertiary, None),
+        },
+    }
+}
+
+/// `color` with its channels scaled by `factor`, alpha kept.
+fn shade(color: Color, factor: f32) -> Color {
+    let scale = |c: u8| (c as f32 * factor).round() as u8;
+    Color::from_argb(
+        color.a(),
+        scale(color.r()),
+        scale(color.g()),
+        scale(color.b()),
+    )
+}
+
+/// `color` with its alpha scaled by `factor`.
+fn with_alpha_scaled(color: Color, factor: f32) -> Color {
+    let a = (color.a() as f32 * factor).round().clamp(0.0, 255.0) as u8;
+    Color::from_argb(a, color.r(), color.g(), color.b())
 }

@@ -11,6 +11,27 @@ pub const KNOB_RADIUS: f32 = 8.0;
 pub const TRACK_THICKNESS: f32 = 4.0;
 /// Gap between the track's right edge and the readout, when one is given.
 const READOUT_GAP: f32 = 12.0;
+/// How far the filled track moves from the accent toward white: a pastel of
+/// the accent, so the bar reads as a value rather than a call to action.
+const FILL_PASTEL: f32 = 0.35;
+/// Width of the hairline around the knob, in points.
+const KNOB_HAIRLINE_WIDTH: f32 = 0.5;
+/// The knob's hairline: a soft grey edge on a light backdrop, a light rim
+/// on a dark one, where a grey line would disappear.
+const KNOB_HAIRLINE_LIGHT: Color = Color::from_argb(0x29, 0x00, 0x00, 0x00);
+const KNOB_HAIRLINE_DARK: Color = Color::from_argb(0xB3, 0xFF, 0xFF, 0xFF);
+/// The knob of a disabled slider: an opaque grey, so the track does not
+/// show through it.
+const KNOB_DISABLED_LIGHT: Color = Color::from_rgb(0xE5, 0xE5, 0xEA);
+const KNOB_DISABLED_DARK: Color = Color::from_rgb(0x8E, 0x8E, 0x93);
+/// Alpha, blur sigma and downward offset of the knob's drop shadow: soft
+/// and deep, so the knob stands off the track.
+const KNOB_SHADOW_ALPHA: u8 = 0x40;
+const KNOB_SHADOW_BLUR: f32 = 3.0;
+const KNOB_SHADOW_OFFSET: f32 = 2.0;
+/// Alpha and blur sigma of the tight contact shadow right under the knob.
+const KNOB_CONTACT_ALPHA: u8 = 0x2E;
+const KNOB_CONTACT_BLUR: f32 = 0.75;
 
 /// Interaction state, set by the caller from pointer tracking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,10 +133,11 @@ pub fn draw(
         rect.width() * t,
         TRACK_THICKNESS,
     );
-    let mut fill_color = theme.accent;
-    if disabled {
-        fill_color = scale_alpha(fill_color, 0.5);
-    }
+    let fill_color = if disabled {
+        scale_alpha(theme.accent_gray, 0.6)
+    } else {
+        mix_toward(theme.accent, 0xFF, FILL_PASTEL)
+    };
     canvas.draw_rrect(
         RRect::new_rect_xy(filled, TRACK_THICKNESS / 2.0, TRACK_THICKNESS / 2.0),
         &fill(fill_color),
@@ -131,17 +153,39 @@ pub fn draw(
     };
 
     if !disabled {
-        let mut shadow = fill(Color::from_argb(0x38, 0, 0, 0));
-        shadow.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, 2.0, false));
-        canvas.draw_circle(Point::new(knob.x, knob.y + 1.0), knob_r, &shadow);
+        let mut shadow = fill(Color::from_argb(KNOB_SHADOW_ALPHA, 0, 0, 0));
+        shadow.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, KNOB_SHADOW_BLUR, false));
+        canvas.draw_circle(
+            Point::new(knob.x, knob.y + KNOB_SHADOW_OFFSET),
+            knob_r,
+            &shadow,
+        );
+        let mut contact = fill(Color::from_argb(KNOB_CONTACT_ALPHA, 0, 0, 0));
+        contact.set_mask_filter(MaskFilter::blur(
+            BlurStyle::Normal,
+            KNOB_CONTACT_BLUR,
+            false,
+        ));
+        canvas.draw_circle(Point::new(knob.x, knob.y + 0.5), knob_r, &contact);
     }
-    let knob_fill = if disabled {
-        scale_alpha(Color::WHITE, 0.6)
+    let knob_fill = if disabled && theme.is_dark() {
+        KNOB_DISABLED_DARK
+    } else if disabled {
+        KNOB_DISABLED_LIGHT
     } else {
         Color::WHITE
     };
     canvas.draw_circle(knob, knob_r, &fill(knob_fill));
-    canvas.draw_circle(knob, knob_r, &stroke(theme.fill_tertiary, 0.5));
+    let hairline = if theme.is_dark() {
+        KNOB_HAIRLINE_DARK
+    } else {
+        KNOB_HAIRLINE_LIGHT
+    };
+    canvas.draw_circle(
+        knob,
+        knob_r + KNOB_HAIRLINE_WIDTH / 2.0,
+        &stroke(hairline, KNOB_HAIRLINE_WIDTH),
+    );
     if interaction == SliderInteraction::Hovered {
         canvas.draw_circle(knob, knob_r + 1.5, &stroke(theme.fill_primary, 1.0));
     }
@@ -193,6 +237,11 @@ fn stroke(color: Color, width: f32) -> Paint {
     paint.set_style(PaintStyle::Stroke);
     paint.set_stroke_width(width);
     paint
+}
+
+fn mix_toward(color: Color, target: u8, t: f32) -> Color {
+    let mix = |c: u8| (c as f32 + (target as f32 - c as f32) * t).round() as u8;
+    Color::from_argb(color.a(), mix(color.r()), mix(color.g()), mix(color.b()))
 }
 
 fn scale_alpha(color: Color, factor: f32) -> Color {

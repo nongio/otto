@@ -1346,7 +1346,7 @@ impl Settings {
         });
 
         self.render_titlebar(canvas);
-        self.render_divider(canvas, SIDEBAR_W);
+        self.render_divider(canvas);
 
         canvas.restore();
     }
@@ -1366,10 +1366,7 @@ impl Settings {
         self.render_ground(canvas);
         self.render_sidebar(canvas);
         self.render_titlebar(canvas);
-        // The pane surface starts exactly at `SIDEBAR_W`, so a hairline
-        // centred there would lose its right half underneath it. Nudging it
-        // half a point left keeps the whole stroke on the window's own side.
-        self.render_divider(canvas, SIDEBAR_W - 0.5);
+        self.render_divider(canvas);
 
         canvas.restore();
     }
@@ -1425,11 +1422,11 @@ impl Settings {
     }
 
     /// Sidebar/content divider, drawn last so it sits above both.
-    fn render_divider(&self, canvas: &Canvas, x: f32) {
-        let mut hairline = Paint::default();
-        hairline.set_color(self.theme.fill_tertiary);
-        hairline.set_stroke_width(1.0);
-        canvas.draw_line(Point::new(x, 0.0), Point::new(x, self.height), &hairline);
+    /// The sidebar's trailing edge: the shadow the panes cast into it and
+    /// its hairline, both on the sidebar's side of `SIDEBAR_W`, where the
+    /// pane surfaces that start there cannot cover them.
+    fn render_divider(&self, canvas: &Canvas) {
+        source_list::draw_trailing_edge(canvas, SIDEBAR_W, 0.0, self.height, &self.theme);
     }
 
     /// Place the selected pane's content in content-local coordinates.

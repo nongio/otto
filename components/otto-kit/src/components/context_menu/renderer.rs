@@ -171,6 +171,10 @@ impl ContextMenuRenderer {
             if is_submenu {
                 row_w += submenu_arrow_space;
             }
+            if item.switch.is_some() {
+                row_w += crate::components::menu_item::SWITCH_WIDTH
+                    + crate::components::menu_item::SWITCH_GAP;
+            }
 
             max_width = max_width.max(row_w);
         }
@@ -294,21 +298,18 @@ impl ContextMenuRenderer {
         bg_paint.set_anti_alias(true);
         canvas.draw_rrect(popup_rect, &bg_paint);
 
-        // Draw border, inset by half its width: a stroke centred on the
-        // edge loses its outer half to the surface's clip, which left only
-        // half a hairline and a menu that faded into a light page behind it.
-        let inset = style.border_width / 2.0;
-        let border_rect = RRect::new_rect_xy(
-            Rect::from_xywh(inset, inset, width - inset * 2.0, height - inset * 2.0),
-            (style.corner_radius - inset).max(0.0),
-            (style.corner_radius - inset).max(0.0),
+        // The controls' lit edge, so a menu catches the same light as the
+        // fields and buttons it opens from. It falls inside the menu: a
+        // stroke centred on the edge would lose its outer half to the
+        // surface's clip.
+        crate::components::control_edge::draw(
+            canvas,
+            Rect::from_xywh(0.0, 0.0, width, height),
+            style.corner_radius,
+            style.border_width,
+            1.0,
+            &style.theme,
         );
-        let mut border_paint = Paint::default();
-        border_paint.set_color(style.border_color());
-        border_paint.set_style(skia_safe::paint::Style::Stroke);
-        border_paint.set_stroke_width(style.border_width);
-        border_paint.set_anti_alias(true);
-        canvas.draw_rrect(border_rect, &border_paint);
     }
 
     /// Draw items with explicit selection (for depth-specific rendering)
@@ -417,6 +418,36 @@ impl ContextMenuRenderer {
         let (index, _) = Self::row_at(items, style, x, y, scroll)?;
         let item = &items[index];
         (item.is_selectable() && item.slider_data().is_none()).then_some(index)
+    }
+
+    /// The row a pointer at `(x, y)` points at: [`Self::hit_test_items`],
+    /// except that a switch row counts only over its switch, so the row is
+    /// neither highlighted nor flipped from anywhere else along it.
+    pub fn hit_test_pointer(
+        items: &[MenuItem],
+        style: &ContextMenuStyle,
+        x: f32,
+        y: f32,
+        scroll: f32,
+    ) -> Option<usize> {
+        let index = Self::hit_test_items(items, style, x, y, scroll)?;
+        if items[index].switch.is_none() {
+            return Some(index);
+        }
+        Self::row_at(items, style, x, y, scroll)
+            .is_some_and(|(_, row)| Self::on_switch(row, style, x))
+            .then_some(index)
+    }
+
+    /// Whether `x` falls on the switch of a switch row drawn in `row`: a
+    /// switch row is flipped from its switch, not from anywhere along it.
+    pub fn on_switch(row: Rect, style: &ContextMenuStyle, x: f32) -> bool {
+        use crate::components::menu_item::{SWITCH_GAP, SWITCH_WIDTH};
+        let right = row.right() - style.item_style().horizontal_padding;
+        // A little slack either side, as a target the size of the switch
+        // alone is hard to hit.
+        let slack = SWITCH_GAP / 2.0;
+        x >= right - SWITCH_WIDTH - slack && x <= right + slack
     }
 
     /// The row under `(x, y)`, whatever it is, and the rectangle it is drawn

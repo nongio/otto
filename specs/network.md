@@ -95,16 +95,17 @@ The common ground, which Otto adopts:
 
 ### Menu
 
-6. A click on the indicator opens the menu. Another click closes it. Opening it asks NetworkManager to scan, unless a scan happened in the last few seconds.
+6. A click on the indicator opens the menu. Another click closes it. Opening it asks NetworkManager to scan, unless a scan happened in the last few seconds. The menu is at least 260 points wide. While it is open it widens to fit a longer row and never narrows, so a scan or a join does not make it jump.
 7. The menu reads, top to bottom:
-   - **Wi-Fi**, ticked when the radio is actually on. Choosing it toggles the radio.
-     - When a soft block holds the radio off (the airplane key, `rfkill block wifi`, another desktop's switch), the item is unticked, with *Off with airplane mode* under it. Choosing it lifts the block and turns Wi-Fi on.
-     - When a hard block holds it off (a physical switch, the firmware), the item reads *Wi-Fi — off with the wireless switch* and is dimmed: only that switch can turn it on.
+   - **Wi-Fi**, with a switch at the end of the row that is on when the radio is actually on. A click on the switch flips it and toggles the radio; the rest of the row neither highlights nor does anything, though Enter on the row flips it too. The switch shows the hover itself. The menu stays open: the networks appear under it once the radio is up.
+     - When a soft block holds the radio off (the airplane key, `rfkill block wifi`, another desktop's switch), the switch is off, with *Off with airplane mode* under it. Choosing it lifts the block and turns Wi-Fi on.
+     - When a hard block holds it off (a physical switch, the firmware), the item reads *Wi-Fi — off with the wireless switch* with its switch off and dimmed: only that switch can turn it on.
      - The list of networks shows only while the radio is on.
    - With Wi-Fi on, the networks in range:
      - Saved networks come first. Each row shows the network's name and a signal icon. A secured network says *Secured* beside its name.
      - The connected network is ticked, with a line under it giving its band, channel, link rate and IPv4 address.
-     - A network being connected to says *Connecting…* beside it.
+     - Choosing a network joins it and the menu stays open. Its row says *Connecting…* at once, in place of *Secured*, while the network being left loses its tick. A network being connected to by anything else shows the same.
+     - Once joined, the tick moves to it. When the join is refused, or NetworkManager gives up on it, the row says *Couldn't join* until the menu closes or another network is chosen. A network being joined or that just failed is listed with the saved ones, even when it is not saved.
    - **Other Networks**, a submenu holding the networks that are not saved, when there are saved networks above it. Without saved networks they are listed directly.
    - **Join Other Network…**, with Wi-Fi on.
    - **Ethernet** (one line per wired device), saying whether it is connected or unplugged. Not selectable.
@@ -113,7 +114,7 @@ The common ground, which Otto adopts:
    - **Network Settings…**, which opens Settings on the Network pane.
 8. Choosing a network:
    - The connected one: nothing happens.
-   - A saved one: that profile is activated on the Wi-Fi device.
+   - A saved one: that profile is activated on the Wi-Fi device. A profile bound to another interface name (carried over from other hardware) is first rebound to this device's interface, since NetworkManager refuses it otherwise.
    - An open one: a new profile is added and activated for that access point.
    - A secured one: the password dialog opens first. Join adds and activates a profile carrying the key: WPA2 (`wpa-psk`), or SAE when the access point offers only WPA3, or WEP. NetworkManager stores the key with the profile.
    - A WPA-Enterprise network cannot be joined from the menu. It is listed dimmed.

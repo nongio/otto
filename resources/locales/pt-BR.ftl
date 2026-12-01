@@ -2172,8 +2172,14 @@ studio-open-title = Abrir no Studio
 studio-open-filter-all = Imagens e documentos
 studio-open-filter-pictures = Imagens
 studio-pick-hint = Escolha um arquivo para abrir
-# The window's title while a PDF has changes not yet saved. $name is the file's name.
-studio-title-edited = { $name } (editado)
+# The line under the file's name in the header: how many pages it has.
+studio-subtitle-pages =
+    { $count ->
+        [one] { $count } página
+       *[other] { $count } páginas
+    }
+# The same line, while the file holds changes not yet saved.
+studio-subtitle-edited = Editado
 # Asked when a window with unsaved changes is closed. $name is the file's name.
 studio-close-title = Salvar as alterações em “{ $name }”?
 studio-close-body = Suas alterações se perdem se você não salvá-las.
@@ -2327,6 +2333,8 @@ bar-network-wifi-hard-blocked = Wi-Fi — desativado pelo interruptor sem fio
 bar-network-wifi-soft-blocked = Desativado pelo modo avião
 bar-network-connecting = { $name } — conectando…
 bar-network-secured = Protegida
+bar-network-joining = Conectando…
+bar-network-join-failed = Não foi possível conectar
 bar-network-none-found = Nenhuma rede encontrada
 bar-network-other = Outras redes
 bar-network-ethernet-connected = Ethernet — conectado

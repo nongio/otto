@@ -205,6 +205,11 @@ ignore = [
     # rsa has no fixed release; it reaches otto-rdp through ironrdp's picky
     # (CredSSP). Revisit when ironrdp moves off rsa or rsa ships the fix.
     { id = "RUSTSEC-2023-0071", reason = "no fixed rsa release; only via ironrdp in otto-rdp" },
+    # curve25519-dalek 5.0.0-rc.1 reaches otto-rdp the same way: picky and
+    # sspi pin the -rc dalek crates. The bug is in the AVX-512 backend, which
+    # this pre-release builds only with an opt-in cfg on nightly; Otto sets
+    # neither. Drop once ironrdp moves to a fixed release.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend only, opt-in cfg on nightly; only via ironrdp in otto-rdp" },
     # chrono is unmaintained with no successor release. Otto uses it for
     # local time and localised dates (otto-kit, otto-bar, otto-settings,
     # otto-auth-ui). Revisit when a maintained replacement covers locales.

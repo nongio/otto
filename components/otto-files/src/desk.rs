@@ -256,6 +256,8 @@ pub struct DeskConfig {
     pub icon_size: f32,
     /// What happens to icons past the last cell that fits.
     pub overflow: Overflow,
+    /// How the icons and captions are shaded, from `[desk.shadow]`.
+    pub shade: crate::view::DeskShade,
 }
 
 impl DeskConfig {
@@ -271,6 +273,7 @@ impl DeskConfig {
             padding: DEFAULT_PADDING,
             icon_size: crate::view::DEFAULT_GRID_ICON,
             overflow: Overflow::Scroll,
+            shade: crate::view::DEFAULT_DESK_SHADE,
         }
     }
 
@@ -316,6 +319,7 @@ impl DeskConfig {
             padding: Option<toml::Value>,
             icon_size: Option<toml::Value>,
             overflow: Option<String>,
+            shadow: Option<toml::Table>,
         }
 
         let raw = match toml::from_str::<File>(text) {
@@ -385,9 +389,45 @@ impl DeskConfig {
                 _ => warn_key("overflow", overflow),
             }
         }
+        if let Some(shadow) = raw.shadow.as_ref() {
+            config.shade = parse_shade(shadow);
+        }
         config
     }
 }
+
+/// The `[desk.shadow]` table over the default shading. Blurs and drops are
+/// in points for a 64-point icon and grow with `icon_size`; opacities run
+/// from 0 to 1.
+fn parse_shade(table: &toml::Table) -> crate::view::DeskShade {
+    let mut shade = crate::view::DEFAULT_DESK_SHADE;
+    for (key, value) in table {
+        let Some(n) = number(value).filter(|n| *n >= 0.0) else {
+            warn_key(&format!("shadow.{key}"), &value.to_string());
+            continue;
+        };
+        let length = n.min(MAX_SHADE_LENGTH);
+        let alpha = (n.min(1.0) * 255.0).round() as u8;
+        match key.as_str() {
+            "contact_blur" => shade.contact.blur = length,
+            "contact_drop" => shade.contact.drop = length,
+            "contact_opacity" => shade.contact.alpha = alpha,
+            "soft_blur" => shade.soft.blur = length,
+            "soft_drop" => shade.soft.drop = length,
+            "soft_opacity" => shade.soft.alpha = alpha,
+            "label_spread" => shade.label_spread = length,
+            "label_blur" => shade.label_blur = length,
+            "label_opacity" => shade.label_alpha = alpha,
+            "label_soft_blur" => shade.label_soft_blur = length,
+            "label_soft_opacity" => shade.label_soft_alpha = alpha,
+            _ => warn_key(&format!("shadow.{key}"), &value.to_string()),
+        }
+    }
+    shade
+}
+
+/// The longest blur, drop or spread `[desk.shadow]` takes, in points.
+const MAX_SHADE_LENGTH: f32 = 32.0;
 
 /// `XDG_DESKTOP_DIR` from `user-dirs.dirs`, then `~/Desktop`.
 fn default_folder(home: Option<&Path>) -> PathBuf {
@@ -978,6 +1018,27 @@ mod tests {
         assert_eq!(config.size, [Extent::Points(800.0), Extent::Percent(60.0)]);
         assert_eq!(config.padding, 12.0);
         assert_eq!(config.icon_size, 96.0);
+    }
+
+    /// `[desk.shadow]` sets the keys it names, opacities as fractions, and a
+    /// bad or unknown key leaves the default.
+    #[test]
+    fn shadow_keys_set_the_shading() {
+        let config = parse(
+            r#"
+            [desk.shadow]
+            soft_blur = 6
+            soft_opacity = 0.5
+            label_spread = "wide"
+            glow = 1
+            "#,
+        );
+        let default = crate::view::DEFAULT_DESK_SHADE;
+        assert_eq!(config.shade.soft.blur, 6.0);
+        assert_eq!(config.shade.soft.alpha, 128);
+        assert_eq!(config.shade.soft.drop, default.soft.drop);
+        assert_eq!(config.shade.label_spread, default.label_spread);
+        assert_eq!(config.shade.contact, default.contact);
     }
 
     /// One bad value costs that key and no more.

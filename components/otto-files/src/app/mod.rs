@@ -1127,6 +1127,7 @@ fn crumbs_for(
             // Everything above the leaf is a directory by construction; the
             // leaf is one only when what is selected is a folder.
             is_dir: !leaf || leaf_is_dir,
+            modified: None,
         });
     }
     crumbs

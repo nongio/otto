@@ -24,7 +24,6 @@
 use layers::prelude::*;
 use layers::types::{Color as LayerColor, Point as LayerPoint, Size as LayerSize};
 use otto_kit::components::scroll::RowLayout;
-use otto_kit::icons;
 use otto_kit::prelude::*;
 use otto_kit::skia::{Canvas, Color, Image, Paint, Point, Rect};
 use otto_kit::theme::Theme;
@@ -144,6 +143,11 @@ impl Scene {
         let header = new_layer("files-header");
         let footer = new_layer("files-footer");
         let path_bar = new_layer("files-path-bar");
+        // A light shadow cast up onto the file area, so the strip reads as a
+        // shelf over the listing rather than a line ruled across it.
+        path_bar.set_shadow_color(LayerColor::new_rgba(0.0, 0.0, 0.0, 0.04), None);
+        path_bar.set_shadow_offset(LayerPoint { x: 0.0, y: -1.0 }, None);
+        path_bar.set_shadow_radius(6.0_f32, None);
         let content = new_layer("files-content");
 
         // Header last: it overlaps nothing, but it is the panel drawn over the
@@ -343,6 +347,19 @@ impl Scene {
             (f.width - sidebar_w).max(0.0),
             header_h,
         );
+        // The header's light shadow, cast down onto the columns. Every other
+        // view draws its own over its files (see `view::draw`), which would
+        // cover this one.
+        let header_shadow = if f.mode == ViewMode::Columns {
+            0.04
+        } else {
+            0.0
+        };
+        self.header
+            .set_shadow_color(LayerColor::new_rgba(0.0, 0.0, 0.0, header_shadow), None);
+        self.header
+            .set_shadow_offset(LayerPoint { x: 0.0, y: 1.0 }, None);
+        self.header.set_shadow_radius(6.0_f32, None);
         let content = content_rect(f);
         place(
             &self.content,
@@ -423,7 +440,9 @@ struct Row {
     /// Top edge in the strip's own coordinates.
     top: f32,
     name: String,
-    icon: Option<Image>,
+    /// The names the icon is looked up by, resolved at draw time so it is
+    /// rasterised at the surface's scale.
+    icon: Vec<String>,
     /// The file's own picture, where one is ready. Drawn instead of `icon`.
     ///
     /// Owned rather than borrowed because the strip's draw closure outlives
@@ -461,25 +480,20 @@ impl Row {
             view::ICON_SIZE,
             view::ICON_SIZE,
         );
-        if let Some(image) = &self.thumb {
-            // The same painter the list and grid use, so a file looks the same
-            // in all three views rather than only in the two that draw
-            // themselves immediately.
-            view::draw_thumbnail(canvas, image, icon_box, self.cut);
-        } else if let Some(image) = &self.icon {
-            let mut paint = Paint::default();
-            if self.cut {
-                paint.set_alpha(110);
-            }
-            icons::draw_icon(canvas, image, icon_box, &paint);
-        }
-        if self.link {
-            view::draw_link_badge(canvas, icon_box, self.cut);
-        }
+        // The same painter the list uses, so a file looks the same in every
+        // view rather than only in the ones that draw themselves immediately.
+        view::draw_row_icon(
+            canvas,
+            &self.icon,
+            icon_box,
+            self.cut,
+            self.link,
+            self.thumb.as_ref(),
+        );
 
         if !self.renaming {
             Label::new(&self.name)
-                .with_style(styles::BODY_MEDIUM)
+                .with_style(styles::BODY_EMPHASIZED)
                 .with_color(self.text_color)
                 .centered_on(14.0 + view::ICON_SIZE + 8.0, rect.center_y())
                 .render(canvas);
@@ -505,7 +519,7 @@ impl Row {
 
 fn build_rows(pane: &PaneData<'_>, range: (usize, usize), f: &Frame, depth: usize) -> Vec<Row> {
     let width = f.miller.width(depth);
-    let font = styles::BODY_MEDIUM.font();
+    let font = styles::BODY_EMPHASIZED.font();
     let active = depth == f.active;
 
     (range.0..range.1)
@@ -523,10 +537,7 @@ fn build_rows(pane: &PaneData<'_>, range: (usize, usize), f: &Frame, depth: usiz
                 .thumbs
                 .and_then(|store| store.image(&entry.path, entry.modified))
                 .cloned();
-            let chain = entry.icon_chain();
-            let refs: Vec<&str> = chain.iter().map(String::as_str).collect();
-            let icon =
-                icons::cached_icon_chain_at(&refs, view::ICON_SIZE as i32, icons::FULL_COLOUR_SIZE);
+            let icon = entry.icon_chain();
 
             let name_x = 14.0 + view::ICON_SIZE + 8.0;
             let trailing = if entry.is_dir { 24.0 } else { 8.0 };

@@ -2139,8 +2139,10 @@ studio-open-title = Studio で開く
 studio-open-filter-all = 画像と書類
 studio-open-filter-pictures = 画像
 studio-pick-hint = 開くファイルを選んでください
-# The window's title while a PDF has changes not yet saved. $name is the file's name.
-studio-title-edited = { $name }（編集済み）
+# The line under the file's name in the header: how many pages it has.
+studio-subtitle-pages = { $count } ページ
+# The same line, while the file holds changes not yet saved.
+studio-subtitle-edited = 編集済み
 # Asked when a window with unsaved changes is closed. $name is the file's name.
 studio-close-title = 「{ $name }」の変更を保存しますか?
 studio-close-body = 保存しないと、変更内容は失われます。
@@ -2294,6 +2296,8 @@ bar-network-wifi-hard-blocked = Wi-Fi — ワイヤレススイッチでオフ
 bar-network-wifi-soft-blocked = 機内モードでオフ
 bar-network-connecting = { $name } — 接続中…
 bar-network-secured = 保護
+bar-network-joining = 接続中…
+bar-network-join-failed = 接続できませんでした
 bar-network-none-found = ネットワークが見つかりません
 bar-network-other = ほかのネットワーク
 bar-network-ethernet-connected = Ethernet — 接続済み
