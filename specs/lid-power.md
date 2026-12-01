@@ -43,6 +43,9 @@ timeout, with one set of timeouts on AC power and another on battery.
 - Hibernating from the lid.
 - Idle detection beyond input and `idle-inhibit-unstable-v1`: a client that
   plays video without taking an inhibitor is not detected.
+- A separate idle daemon of Otto's own (see [Rationale](#rationale)).
+- Arbitrating between Otto's stages and an external daemon: whoever uses one
+  sets Otto's stages to never.
 - Dimming before the screens go off.
 
 ## Behavior
@@ -191,6 +194,26 @@ longer documented or offered in Settings. A configuration that still sets it
 to a non-zero value, and leaves `lock` at never in both tables, has it used as
 `lock` in both, with a warning in the log naming the new keys.
 
+## Protocols
+
+Other tools take part through two protocols. Neither is offered to sandboxed
+clients.
+
+- **`ext-idle-notify-v1`** (v2). A notification is `idled` after its timeout
+  without input and `resumed` on the next input, counting from the same input
+  events as the idle clock. Inhibitors hold notifications off by the same rule
+  as the idle stages (alive and on screen); `get_input_idle_notification`
+  ignores them, as the protocol says. The protocol's timeouts are the client's
+  and know nothing of power sources.
+- **`wlr-output-power-management-v1`** (v1). `set_mode(off)` powers that
+  display off like the `screen_off` stage, and it stays off until a client sets
+  it `on`; input does not wake it. A display is lit only when neither a client
+  nor the `screen_off` stage holds it off, and every control on it receives
+  `mode` with the result, at creation and on each change. Several controls on
+  one display are allowed. A control `failed`s when its output is gone, is
+  virtual, or the backend has no displays of its own (winit, x11, headless).
+  A display plugged in while the `screen_off` stage holds is dark too.
+
 ## Sleep buttons
 
 The login screen and the lock screen have a sleep button among their power
@@ -253,11 +276,17 @@ through `otto_kit::power`, interactively, so polkit decides and may ask.
   suspend on battery only, so an unattended laptop does not drain flat.
 - Idle suspend uses the same notion of "a remote client is consuming frames"
   as lid close, so a session being watched remotely never sleeps on a timer.
+- The timer stays in the compositor rather than in an `otto-idle` daemon of
+  its own, or in a component that already runs (otto-bar, otto-islands). The
+  compositor has to hold input, inhibitors, the screens and the remote-session
+  state anyway; a daemon would only hold the timeouts, and would have to learn
+  everything else over IPC. It would also lose the unbroken count across a
+  power change: an `ext-idle-notify-v1` notification counts from when it is
+  made, so a daemon switching tables restarts the count. And policy that
+  stops when the bar is restarted or not running is not policy. The two
+  protocols are the seam for whoever wants a different daemon.
 
 ## Open Questions
-
-- Should screen-off also be offered to clients through
-  `wlr-output-power-management-v1`, so `wlopm` and similar tools work?
 
 - Should an *expected* remote session (RDP bridge running but no client
   connected yet) block suspend, so one can close the lid first and connect

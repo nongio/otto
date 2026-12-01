@@ -77,6 +77,8 @@ pinned in `Cargo.toml`. Which globals are restricted, and to whom, is under
 |--------|---|----------------|
 | `ext_session_lock_manager_v1` | 1 | `src/state/session_lock_handler.rs`, `src/lock.rs` |
 | `zwp_idle_inhibit_manager_v1` | 1 | `src/state/mod.rs`, checked in `src/lock.rs` |
+| `ext_idle_notifier_v1` | 2 | Smithay's, fed by `src/idle.rs` |
+| `zwlr_output_power_manager_v1` | 1 | `src/state/output_power.rs`, `src/idle.rs`; DRM in `src/udev/mod.rs` |
 | `wp_security_context_manager_v1` | 1 | `src/state/security_context_handler.rs`, `src/sandbox.rs` |
 | `ext_foreign_toplevel_list_v1` | 1 | `src/state/foreign_toplevel_list_handler.rs` |
 | `zwlr_foreign_toplevel_manager_v1` | 3 | `src/state/wlr_foreign_toplevel.rs`, see [foreign-toplevel.md](foreign-toplevel.md) |
@@ -99,14 +101,14 @@ Every global above is offered to every client on every backend, except:
 - **Hidden from sandboxed clients** (tagged through `wp_security_context_v1`,
   `src/sandbox.rs`): layer shell, keyboard shortcuts inhibit, input method,
   virtual keyboard and pointer, both data controls, both foreign toplevel
-  lists, screencopy and gamma control.
+  lists, screencopy, gamma control, idle notify and output power.
 - **Only Otto's own locker**: `ext_session_lock_manager_v1`
   (`ClientState::is_otto_locker`), so `swaylock` and the like cannot lock.
 - **udev only**: relative pointer (`HAS_RELATIVE_MOTION`), pointer gestures
   (`HAS_GESTURES`), DRM syncobj (when the GPU supports syncobj eventfd) and
   DRM lease (one per node). `wp_presentation` is everywhere but sends feedback
   on udev only; tablet events come from libinput, so udev too; gamma control
-  fails without DRM.
+  and output power fail without DRM.
 - **Per backend**: `zwp_linux_dmabuf_v1` (v6, v3 without feedback and always
   v3 headless), `wl_drm` and `wl_output`.
 - **`xwayland` feature** (on by default): `xwayland_shell_v1` and the
@@ -125,9 +127,9 @@ screencopy treats `copy_with_damage` as a plain copy.
 `wp_single_pixel_buffer`, `wp_alpha_modifier`, `wp_commit_timing`, `wp_fifo`,
 `wp_content_type`, `wp_tearing_control`, `wp_color_management`,
 `wp_pointer_warp`, `wl_fixes`, `xdg_system_bell`, `xdg_toplevel_icon`,
-`xdg_toplevel_tag`, `xdg_toplevel_drag`, `ext_idle_notify`,
+`xdg_toplevel_tag`, `xdg_toplevel_drag`,
 `ext_image_copy_capture` / `ext_image_capture_source`, `ext_workspace`,
-`wlr_output_management`, `wlr_output_power_management`. Most exist in the
+`wlr_output_management`. Most exist in the
 Smithay fork and need only wiring.
 
 ## The big state: `Otto<BackendData>`

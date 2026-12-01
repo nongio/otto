@@ -187,13 +187,47 @@ it.
 - **Hybrid sleep**, and hibernating from the lid.
 - **Battery-level policies**: no "suspend at 5%". UPower's
   `CriticalPowerAction` handles a nearly flat battery.
-- **`wlopm` and other tools** that switch displays through
-  `wlr-output-power-management`.
 - **Moving the dock and top bar to the external monitor** while the internal
   panel is off in clamshell mode. They stay assigned to the primary monitor.
 
-For the missing pieces, `systemd-logind` and tools like `swayidle` still work
-alongside Otto.
+For the missing pieces, `systemd-logind` still works alongside Otto.
+
+## Using your own idle daemon
+
+Otto serves the two protocols idle tools rely on:
+
+- `ext-idle-notify-v1` tells `swayidle`, `hypridle` and the like when you have
+  been away for the time they asked about, and when you are back. Apps that
+  hold the screen awake hold these off too.
+- `wlr-output-power-management-v1` lets `wlopm` (and a daemon's commands)
+  turn displays off and on.
+
+To hand idle over to such a daemon, set Otto's own stages to `0` so the two do
+not race, for example:
+
+```toml
+[power_management.ac]
+lock = 0
+screen_off = 0
+suspend = 0
+
+[power_management.battery]
+lock = 0
+screen_off = 0
+suspend = 0
+```
+
+```sh
+swayidle -w \
+  timeout 300 'otto-lock' \
+  timeout 600 "wlopm --off '*'" resume "wlopm --on '*'" \
+  before-sleep 'otto-lock'
+```
+
+A display a tool turns off stays off until a tool turns it back on: unlike
+Otto's own `screen_off`, a keypress does not wake it. Only real displays can be
+switched; under `--winit` or `--x11` the request fails. Sandboxed (Flatpak)
+apps are offered neither protocol.
 
 ## A couple of recipes
 
