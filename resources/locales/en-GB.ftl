@@ -466,6 +466,12 @@ settings-on-lid-close = When the lid closes
 settings-on-power-button = When the power button is pressed
 settings-sleep = Sleep
 settings-sleep-detail = Hold Cmd on a sleep button to take the other way
+settings-group-plugged-in = Plugged in
+settings-group-on-battery = On battery
+settings-screen-off-after = Turn screen off after
+settings-suspend-after = Suspend after
+settings-hibernate-after = Hibernate after
+settings-hibernate-after-detail = Only when it comes before Suspend: the idle count stops while the computer sleeps
 
 
 ## Settings — Lock & Login
@@ -1601,14 +1607,28 @@ schema-power-management-on-power-button-label = When the power button is pressed
 schema-power-management-on-power-button-description = What happens when the hardware power button is pressed.
 schema-power-management-sleep-label = Sleep
 schema-power-management-sleep-description = How the sleep buttons sleep. Holding Cmd takes the other way.
+schema-power-management-ac-lock-label = Lock after
+schema-power-management-ac-lock-description = Seconds without input before the session locks on AC power. 0 never locks.
+schema-power-management-ac-screen-off-label = Turn screens off after
+schema-power-management-ac-screen-off-description = Seconds without input before the displays power off on AC power. 0 never.
+schema-power-management-ac-suspend-label = Suspend after
+schema-power-management-ac-suspend-description = Seconds without input before the computer suspends on AC power. 0 never.
+schema-power-management-ac-hibernate-label = Hibernate after
+schema-power-management-ac-hibernate-description = Seconds without input before the computer hibernates on AC power. Only fires before suspend. 0 never.
+schema-power-management-battery-lock-label = Lock after
+schema-power-management-battery-lock-description = Seconds without input before the session locks on battery. 0 never locks.
+schema-power-management-battery-screen-off-label = Turn screens off after
+schema-power-management-battery-screen-off-description = Seconds without input before the displays power off on battery. 0 never.
+schema-power-management-battery-suspend-label = Suspend after
+schema-power-management-battery-suspend-description = Seconds without input before the computer suspends on battery. 0 never.
+schema-power-management-battery-hibernate-label = Hibernate after
+schema-power-management-battery-hibernate-description = Seconds without input before the computer hibernates on battery. Only fires before suspend. 0 never.
 
 # --- lock ---
 schema-lock-locker-command-label = Lock screen command
 schema-lock-locker-command-description = The locker launched to lock the session.
 schema-lock-locker-args-label = Lock screen arguments
 schema-lock-locker-args-description = Arguments passed to the locker.
-schema-lock-auto-lock-timeout-label = Lock after
-schema-lock-auto-lock-timeout-description = Seconds of inactivity before locking. 0 never locks.
 schema-lock-on-suspend-label = Lock when the computer sleeps
 schema-lock-on-suspend-description = Lock the screen before the computer suspends, so it wakes to the lock screen.
 

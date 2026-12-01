@@ -24,17 +24,6 @@ pub fn build() -> Pane {
             group(
                 otto_kit::t!("settings-group-lock"),
                 vec![
-                    // A pop-up of intervals rather than a slider: a slider
-                    // sends a change per pointer motion, and each change here
-                    // asks for the password. The menu keeps the current value
-                    // even when it is not one of the offered intervals.
-                    asks_for_password(
-                        Row::new(
-                            otto_kit::t!("settings-lock-after"),
-                            Control::Select("600".into()),
-                        )
-                        .id("lock.auto_lock_timeout"),
-                    ),
                     // On by default: a suspend from anywhere wakes to the lock
                     // screen. Turning it off weakens the lock, so it asks.
                     asks_for_password(
@@ -94,7 +83,7 @@ pub fn build() -> Pane {
 /// Add "Changing this asks for your password" to a bound row's detail, when
 /// the compositor says the setting asks — a compositor that does not ask is
 /// not described as one that does.
-fn asks_for_password(mut row: Row) -> Row {
+pub(crate) fn asks_for_password(mut row: Row) -> Row {
     let asks = row
         .id
         .and_then(settings_client::describe)
