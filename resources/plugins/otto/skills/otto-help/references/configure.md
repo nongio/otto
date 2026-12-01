@@ -36,7 +36,7 @@ them.**
 | Tiled layouts, gaps, tiled window chrome | [configure/tiling.md](configure/tiling.md) |
 | Locking, idle lock, fingerprint, which locker runs | [configure/lock-screen.md](configure/lock-screen.md) |
 | The login screen, greetd, which greeter runs | [configure/greeter.md](configure/greeter.md) |
-| The laptop lid, clamshell, the power button, suspend | [configure/lid-and-power.md](configure/lid-and-power.md) |
+| The laptop lid, clamshell, the power button, suspend, idle timeouts on AC and battery, screens turning off | [configure/lid-and-power.md](configure/lid-and-power.md) |
 | Starting a program with the session, the top bar or islands missing | [configure/autostart-commands.md](configure/autostart-commands.md) |
 | `.desktop` autostart entries an application installed | [configure/autostart-xdg.md](configure/autostart-xdg.md) |
 | Interface sounds, the app switcher, workspaces, accessibility | [configure/system.md](configure/system.md) |
@@ -230,8 +230,9 @@ busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv
 # Reverse the scroll direction
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv input.touchpad_natural_scroll_enabled b false
 
-# Lock the screen after 5 minutes idle (seconds; 0 never locks)
-busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv lock.auto_lock_timeout i 300
+# Lock the screen after 5 minutes idle, plugged in and on battery (seconds; 0 never locks)
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.ac.lock i 300
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.battery.lock i 300
 
 # Turn off interface sounds
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv audio.sound_enabled b false

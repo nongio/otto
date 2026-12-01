@@ -164,6 +164,8 @@ code that serves it, is in the developer guide's
 |----------|----------------|-------|
 | `ext-session-lock` | The lock screen | Only Otto's own [Lock Screen](lock-screen.md): `swaylock` and similar cannot lock |
 | `idle-inhibit` | Video players keeping the screen awake | |
+| `ext-idle-notify` | Idle daemons (`swayidle`, `hypridle`) | Trusted apps. Otto's own [idle timeouts](power-management.md#idle) usually do the job without one |
+| `wlr-output-power-management` | Turning displays off and on (`wlopm`, `swayidle` resume commands) | Trusted apps, real displays only (not under `--winit`) |
 | `security-context` | Flatpak marking its apps as sandboxed | |
 
 ### Otto's own
@@ -185,7 +187,6 @@ code that serves it, is in the developer guide's
 | `org.freedesktop.FileManager1` ("Show in folder" from other apps) | Open the folder in Files |
 | Text scaling | Text follows the display scale; scale the display to make text bigger |
 | Pushing font changes live to GTK 3 and Qt apps | Restart the app after changing fonts |
-| `ext-idle-notify` (idle daemons like `swayidle`) | Use Otto's [Power Management](power-management.md) |
 | `wlr-output-management` (`wlr-randr`, `kanshi`) | Set displays in Settings or the [display profiles](display.md) |
 | `ext-image-copy-capture` | Use `wlr-screencopy` tools or the portal |
 | Other newer protocols (`tearing-control`, `color-management`, `xdg-system-bell`, `xdg-toplevel-icon`, …) | Apps fall back to their default behaviour. The full list is in [Wayland protocols](../developer/wayland.md#not-served) |

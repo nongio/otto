@@ -1,9 +1,10 @@
 # Power Management
 
-Otto handles the laptop lid switch and the hardware power button itself, rather
-than leaving them to systemd-logind. This lets it make smarter decisions — it
-knows whether you have an external monitor attached, or whether someone is
-watching a remote session.
+Otto handles the laptop lid switch, the hardware power button and what happens
+when you leave the computer alone, rather than leaving them to systemd-logind
+or an idle daemon. This lets it make smarter decisions — it knows whether you
+have an external monitor attached, whether someone is watching a remote
+session, and whether you are plugged in.
 
 ## Prerequisite: tell logind to stay out of the way
 
@@ -112,30 +113,121 @@ the kernel knows about. When logind says the machine cannot hibernate, every
 sleep button suspends and Cmd does nothing. The login screen reads only
 `/etc/otto/config.toml`, so set it there too if you want it before logging in.
 
-## Idle locking
+## Idle
 
-Auto-lock after a period of inactivity is configured separately, under `[lock]`:
+When you stop using the computer, Otto can lock it, turn the screens off,
+suspend and hibernate, each after its own number of seconds. There is one set
+of timeouts for when you are plugged in and another for when you are on
+battery:
 
 ```toml
-[lock]
-auto_lock_timeout = 300   # seconds; 0 disables
+[power_management.ac]
+lock = 0           # seconds; 0 is never
+screen_off = 600
+suspend = 0
+hibernate = 0
+
+[power_management.battery]
+lock = 0
+screen_off = 300
+suspend = 900
+hibernate = 0
 ```
 
-See [Lock Screen](lock-screen.md) for the full picture, including how
-`idle-inhibit` clients (video players, presentations) hold the countdown off.
+These are the defaults: the screens go off after 10 minutes plugged in and 5
+on battery, and on battery the computer suspends after 15 minutes. Nothing
+locks on a timer unless you ask for it, though a suspend still wakes to the
+lock screen (`[lock] on_suspend`). Any value other than `0` that is below 30
+seconds is read as 30.
+
+The same settings are under **Settings › Power**, in the *Plugged in* and *On
+battery* groups.
+
+### How the count works
+
+- Any keyboard, pointer, touch or tablet input starts the count again, and
+  every stage can fire again after it.
+- An app that asks not to be interrupted (a video player while it plays, a
+  presentation) holds every stage off and restarts the count when it stops.
+  See [Lock Screen](lock-screen.md#idle-inhibitors) for which ones count.
+- Plugging in or unplugging switches to the other set straight away, *without*
+  restarting the count: if you have been away 20 minutes and unplug, a
+  15-minute battery suspend happens right away.
+- Coming back from sleep starts a new count, with the screens on.
+
+### The stages
+
+| Stage | What happens |
+|-------|--------------|
+| `lock` | Launches the locker, as the lock shortcut does |
+| `screen_off` | Powers every display off. Windows, workspaces and monitor arrangement stay exactly as they are. The first key, click or touch turns them back on and goes nowhere else, so you cannot type into a window by accident. |
+| `suspend` | Suspends through logind |
+| `hibernate` | Hibernates through logind |
+
+Suspend and hibernate wait while someone is watching remotely (a screen share
+or a connected [remote desktop](remote-desktop.md) client), the same rule as
+closing the lid.
+
+The count stops while the computer sleeps, so **hibernate only fires if it
+comes before suspend** (or suspend is `0`). To suspend first and hibernate
+later, use systemd's `suspend-then-hibernate` and its `HibernateDelaySec`
+instead.
+
+Which set applies comes from UPower. Without UPower running, Otto uses the
+plugged-in set. Under `--winit` or `--x11`, `screen_off` does nothing: the
+host owns the screens.
+
+`[lock] auto_lock_timeout`, the single timeout Otto had before, is still read
+as `lock` for both sets while neither sets `lock`. Otto logs a reminder to move
+it.
 
 ## What is not implemented
 
-- **DPMS blanking on idle.** The screen does not turn off by itself. Only
-  auto-lock is timer-driven.
-- **Idle suspend.** Otto never suspends on a timer, only on lid close.
-- **Hybrid sleep**, and hibernating on a timer or from the lid.
-- **Battery-level policies**: no "suspend at 5%".
+- **Dimming** before the screens go off.
+- **Hybrid sleep**, and hibernating from the lid.
+- **Battery-level policies**: no "suspend at 5%". UPower's
+  `CriticalPowerAction` handles a nearly flat battery.
 - **Moving the dock and top bar to the external monitor** while the internal
   panel is off in clamshell mode. They stay assigned to the primary monitor.
 
-For the missing pieces, `systemd-logind` and tools like `swayidle` still work
-alongside Otto.
+For the missing pieces, `systemd-logind` still works alongside Otto.
+
+## Using your own idle daemon
+
+Otto serves the two protocols idle tools rely on:
+
+- `ext-idle-notify-v1` tells `swayidle`, `hypridle` and the like when you have
+  been away for the time they asked about, and when you are back. Apps that
+  hold the screen awake hold these off too.
+- `wlr-output-power-management-v1` lets `wlopm` (and a daemon's commands)
+  turn displays off and on.
+
+To hand idle over to such a daemon, set Otto's own stages to `0` so the two do
+not race, for example:
+
+```toml
+[power_management.ac]
+lock = 0
+screen_off = 0
+suspend = 0
+
+[power_management.battery]
+lock = 0
+screen_off = 0
+suspend = 0
+```
+
+```sh
+swayidle -w \
+  timeout 300 'otto-lock' \
+  timeout 600 "wlopm --off '*'" resume "wlopm --on '*'" \
+  before-sleep 'otto-lock'
+```
+
+A display a tool turns off stays off until a tool turns it back on: unlike
+Otto's own `screen_off`, a keypress does not wake it. Only real displays can be
+switched; under `--winit` or `--x11` the request fails. Sandboxed (Flatpak)
+apps are offered neither protocol.
 
 ## A couple of recipes
 
@@ -146,9 +238,12 @@ manage_lid_switch = true
 on_lid_close = "lock"
 on_power_button = "lock"
 
+[power_management.battery]
+lock = 300
+suspend = 900
+
 [lock]
 locker_command = "otto-lock"
-auto_lock_timeout = 600
 ```
 
 **Machine that should never suspend (media box, always-on server with a display):**
@@ -157,6 +252,14 @@ auto_lock_timeout = 600
 manage_lid_switch = true
 on_lid_close = "disable_internal_screen"
 on_power_button = "ignore"
+
+[power_management.ac]
+suspend = 0
+hibernate = 0
+
+[power_management.battery]
+suspend = 0
+hibernate = 0
 ```
 
 ## Troubleshooting
