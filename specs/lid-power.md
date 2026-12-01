@@ -173,12 +173,12 @@ be told; `battery` applies when UPower reports `OnBattery`.
 - **suspend** and **hibernate** ask logind to sleep that way. Neither fires
   while a remote client is consuming frames (the same rule as lid close,
   below), nor in login mode, where logind's own idle policy applies.
-  Hibernate is skipped, with a warning in the log, when logind's
-  `CanHibernate` answers neither `yes` nor `challenge`.
+  When logind refuses (no swap to hibernate to, polkit saying no), the stage
+  does nothing for this stretch and the refusal is logged.
 - The idle clock stops while the machine sleeps. So hibernate only fires as an
   idle action when its timeout is shorter than suspend's, or suspend is never;
   otherwise suspend fires first and hibernate never comes. Settings says so
-  under the hibernate row. Whoever wants a suspend that turns into a hibernate
+  under the hibernate rows. Whoever wants a suspend that turns into a hibernate
   configures logind's `HibernateDelaySec` and `suspend-then-hibernate`.
 - Lock before sleep still follows `lock.on_suspend` (see
   [lock-screen.md](./lock-screen.md)), so an idle suspend wakes to the lock
@@ -188,8 +188,8 @@ be told; `battery` applies when UPower reports `OnBattery`.
 
 `lock.auto_lock_timeout`, the single idle timeout Otto had before, is no
 longer documented or offered in Settings. A configuration that still sets it
-to a non-zero value, and sets `lock` in neither table, has it used as `lock`
-in both, with a warning in the log naming the new keys.
+to a non-zero value, and leaves `lock` at never in both tables, has it used as
+`lock` in both, with a warning in the log naming the new keys.
 
 ## Sleep buttons
 

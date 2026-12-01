@@ -567,11 +567,12 @@ search is scrolled into view. The panes are:
 - **Power** — lid switch handling, power button action, how the sleep buttons
   sleep, and the idle timeouts in two groups, *Plugged in* and *On battery*:
   *Lock screen*, *Turn screen off*, *Suspend* and *Hibernate*, each a choice of
-  durations from 1 minute to 3 hours, or *Never*. The *Hibernate* rows are
-  hidden when logind says the machine cannot hibernate. Under a *Hibernate* row
-  that comes at or after its group's *Suspend*, the detail says it will never
-  fire, because the idle count stops while the machine sleeps.
-- **Lock & Login** — which locker runs the lock screen,
+  durations from 1 minute to 3 hours, or *Never*, plus whatever value is set
+  now if it is not one of them. The *Hibernate* rows say that they only fire
+  when they come before *Suspend*, because the idle count stops while the
+  machine sleeps. The *Lock screen* rows ask for the password, like the other
+  settings that decide whether the session locks.
+- **Lock & Login** — whether a suspend locks first, which locker runs the lock screen,
   which greeter runs the login screen. *Start at login* edits `[[exec_once]]`
   in the writable configuration directly, keeping the rest of the file. A
   *Startup apps* pop-up writes `xdg_autostart` (Otto only, or Otto + XDG).
