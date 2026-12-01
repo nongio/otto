@@ -321,6 +321,7 @@ settings-sound-no-cards = 没有声卡
 settings-manage-lid-switch = 处理合盖开关
 settings-manage-lid-switch-detail = 合盖时由 Otto 而不是 logind 进入睡眠
 settings-on-lid-close = 合上盖子时
+settings-on-lid-close-detail = 有外接显示器或远程连接时不会睡眠
 settings-on-power-button = 按下电源键时
 
 
@@ -554,9 +555,9 @@ settings-choice-clickfinger = 用手指点按
 settings-choice-buttonareas = 在角落点按
 settings-choice-accel-flat = 无加速
 settings-choice-accel-adaptive = 自适应
-settings-choice-lid-auto = 自动决定
-settings-choice-lid-lock = 锁定屏幕
-settings-choice-lid-disable-internal = 关闭内建显示器
+settings-choice-lid-auto = 睡眠
+settings-choice-lid-lock = 锁定并睡眠
+settings-choice-lid-disable-internal = 保持运行
 settings-choice-power-ignore = 不执行任何操作
 settings-choice-power-lock = 锁定屏幕
 settings-choice-power-suspend = 睡眠

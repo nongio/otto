@@ -324,6 +324,7 @@ settings-sound-no-cards = Aucune carte son
 settings-manage-lid-switch = Gérer le capot
 settings-manage-lid-switch-detail = Otto met en veille à la fermeture du capot au lieu de logind
 settings-on-lid-close = À la fermeture du capot
+settings-on-lid-close-detail = Avec un écran externe ou une connexion à distance, l’ordinateur ne se met pas en veille
 settings-on-power-button = À l’appui sur le bouton d’alimentation
 
 
@@ -560,9 +561,9 @@ settings-choice-clickfinger = Cliquer avec les doigts
 settings-choice-buttonareas = Cliquer dans les coins
 settings-choice-accel-flat = Vitesse constante
 settings-choice-accel-adaptive = Vitesse selon le mouvement
-settings-choice-lid-auto = Décider automatiquement
-settings-choice-lid-lock = Verrouiller l’écran
-settings-choice-lid-disable-internal = Éteindre l’écran intégré
+settings-choice-lid-auto = Veille
+settings-choice-lid-lock = Verrouillage et veille
+settings-choice-lid-disable-internal = Sans veille
 settings-choice-power-ignore = Ne rien faire
 settings-choice-power-lock = Verrouiller l’écran
 settings-choice-power-suspend = Mettre en veille

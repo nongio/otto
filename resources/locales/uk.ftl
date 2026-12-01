@@ -325,6 +325,7 @@ settings-sound-no-cards = Немає звукових карт
 settings-manage-lid-switch = Керувати перемикачем кришки
 settings-manage-lid-switch-detail = Otto присипляє систему при закритті кришки замість logind
 settings-on-lid-close = Коли кришку закрито
+settings-on-lid-close-detail = Із зовнішнім дисплеєм або віддаленим підключенням комп'ютер не засинає
 settings-on-power-button = Коли натиснуто кнопку живлення
 
 
@@ -567,9 +568,9 @@ settings-choice-clickfinger = Натискання пальцями
 settings-choice-buttonareas = Натискання в кутах
 settings-choice-accel-flat = Стала швидкість
 settings-choice-accel-adaptive = Швидкість залежить від руху
-settings-choice-lid-auto = Визначати автоматично
-settings-choice-lid-lock = Блокувати екран
-settings-choice-lid-disable-internal = Вимикати вбудований дисплей
+settings-choice-lid-auto = Сон
+settings-choice-lid-lock = Блокування й сон
+settings-choice-lid-disable-internal = Продовжувати роботу
 settings-choice-power-ignore = Нічого не робити
 settings-choice-power-lock = Блокувати екран
 settings-choice-power-suspend = Присипляти

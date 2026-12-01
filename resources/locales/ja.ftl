@@ -320,6 +320,7 @@ settings-sound-no-cards = サウンドカードがありません
 settings-manage-lid-switch = ふたの開閉を管理
 settings-manage-lid-switch-detail = ふたを閉じたとき、logindではなくOttoがスリープさせます
 settings-on-lid-close = ふたを閉じたとき
+settings-on-lid-close-detail = 外部ディスプレイやリモート接続があるときはスリープしません
 settings-on-power-button = 電源ボタンを押したとき
 
 
@@ -553,9 +554,9 @@ settings-choice-clickfinger = 指の本数でクリック
 settings-choice-buttonareas = 隅の領域でクリック
 settings-choice-accel-flat = 一定の速度
 settings-choice-accel-adaptive = 動きに応じた速度
-settings-choice-lid-auto = 自動的に判断
-settings-choice-lid-lock = 画面をロック
-settings-choice-lid-disable-internal = 内蔵ディスプレイをオフ
+settings-choice-lid-auto = スリープ
+settings-choice-lid-lock = ロックしてスリープ
+settings-choice-lid-disable-internal = 動作を続ける
 settings-choice-power-ignore = 何もしない
 settings-choice-power-lock = 画面をロック
 settings-choice-power-suspend = スリープ

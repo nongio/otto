@@ -324,6 +324,7 @@ settings-sound-no-cards = Nenhuma placa de som
 settings-manage-lid-switch = Controlar o interruptor da tampa
 settings-manage-lid-switch-detail = O Otto suspende ao fechar a tampa em vez do logind
 settings-on-lid-close = Ao fechar a tampa
+settings-on-lid-close-detail = Com um monitor externo ou uma conexão remota, o computador continua ligado
 settings-on-power-button = Ao pressionar o botão de energia
 
 
@@ -560,9 +561,9 @@ settings-choice-clickfinger = Clicar com os dedos
 settings-choice-buttonareas = Clicar nos cantos
 settings-choice-accel-flat = Velocidade constante
 settings-choice-accel-adaptive = Velocidade acompanha o movimento
-settings-choice-lid-auto = Decidir automaticamente
-settings-choice-lid-lock = Bloquear a tela
-settings-choice-lid-disable-internal = Desligar o monitor integrado
+settings-choice-lid-auto = Repousar
+settings-choice-lid-lock = Bloquear e repousar
+settings-choice-lid-disable-internal = Manter ligado
 settings-choice-power-ignore = Não fazer nada
 settings-choice-power-lock = Bloquear a tela
 settings-choice-power-suspend = Suspender

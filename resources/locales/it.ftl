@@ -324,6 +324,7 @@ settings-sound-no-cards = Nessuna scheda audio
 settings-manage-lid-switch = Gestisci la chiusura del coperchio
 settings-manage-lid-switch-detail = Otto sospende alla chiusura del coperchio al posto di logind
 settings-on-lid-close = Alla chiusura del coperchio
+settings-on-lid-close-detail = Con un monitor esterno o una connessione remota il computer resta attivo
 settings-on-power-button = Alla pressione del pulsante di accensione
 
 
@@ -560,9 +561,9 @@ settings-choice-clickfinger = Clic con le dita
 settings-choice-buttonareas = Clic negli angoli
 settings-choice-accel-flat = Velocità costante
 settings-choice-accel-adaptive = Velocità in base al movimento
-settings-choice-lid-auto = Decisione automatica
-settings-choice-lid-lock = Blocca lo schermo
-settings-choice-lid-disable-internal = Spegni il monitor integrato
+settings-choice-lid-auto = Stop
+settings-choice-lid-lock = Blocca e metti in stop
+settings-choice-lid-disable-internal = Resta attivo
 settings-choice-power-ignore = Non fare nulla
 settings-choice-power-lock = Blocca lo schermo
 settings-choice-power-suspend = Sospendi

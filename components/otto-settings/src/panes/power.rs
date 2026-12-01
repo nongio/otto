@@ -21,8 +21,9 @@ pub fn build() -> Pane {
                 .id("power_management.manage_lid_switch"),
                 Row::new(
                     otto_kit::t!("settings-on-lid-close"),
-                    Control::Select("Automatic".into()),
+                    Control::Select("Sleep".into()),
                 )
+                .detail(otto_kit::t!("settings-on-lid-close-detail"))
                 .id("power_management.on_lid_close"),
                 Row::new(
                     otto_kit::t!("settings-on-power-button"),
@@ -44,7 +45,7 @@ pub fn build() -> Pane {
                     "power_management.ac.suspend",
                     "power_management.ac.hibernate",
                 ],
-                ["0", "600", "0", "0"],
+                [0, 600, 0, 0],
             ),
             idle_group(
                 otto_kit::t!("settings-group-on-battery"),
@@ -54,7 +55,7 @@ pub fn build() -> Pane {
                     "power_management.battery.suspend",
                     "power_management.battery.hibernate",
                 ],
-                ["0", "300", "900", "0"],
+                [0, 300, 900, 0],
             ),
         ],
     }
@@ -62,43 +63,43 @@ pub fn build() -> Pane {
 
 /// One power source's idle timeouts: lock, screen off, suspend, hibernate.
 ///
-/// Pop-ups of intervals rather than sliders: a slider sends a change per
-/// pointer motion, and a change to the lock timeout asks for the password.
-/// The menu keeps the current value even when it is not one it offers.
+/// Stepped sliders (see `crate::stepped`): a few stops from a minute to three
+/// hours, then Never. A drag on the lock row, which asks for the password, is
+/// sent once, on release.
 ///
-/// `defaults` are each row's value, in seconds, until the compositor answers
-/// with the real one: the compositor's defaults for that power source.
+/// `defaults` are each row's seconds until the compositor answers with the
+/// real ones: the compositor's defaults for that power source.
 fn idle_group(
     title: &'static str,
     [lock, screen_off, suspend, hibernate]: [&'static str; 4],
-    [lock_default, screen_off_default, suspend_default, hibernate_default]: [&'static str; 4],
+    [lock_default, screen_off_default, suspend_default, hibernate_default]: [u32; 4],
 ) -> crate::model::Group {
+    let slider = |seconds: u32| {
+        let stops = crate::stepped::stops(lock).expect("the idle timeouts are stepped");
+        crate::stepped::control(stops, seconds)
+    };
     group(
         title,
         vec![
             // Whether the session locks at all is protected; the row says so.
             asks_for_password(
-                Row::new(
-                    otto_kit::t!("settings-lock-after"),
-                    Control::Select(lock_default.into()),
-                )
-                .id(lock),
+                Row::new(otto_kit::t!("settings-lock-after"), slider(lock_default)).id(lock),
             ),
             Row::new(
                 otto_kit::t!("settings-screen-off-after"),
-                Control::Select(screen_off_default.into()),
+                slider(screen_off_default),
             )
             .id(screen_off),
             Row::new(
                 otto_kit::t!("settings-suspend-after"),
-                Control::Select(suspend_default.into()),
+                slider(suspend_default),
             )
             .id(suspend),
             // The idle count stops while the machine sleeps, so a hibernate
             // that comes after the suspend never fires.
             Row::new(
                 otto_kit::t!("settings-hibernate-after"),
-                Control::Select(hibernate_default.into()),
+                slider(hibernate_default),
             )
             .detail(otto_kit::t!("settings-hibernate-after-detail"))
             .id(hibernate),

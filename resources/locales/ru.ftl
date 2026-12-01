@@ -324,6 +324,7 @@ settings-sound-no-cards = Нет звуковых карт
 settings-manage-lid-switch = Обрабатывать закрытие крышки
 settings-manage-lid-switch-detail = Otto переводит систему в спящий режим при закрытии крышки вместо logind
 settings-on-lid-close = При закрытии крышки
+settings-on-lid-close-detail = С внешним дисплеем или удалённым подключением компьютер не засыпает
 settings-on-power-button = При нажатии кнопки питания
 
 
@@ -566,9 +567,9 @@ settings-choice-clickfinger = Нажатие пальцами
 settings-choice-buttonareas = Нажатие в углах
 settings-choice-accel-flat = Постоянная скорость
 settings-choice-accel-adaptive = Скорость зависит от движения
-settings-choice-lid-auto = Решать автоматически
-settings-choice-lid-lock = Заблокировать экран
-settings-choice-lid-disable-internal = Отключить встроенный дисплей
+settings-choice-lid-auto = Сон
+settings-choice-lid-lock = Блокировка и сон
+settings-choice-lid-disable-internal = Продолжать работу
 settings-choice-power-ignore = Ничего не делать
 settings-choice-power-lock = Заблокировать экран
 settings-choice-power-suspend = Перейти в спящий режим

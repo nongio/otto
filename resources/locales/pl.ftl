@@ -324,6 +324,7 @@ settings-sound-no-cards = Brak kart dźwiękowych
 settings-manage-lid-switch = Obsługuj przełącznik pokrywy
 settings-manage-lid-switch-detail = Otto usypia po zamknięciu pokrywy zamiast logind
 settings-on-lid-close = Po zamknięciu pokrywy
+settings-on-lid-close-detail = Z ekranem zewnętrznym lub połączeniem zdalnym komputer nie zasypia
 settings-on-power-button = Po naciśnięciu przycisku zasilania
 
 
@@ -566,9 +567,9 @@ settings-choice-clickfinger = Klikanie palcami
 settings-choice-buttonareas = Klikanie w rogach
 settings-choice-accel-flat = Stała prędkość
 settings-choice-accel-adaptive = Prędkość zależna od ruchu
-settings-choice-lid-auto = Decyduj automatycznie
-settings-choice-lid-lock = Zablokuj ekran
-settings-choice-lid-disable-internal = Wyłącz wbudowany ekran
+settings-choice-lid-auto = Uśpij
+settings-choice-lid-lock = Zablokuj i uśpij
+settings-choice-lid-disable-internal = Nie usypiaj
 settings-choice-power-ignore = Nic nie rób
 settings-choice-power-lock = Zablokuj ekran
 settings-choice-power-suspend = Uśpij

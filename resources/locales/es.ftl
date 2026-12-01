@@ -324,6 +324,7 @@ settings-sound-no-cards = No hay tarjetas de sonido
 settings-manage-lid-switch = Gestionar el interruptor de la tapa
 settings-manage-lid-switch-detail = Otto suspende al cerrar la tapa en lugar de logind
 settings-on-lid-close = Al cerrar la tapa
+settings-on-lid-close-detail = Con una pantalla externa o una conexión remota, el equipo no entra en reposo
 settings-on-power-button = Al pulsar el botón de encendido
 
 
@@ -560,9 +561,9 @@ settings-choice-clickfinger = Pulsar con los dedos
 settings-choice-buttonareas = Pulsar en las esquinas
 settings-choice-accel-flat = Velocidad constante
 settings-choice-accel-adaptive = Velocidad según el movimiento
-settings-choice-lid-auto = Decidir automáticamente
-settings-choice-lid-lock = Bloquear la pantalla
-settings-choice-lid-disable-internal = Apagar la pantalla integrada
+settings-choice-lid-auto = Reposo
+settings-choice-lid-lock = Bloqueo y reposo
+settings-choice-lid-disable-internal = Sin reposo
 settings-choice-power-ignore = No hacer nada
 settings-choice-power-lock = Bloquear la pantalla
 settings-choice-power-suspend = Suspender

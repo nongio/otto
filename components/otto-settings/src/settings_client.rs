@@ -173,6 +173,9 @@ struct Store {
     schema: HashMap<String, Desc>,
     values: HashMap<String, Value>,
     overridden: HashSet<String>,
+    /// A value shown but not yet sent: a slider on a setting that asks for
+    /// the password follows the pointer here, and is sent once, on release.
+    previews: HashMap<String, Value>,
 }
 
 static STORE: OnceLock<RwLock<Store>> = OnceLock::new();
@@ -189,7 +192,29 @@ pub fn is_online() -> bool {
 
 /// The current value of a setting, if the compositor served one.
 pub fn value(id: &str) -> Option<Value> {
-    store().read().ok()?.values.get(id).cloned()
+    let store = store().read().ok()?;
+    store
+        .previews
+        .get(id)
+        .or_else(|| store.values.get(id))
+        .cloned()
+}
+
+/// Show `value` for `id` without sending it — see [`Store::previews`].
+pub fn preview(id: &str, value: Value) {
+    if let Ok(mut store) = store().write() {
+        store.previews.insert(id.to_string(), value);
+    }
+}
+
+/// The value previewed for `id`, if any.
+pub fn previewed(id: &str) -> Option<Value> {
+    store().read().ok()?.previews.get(id).cloned()
+}
+
+/// Drop the preview for `id`, so the stored value shows again.
+pub fn take_preview(id: &str) -> Option<Value> {
+    store().write().ok()?.previews.remove(id)
 }
 
 /// Whether this session has changed a setting that is waiting on a restart.
@@ -208,6 +233,10 @@ pub fn is_pending_restart(id: &str) -> bool {
 /// and a detent at the default lets the value land exactly back on it — the
 /// one position a user is most likely to be aiming for.
 pub fn snap(id: &str, raw: f32) -> f32 {
+    // A stepped slider's value is the index of a stop.
+    if let Some(stops) = crate::stepped::stops(id) {
+        return raw.round().clamp(0.0, (stops.len() - 1) as f32);
+    }
     let store = STORE.get_or_init(Default::default).read().unwrap();
     let Some(desc) = store.schema.get(id) else {
         return raw;
@@ -238,18 +267,10 @@ pub fn snap(id: &str, raw: f32) -> f32 {
 /// holding the configuration token, so hit-testing and `Set` are unaffected.
 pub fn display_choice(id: &str, value: &str) -> String {
     let store = STORE.get_or_init(Default::default).read().unwrap();
-    let shown = match store.schema.get(id) {
+    match store.schema.get(id) {
         Some(desc) => desc.display(value),
         None => value.to_string(),
-    };
-    // A value the schema has no name for, which this app can name — an
-    // interval in seconds, shown as minutes.
-    if shown == value {
-        if let Some(label) = crate::discovery::label_for(id, value) {
-            return label;
-        }
     }
-    shown
 }
 
 /// Whether a change to `id` waits on the user's password. See [`Desc::sensitive`].
@@ -451,6 +472,11 @@ fn number_field(value: &OwnedValue) -> Option<f64> {
 /// Wrap a number as the schema declares it, so a slider bound to an `int`
 /// setting does not send a double and get refused.
 pub fn number_for(id: &str, value: f32) -> Value {
+    // A stepped slider's value is the index of a stop; the setting holds the
+    // stop's seconds.
+    if let Some(stops) = crate::stepped::stops(id) {
+        return Value::Int(crate::stepped::seconds_at(stops, value) as i32);
+    }
     match describe(id).map(|d| d.kind) {
         Some(Kind::Int) => Value::Int(value.round() as i32),
         _ => Value::Double(value as f64),

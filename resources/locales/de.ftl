@@ -323,6 +323,7 @@ settings-sound-no-cards = Keine Soundkarten
 settings-manage-lid-switch = Deckelschalter verwalten
 settings-manage-lid-switch-detail = Otto versetzt in den Ruhezustand statt logind
 settings-on-lid-close = Beim Schließen des Deckels
+settings-on-lid-close-detail = Mit externem Monitor oder Fernzugriff bleibt der Computer wach
 settings-on-power-button = Beim Drücken der Einschalttaste
 
 
@@ -559,9 +560,9 @@ settings-choice-clickfinger = Mit Fingern klicken
 settings-choice-buttonareas = In Ecken klicken
 settings-choice-accel-flat = Konstante Geschwindigkeit
 settings-choice-accel-adaptive = Geschwindigkeit folgt der Bewegung
-settings-choice-lid-auto = Automatisch entscheiden
-settings-choice-lid-lock = Bildschirm sperren
-settings-choice-lid-disable-internal = Internen Monitor ausschalten
+settings-choice-lid-auto = Ruhezustand
+settings-choice-lid-lock = Sperren und Ruhezustand
+settings-choice-lid-disable-internal = Weiterlaufen
 settings-choice-power-ignore = Nichts tun
 settings-choice-power-lock = Bildschirm sperren
 settings-choice-power-suspend = Ruhezustand

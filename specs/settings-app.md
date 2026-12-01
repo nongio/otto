@@ -566,12 +566,19 @@ search is scrolled into view. The panes are:
   interface-sound rows.
 - **Power** — lid switch handling, power button action, how the sleep buttons
   sleep, and the idle timeouts in two groups, *Plugged in* and *On battery*:
-  *Lock screen*, *Turn screen off*, *Suspend* and *Hibernate*, each a choice of
-  durations from 1 minute to 3 hours, or *Never*, plus whatever value is set
-  now if it is not one of them. The *Hibernate* rows say that they only fire
-  when they come before *Suspend*, because the idle count stops while the
-  machine sleeps. The *Lock screen* rows ask for the password, like the other
-  settings that decide whether the session locks.
+  *Lock screen*, *Turn screen off*, *Suspend* and *Hibernate*, each a stepped
+  slider with ticks: 1, 2, 5, 10, 15 and 30 minutes, 1, 2 and 3 hours, then
+  *Never* at the far end. The readout beside it names the stop, and keeps one
+  width so the track does not move. A value written by hand shows at the
+  nearest stop; the arrow keys move one stop. The *Hibernate* rows say that
+  they only fire when they come before *Suspend*, because the idle count stops
+  while the machine sleeps. The *Lock screen* rows ask for the password, like
+  the other settings that decide whether the session locks; a drag on one
+  moves the knob without asking and sends the value once, on release, so a
+  drag is one prompt.
+- On the same pane, *When the lid closes* offers *Sleep*, *Lock and sleep* and
+  *Keep running* (`auto`, `lock`, `disable_internal_screen`), with a hint that
+  the machine stays awake with an external display or a remote viewer.
 - **Lock & Login** — whether a suspend locks first, which locker runs the lock screen,
   which greeter runs the login screen. *Start at login* edits `[[exec_once]]`
   in the writable configuration directly, keeping the rest of the file. A

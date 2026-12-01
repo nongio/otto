@@ -24,6 +24,7 @@ mod pulse;
 mod settings_client;
 mod sheet;
 mod sidebar_search;
+mod stepped;
 mod theme_preview;
 mod view;
 mod wallpaper_preview;
@@ -926,6 +927,9 @@ fn apply(id: &str, value: settings_client::Value) {
             .name("confirm-set".into())
             .spawn(move || {
                 report(&owned, settings_client::set(&owned, value));
+                // Whatever a drag previewed is now either the stored value
+                // or refused; either way the store has the truth.
+                settings_client::take_preview(&owned);
                 settings_client::request_redraw();
             });
         if let Err(err) = spawned {
@@ -934,6 +938,18 @@ fn apply(id: &str, value: settings_client::Value) {
         return;
     }
     report(id, settings_client::set(id, value));
+}
+
+/// A press or drag on a control. Applied at once — except a drag on a
+/// setting that asks for the password, which is only shown until release,
+/// so that one drag is one prompt rather than one per stop crossed.
+fn apply_or_preview(id: &str, value: settings_client::Value, dragging: bool) {
+    if dragging && settings_client::is_sensitive(id) {
+        settings_client::preview(id, value);
+        settings_client::request_redraw();
+    } else {
+        apply(id, value);
+    }
 }
 
 fn report(id: &str, outcome: settings_client::SetOutcome) {
@@ -1885,11 +1901,17 @@ impl SettingsApp {
                 // 0.05 s. A setting served without a step falls back to a
                 // twentieth of the range: fine enough to land on a value,
                 // coarse enough to cross the track without holding the key.
-                let increment = settings_client::describe(id)
-                    .and_then(|desc| desc.step)
-                    .filter(|step| *step > 0.0)
-                    .map(|step| step as f32)
-                    .unwrap_or((max - min) / 20.0);
+                // A stepped slider's value is a stop's index: one press, one
+                // stop.
+                let increment = if stepped::stops(id).is_some() {
+                    1.0
+                } else {
+                    settings_client::describe(id)
+                        .and_then(|desc| desc.step)
+                        .filter(|step| *step > 0.0)
+                        .map(|step| step as f32)
+                        .unwrap_or((max - min) / 20.0)
+                };
                 let moved = settings_client::snap(id, value + step * increment).clamp(min, max);
                 if moved == value {
                     return false;
@@ -2939,7 +2961,7 @@ impl App for SettingsApp {
                                     .unwrap_or_else(|| toggle::knob_fraction_for(!on));
                                 flips.insert(hit.id, toggle::Flip::start(current, on));
                             }
-                            apply(hit.id, hit.value);
+                            apply_or_preview(hit.id, hit.value, hit.draggable);
                             *dragging.lock().unwrap() = hit.draggable.then(|| hit.id.to_string());
                             mark_pane_dirty(&pane_dirty);
                         }
@@ -2948,7 +2970,14 @@ impl App for SettingsApp {
                         if let Some(pane) = pane.borrow_mut().as_mut() {
                             pane.pointer_up();
                         }
-                        *dragging.lock().unwrap() = None;
+                        // A slider on a setting that asks for the password
+                        // was only previewed while it moved: it is sent now,
+                        // once, for one password prompt.
+                        if let Some(id) = dragging.lock().unwrap().take() {
+                            if let Some(value) = settings_client::previewed(&id) {
+                                apply(&id, value);
+                            }
+                        }
                         panes::startup::end_drag();
 
                         // A button acts here, not on the press — and only if
@@ -3071,7 +3100,7 @@ impl App for SettingsApp {
                                 &hovered_preview,
                             );
                             if let Some(value) = settings.drag_value(&id, x) {
-                                apply(&id, value);
+                                apply_or_preview(&id, value, true);
                                 mark_pane_dirty(&pane_dirty);
                             }
                         }
