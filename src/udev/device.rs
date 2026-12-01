@@ -689,6 +689,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 last_vblank: None,
                 frame_period_us: 0.0,
                 frame_scheduled: false,
+                powered_off: false,
                 seen_redraw_gen: 0,
                 continuous_frames: false,
                 has_rendered_once: false,
@@ -754,6 +755,12 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             device.surfaces.insert(crtc, surface_data);
 
             self.schedule_initial_render(node, crtc, self.handle.clone());
+        }
+
+        // A display plugged in while the screens are off for idle stays dark
+        // with the rest until input.
+        if !self.output_lit(&output) {
+            self.apply_output_power(&output);
         }
 
         // A restored output brings its lock surface back with it, and the mode
@@ -905,6 +912,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 .cloned();
 
             if let Some(output) = output {
+                self.output_power_manager.output_removed(&output);
                 self.workspaces.unmap_output(&output);
                 // Re-pack the remaining outputs and shrink the scene root /
                 // fallback composite back to their union.

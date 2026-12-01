@@ -287,6 +287,11 @@ pub struct Otto<BackendData: Backend + 'static> {
     /// saying "don't consider the session idle" (a video playing, a
     /// presentation). Consulted by auto-lock; see `Otto::idle_inhibited`.
     pub idle_inhibitors: HashSet<WlSurface>,
+    /// `ext-idle-notify-v1`: tells idle daemons (swayidle, hypridle) when the
+    /// user has been away for the time they asked about — see `crate::idle`.
+    pub idle_notifier_state: smithay::wayland::idle_notify::IdleNotifierState<Self>,
+    /// `wlr-output-power-management-v1` — see `output_power.rs`.
+    pub output_power_manager: output_power::OutputPowerManagerState,
     /// The window the pointer last scrolled, and when.
     ///
     /// A window being scrolled is being used, whether or not it holds
@@ -547,6 +552,7 @@ pub mod gamma_control;
 pub mod input_method_handler;
 pub mod kde_appmenu;
 pub mod logout;
+pub mod output_power;
 pub mod screencopy;
 pub mod seat_handler;
 pub mod security_context_handler;
@@ -676,12 +682,37 @@ impl<BackendData: Backend + 'static> smithay::wayland::idle_inhibit::IdleInhibit
 {
     fn inhibit(&mut self, surface: WlSurface) {
         self.idle_inhibitors.insert(surface);
+        self.sync_idle_notifier_inhibited();
     }
 
     fn uninhibit(&mut self, surface: WlSurface) {
         self.idle_inhibitors.remove(&surface);
+        self.sync_idle_notifier_inhibited();
     }
 }
+
+impl<BackendData: Backend + 'static> smithay::wayland::idle_notify::IdleNotifierHandler
+    for Otto<BackendData>
+{
+    fn idle_notifier_state(
+        &mut self,
+    ) -> &mut smithay::wayland::idle_notify::IdleNotifierState<Self> {
+        &mut self.idle_notifier_state
+    }
+}
+
+// wlr-output-power-management-v1: clients powering displays off and on.
+smithay::reexports::wayland_server::delegate_global_dispatch!(@<BackendData: Backend + 'static> Otto<BackendData>: [
+    smithay::reexports::wayland_protocols_wlr::output_power_management::v1::server::zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1: ()
+] => output_power::OutputPowerManagerState);
+
+smithay::reexports::wayland_server::delegate_dispatch!(@<BackendData: Backend + 'static> Otto<BackendData>: [
+    smithay::reexports::wayland_protocols_wlr::output_power_management::v1::server::zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1: ()
+] => output_power::OutputPowerManagerState);
+
+smithay::reexports::wayland_server::delegate_dispatch!(@<BackendData: Backend + 'static> Otto<BackendData>: [
+    smithay::reexports::wayland_protocols_wlr::output_power_management::v1::server::zwlr_output_power_v1::ZwlrOutputPowerV1: smithay::reexports::wayland_server::protocol::wl_output::WlOutput
+] => output_power::OutputPowerManagerState);
 
 // Gamma control protocol delegation
 smithay::reexports::wayland_server::delegate_global_dispatch!(@<BackendData: Backend + 'static> Otto<BackendData>: [
@@ -961,6 +992,17 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             );
         let idle_inhibit_manager_state =
             smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Self>(&dh);
+        // Whether the user is at the keyboard is not an app's business: a
+        // sandboxed client is not offered `ext-idle-notify-v1`. smithay's
+        // constructor takes no filter; its global is swapped for one that
+        // carries it.
+        let idle_notifier_state =
+            smithay::wayland::idle_notify::IdleNotifierState::<Self>::new(&dh, handle.clone());
+        dh.remove_global::<Self>(idle_notifier_state.global());
+        dh.create_global::<Self, smithay::reexports::wayland_protocols::ext::idle_notify::v1::server::ext_idle_notifier_v1::ExtIdleNotifierV1, _>(
+            2,
+            UnsandboxedOnly(smithay::wayland::GlobalData),
+        );
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
         let data_control_state =
@@ -1009,6 +1051,10 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
 
         // Register gamma control global
         dh.create_global::<Self, gamma_control::gen::zwlr_gamma_control_manager_v1::ZwlrGammaControlManagerV1, _>(
+            1,
+            (),
+        );
+        dh.create_global::<Self, smithay::reexports::wayland_protocols_wlr::output_power_management::v1::server::zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1, _>(
             1,
             (),
         );
@@ -1192,6 +1238,8 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             session_lock_manager_state,
             idle_inhibit_manager_state,
             idle_inhibitors: HashSet::new(),
+            idle_notifier_state,
+            output_power_manager: Default::default(),
             pointer_interaction: None,
             frame_callback_log: Default::default(),
             lock_state: crate::lock::LockState::Unlocked,
@@ -3109,10 +3157,17 @@ pub trait Backend {
     /// Only a backend that owns the input devices has anything to do; under
     /// a host compositor the host owns the LEDs.
     fn update_keyboard_leds(&mut self, _led_state: smithay::input::keyboard::LedState) {}
-    /// Power the displays off or back on for the idle `screen_off` stage,
-    /// keeping every output and its state. Only a backend that drives the
-    /// displays has anything to do; nested in a host, the host owns them.
-    fn set_screens_powered(&mut self, _on: bool) {}
+    /// Whether this backend can power `output`'s display off and on. Only
+    /// one that drives the displays can; nested in a host, the host owns
+    /// them, and a virtual output has no display.
+    fn can_power_output(&self, _output: &Output) -> bool {
+        false
+    }
+    /// Power `output`'s display off or back on, keeping the output and its
+    /// state. Returns whether anything changed.
+    fn set_output_powered(&mut self, _output: &Output, _on: bool) -> bool {
+        false
+    }
     /// Invalidate any pre-computed (vblank-prefetched) scene update. Called
     /// on client commits: a commit can create scene layers (e.g. a popup)
     /// AFTER the prefetch ran, and drawing from the stale prefetch renders

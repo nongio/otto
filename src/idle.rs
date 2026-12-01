@@ -154,11 +154,26 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         if self.idle.configured && (had_fired || self.idle.timer.is_none()) {
             self.arm_idle_timer();
         }
+        // Clients watching for idleness (`ext-idle-notify-v1`: swayidle,
+        // hypridle) are told the user is back. An inhibitor shown or hidden
+        // since is picked up here too: what is on screen changes with input.
+        self.sync_idle_notifier_inhibited();
+        let seat = self.seat.clone();
+        self.idle_notifier_state.notify_activity(&seat);
         if self.idle.screens_off {
             self.set_screens_powered(true);
             return true;
         }
         false
+    }
+
+    /// Tell `ext-idle-notify-v1` whether an inhibitor holds idleness off, by
+    /// the same rule the idle stages follow ([`Otto::idle_inhibited`]).
+    /// Called when an inhibitor comes or goes, on input, and when a stage
+    /// falls due.
+    pub fn sync_idle_notifier_inhibited(&mut self) {
+        let inhibited = !self.idle_inhibitors.is_empty() && self.idle_inhibited();
+        self.idle_notifier_state.set_is_inhibited(inhibited);
     }
 
     /// The timeouts in force: the current power source's, without the stages
@@ -277,6 +292,7 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
 
     /// The timer is due: fire whatever stages are, and sleep until the next.
     fn idle_tick(&mut self) -> TimeoutAction {
+        self.sync_idle_notifier_inhibited();
         // A client asking not to be considered idle (a video playing) holds
         // every stage off and restarts the clock, so the countdown runs from
         // when it stops, not from the last time the user touched anything.
@@ -335,8 +351,10 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         Outcome::Done
     }
 
-    /// Power the displays off or back on. Outputs, workspaces and clients are
-    /// left as they are; only scanout stops.
+    /// The idle `screen_off` stage: power every display off, or back on.
+    /// Outputs, workspaces and clients are left as they are; only scanout
+    /// stops. A display a client turned off
+    /// (`wlr-output-power-management-v1`) stays off either way.
     pub fn set_screens_powered(&mut self, on: bool) {
         if self.idle.screens_off != on {
             return;
@@ -344,11 +362,29 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         self.idle.screens_off = !on;
         if on {
             info!("screens back on");
+        }
+        let outputs: Vec<_> = self.workspaces.outputs().cloned().collect();
+        for output in &outputs {
+            self.apply_output_power(output);
+        }
+    }
+
+    /// Whether `output` should be lit: neither the idle `screen_off` stage
+    /// nor a client holds it off.
+    pub fn output_lit(&self, output: &smithay::output::Output) -> bool {
+        !self.idle.screens_off && !self.output_power_manager.off_by_client(output)
+    }
+
+    /// Bring `output`'s display in line with [`Otto::output_lit`], and tell
+    /// the clients controlling its power.
+    pub fn apply_output_power(&mut self, output: &smithay::output::Output) {
+        let lit = self.output_lit(output);
+        if self.backend_data.set_output_powered(output, lit) && lit {
             // The planes come back empty and nothing in the scene moved while
             // they were off, so the first frame has to be a complete one.
             self.damage_whole_scene();
         }
-        self.backend_data.set_screens_powered(on);
+        self.output_power_manager.send_mode(output, lit);
     }
 
     /// Whether a remote client is consuming the session's frames: a portal

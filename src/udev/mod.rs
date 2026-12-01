@@ -85,6 +85,22 @@ impl<A: RendererApi> smithay::wayland::drm_syncobj::DrmSyncobjHandler for Otto<U
     }
 }
 
+impl<A: RendererApi> UdevData<A> {
+    /// The DRM surface scanning `output` out, if it is one of ours.
+    fn surface_for_output(&self, output: &Output) -> Option<&types::SurfaceData> {
+        let id = output.user_data().get::<UdevOutputId>()?;
+        self.backends.get(&id.device_id)?.surfaces.get(&id.crtc)
+    }
+
+    fn surface_for_output_mut(&mut self, output: &Output) -> Option<&mut types::SurfaceData> {
+        let id = output.user_data().get::<UdevOutputId>()?;
+        self.backends
+            .get_mut(&id.device_id)?
+            .surfaces
+            .get_mut(&id.crtc)
+    }
+}
+
 impl<A: RendererApi> Backend for UdevData<A> {
     const HAS_RELATIVE_MOTION: bool = true;
     const HAS_GESTURES: bool = true;
@@ -107,12 +123,8 @@ impl<A: RendererApi> Backend for UdevData<A> {
     }
 
     fn reset_buffers(&mut self, output: &Output) {
-        if let Some(id) = output.user_data().get::<UdevOutputId>() {
-            if let Some(gpu) = self.backends.get_mut(&id.device_id) {
-                if let Some(surface) = gpu.surfaces.get_mut(&id.crtc) {
-                    surface.compositor.reset_buffers();
-                }
-            }
+        if let Some(surface) = self.surface_for_output_mut(output) {
+            surface.compositor.reset_buffers();
         }
     }
 
@@ -159,27 +171,34 @@ impl<A: RendererApi> Backend for UdevData<A> {
         self.redraw_generation
             .fetch_add(1, std::sync::atomic::Ordering::Release);
     }
-    fn set_screens_powered(&mut self, on: bool) {
-        for backend in self.backends.values_mut() {
-            for surface in backend.surfaces.values_mut() {
-                if on {
-                    // The CRTC comes back with the next commit; that frame
-                    // has to carry everything, not the damage since the last.
-                    if let Err(err) = surface.compositor.surface().reset_state() {
-                        tracing::warn!("Failed to reset drm surface state: {}", err);
-                    }
-                    surface.compositor.reset_buffers();
-                } else if let Err(err) = surface.compositor.clear() {
-                    tracing::warn!("Failed to power a display off: {}", err);
-                }
-                // Off, no vblank is coming for a frame in flight; on, the
-                // redraw below has to find the surface idle to kick it.
-                surface.frame_scheduled = false;
-            }
+    fn can_power_output(&self, output: &Output) -> bool {
+        self.surface_for_output(output).is_some()
+    }
+    fn set_output_powered(&mut self, output: &Output, on: bool) -> bool {
+        let Some(surface) = self.surface_for_output_mut(output) else {
+            return false;
+        };
+        if surface.powered_off != on {
+            return false;
         }
+        surface.powered_off = !on;
+        if on {
+            // The CRTC comes back with the next commit; that frame has to
+            // carry everything, not the damage since the last.
+            if let Err(err) = surface.compositor.surface().reset_state() {
+                tracing::warn!("Failed to reset drm surface state: {}", err);
+            }
+            surface.compositor.reset_buffers();
+        } else if let Err(err) = surface.compositor.clear() {
+            tracing::warn!("Failed to power a display off: {}", err);
+        }
+        // Off, no vblank is coming for a frame in flight; on, the redraw
+        // below has to find the surface idle to kick it.
+        surface.frame_scheduled = false;
         if on {
             self.request_redraw();
         }
+        true
     }
     fn reconfigure_input_devices(&mut self) {
         let config = crate::config::Config::current();
