@@ -1,7 +1,7 @@
 # Lid Switch & Power Management
 
 **Status:** draft
-**Related specs:** [multi-output.md](./multi-output.md), [rdp-bridge.md](./rdp-bridge.md), [screenshare.md](./screenshare.md)
+**Related specs:** [multi-output.md](./multi-output.md), [rdp-bridge.md](./rdp-bridge.md), [screenshare.md](./screenshare.md), [lock-screen.md](./lock-screen.md), [settings-app.md](./settings-app.md)
 
 ## Summary
 
@@ -10,6 +10,10 @@ Otto owns the laptop lid switch: closing the lid disables the internal panel
 awake, suspends the system. Reopening the lid restores the panel to its exact
 pre-close arrangement. systemd-logind is expected to be configured with
 `HandleLidSwitch=ignore` so Otto can gate the suspend decision.
+
+Otto also owns the idle clock: after a stretch without input it locks the
+session, turns the screens off, suspends and hibernates, each after its own
+timeout, with one set of timeouts on AC power and another on battery.
 
 ## Goals
 
@@ -23,13 +27,23 @@ pre-close arrangement. systemd-logind is expected to be configured with
 - Reopening the lid restores the internal panel with its previous position,
   primary status, workspaces, windows, and dock — no visual difference from
   before the close.
+- An idle session locks, blanks its screens and goes to sleep on timeouts the
+  user sets, separately for AC power and for battery, with no idle daemon.
+- Plugging in or unplugging switches the set of timeouts at once, without
+  restarting the idle count.
 
 ## Non-Goals
 
-- Idle-timeout suspend / DPMS blanking (not implemented).
 - Migrating primary-only chrome (dock, app switcher) to another output while
   the panel is suspended.
-- Hibernate, hybrid sleep, or battery-level policies.
+- Hybrid sleep, and `suspend-then-hibernate` as an idle action (logind's
+  `HibernateDelaySec` already covers it for whoever configures it).
+- Battery-level policies ("hibernate at 5 %"): UPower's `CriticalPowerAction`
+  owns those.
+- Hibernating from the lid.
+- Idle detection beyond input and `idle-inhibit-unstable-v1`: a client that
+  plays video without taking an inhibitor is not detected.
+- Dimming before the screens go off.
 
 ## Behavior
 
@@ -45,6 +59,8 @@ Configuration (`[power_management]`):
 - `sleep` — `"suspend"` (default) or `"hibernate"`: how the sleep buttons
   sleep (see [Sleep buttons](#sleep-buttons)). The compositor only carries it;
   the clients read it from the config files.
+- `[power_management.ac]` and `[power_management.battery]` — the idle
+  timeouts, see [Idle](#idle).
 
 On lid close (`manage_lid_switch = true`):
 
@@ -98,6 +114,83 @@ On power button press:
 - `"suspend"` and `"shutdown"` delegate to logind (`systemctl suspend` /
   `systemctl poweroff`).
 
+## Idle
+
+Configuration, in seconds; `0` is never, and any other value below `30` is
+read as `30`:
+
+```toml
+[power_management.ac]
+lock = 0
+screen_off = 600
+suspend = 0
+hibernate = 0
+
+[power_management.battery]
+lock = 0
+screen_off = 300
+suspend = 900
+hibernate = 0
+```
+
+A key left out of a table takes the default above. The `ac` table applies on
+AC power, on a machine with no battery, and whenever the power source cannot
+be told; `battery` applies when UPower reports `OnBattery`.
+
+### The idle clock
+
+- The session is idle from the last keyboard, pointer, touch, tablet, switch or
+  gesture input, whatever the compositor goes on to do with it. Every stage
+  measures from that one moment.
+- A client holding an `idle-inhibit-unstable-v1` inhibitor holds off every
+  stage and restarts the clock, so the countdown runs from when it lets go.
+  Inhibitors count only while their surface is alive and on screen (see
+  [lock-screen.md](./lock-screen.md)).
+- Each stage fires once per idle stretch, at its timeout, in the order its
+  timeout falls. Input starts a new stretch.
+- Waking from sleep starts a new stretch: the machine does not lock, blank or
+  sleep again the moment it wakes.
+- Plugging in or unplugging switches to the other table at once without
+  restarting the clock: a stage whose new timeout has already passed fires
+  right away, unless it fired already in this stretch. Changing a timeout in
+  the configuration or in Settings re-arms the stages and does restart the
+  clock, so a value the user just shortened runs from the change.
+- The idle clock keeps no state that wakes the CPU more than once per stage:
+  between stages nothing runs.
+
+### The stages
+
+- **lock** launches the locker, the same path as the `lock` action (see
+  [lock-screen.md](./lock-screen.md)). Off in login mode: the greeter is the
+  screen.
+- **screen_off** powers every display off. Outputs stay advertised to clients
+  with their modes, positions and workspaces; nothing is torn down, and no
+  frame is drawn while they are off. The first input after it powers them back
+  on, and that input is consumed: the key or click that wakes the screens
+  reaches no client. An internal panel already off because the lid is closed
+  stays off. Nested backends (winit, x11) have no displays of their own, and
+  the stage does nothing there.
+- **suspend** and **hibernate** ask logind to sleep that way. Neither fires
+  while a remote client is consuming frames (the same rule as lid close,
+  below), nor in login mode, where logind's own idle policy applies.
+  Hibernate is skipped, with a warning in the log, when logind's
+  `CanHibernate` answers neither `yes` nor `challenge`.
+- The idle clock stops while the machine sleeps. So hibernate only fires as an
+  idle action when its timeout is shorter than suspend's, or suspend is never;
+  otherwise suspend fires first and hibernate never comes. Settings says so
+  under the hibernate row. Whoever wants a suspend that turns into a hibernate
+  configures logind's `HibernateDelaySec` and `suspend-then-hibernate`.
+- Lock before sleep still follows `lock.on_suspend` (see
+  [lock-screen.md](./lock-screen.md)), so an idle suspend wakes to the lock
+  screen without a separate lock timeout.
+
+### Migration
+
+`lock.auto_lock_timeout`, the single idle timeout Otto had before, is no
+longer documented or offered in Settings. A configuration that still sets it
+to a non-zero value, and sets `lock` in neither table, has it used as `lock`
+in both, with a warning in the log naming the new keys.
+
 ## Sleep buttons
 
 The login screen and the lock screen have a sleep button among their power
@@ -124,7 +217,7 @@ through `otto_kit::power`, interactively, so polkit decides and may ask.
 
 ## Constraints & Edge Cases
 
-- Suspending is delegated to logind (`systemctl suspend`); Otto does not
+- Suspending and hibernating are delegated to logind; Otto does not
   freeze itself. On resume the session pause/activate path revalidates DRM
   state.
 - Locking is launching the locker, which then asks for the lock — so in
@@ -152,8 +245,19 @@ through `otto_kit::power`, interactively, so polkit decides and may ask.
   a closed bag is a thermal hazard; remote workflows that need the machine
   awake keep it awake automatically (active client) or explicitly
   (`disable_internal_screen`).
+- The idle clock lives in the compositor rather than in an idle daemon: the
+  compositor already sees every input event and every inhibitor, and only it
+  can switch timeouts on a power change without restarting the count (an
+  external daemon has to be re-armed, which resets it).
+- Locking stays off by default, as it was; screen-off is on everywhere, and
+  suspend on battery only, so an unattended laptop does not drain flat.
+- Idle suspend uses the same notion of "a remote client is consuming frames"
+  as lid close, so a session being watched remotely never sleeps on a timer.
 
 ## Open Questions
+
+- Should screen-off also be offered to clients through
+  `wlr-output-power-management-v1`, so `wlopm` and similar tools work?
 
 - Should an *expected* remote session (RDP bridge running but no client
   connected yet) block suspend, so one can close the lid first and connect

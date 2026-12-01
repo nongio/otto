@@ -171,7 +171,8 @@ setting. Today these are reconciled with a changed configuration:
 - `keyboard_repeat_delay` and `keyboard_repeat_rate`, pushed to the seat's
   keyboard, and from there to every client — otto-kit applications repeat a
   held key themselves at the delay and rate the compositor last sent;
-- `lock.auto_lock_timeout`, by re-arming the idle timer against the new value.
+- the idle timeouts (`power_management.ac.*`, `power_management.battery.*`),
+  by re-arming the idle stages against the new values.
 - `search.folders`, `search.skip_code_repositories` and
   `search.index_removable_drives`, by pushing them to LocalSearch (see
   [Search](#search)).
@@ -179,8 +180,8 @@ setting. Today these are reconciled with a changed configuration:
 A second group applies live with no reconciliation at all, because the code
 acting on them reads the live configuration at the moment it acts: the sound
 settings (`audio.*`, read as each interface sound is played), the power
-settings (`power_management.*`, read as the lid closes or the power button is
-pressed) and the locker command and its arguments (`lock.locker_command`,
+settings other than the idle timeouts (`power_management.*`, read as the lid
+closes or the power button is pressed) and the locker command and its arguments (`lock.locker_command`,
 `lock.locker_args`, read when something asks for the session to be locked).
 These are `live` too. Reporting them as needing a restart would be as wrong as
 the opposite mistake: it puts a badge on a change that is already in force, and
@@ -563,8 +564,14 @@ search is scrolled into view. The panes are:
   plugged in shows up without reopening it. Volume runs to 100 %; something boosted past it shows at the
   end of the track. With no server answering, the pane says so and keeps the
   interface-sound rows.
-- **Power** — lid switch handling, power button action.
-- **Lock & Login** — automatic lock timeout, which locker runs the lock screen,
+- **Power** — lid switch handling, power button action, how the sleep buttons
+  sleep, and the idle timeouts in two groups, *Plugged in* and *On battery*:
+  *Lock screen*, *Turn screen off*, *Suspend* and *Hibernate*, each a choice of
+  durations from 1 minute to 3 hours, or *Never*. The *Hibernate* rows are
+  hidden when logind says the machine cannot hibernate. Under a *Hibernate* row
+  that comes at or after its group's *Suspend*, the detail says it will never
+  fire, because the idle count stops while the machine sleeps.
+- **Lock & Login** — which locker runs the lock screen,
   which greeter runs the login screen. *Start at login* edits `[[exec_once]]`
   in the writable configuration directly, keeping the rest of the file. A
   *Startup apps* pop-up writes `xdg_autostart` (Otto only, or Otto + XDG).

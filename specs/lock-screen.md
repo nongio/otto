@@ -143,30 +143,28 @@ user. Any other `ext-session-lock-v1` client works too.
 - `lock.locker_command` and `lock.locker_args` name that client, defaulting to
   `otto-lock`. `$OTTO_LOCKER_COMMAND` overrides both as a whitespace-separated
   argv, for testing uninstalled builds.
-- `lock.auto_lock_timeout` locks the session after that many seconds without
-  keyboard, pointer, touch or tablet input. `0`, the default, never locks on its
-  own. Every input event counts as activity, whatever the compositor goes on to
-  do with it; what a client does with the event does not.
+- The `lock` idle stage locks the session after that many seconds without
+  keyboard, pointer, touch or tablet input. It is set per power source, under
+  `[power_management.ac]` and `[power_management.battery]`; `0`, the default,
+  never locks on its own. The idle clock, its inhibitors and how timeouts are
+  re-armed are specified in [lid-power.md](./lid-power.md#idle). Every input
+  event counts as activity, whatever the compositor goes on to do with it; what
+  a client does with the event does not.
 - A client holding an `idle-inhibit-unstable-v1` inhibitor (a video player, a
   presentation) holds auto-lock off and restarts the countdown, so it runs from
   when playback stops rather than from the last keypress. Inhibitors are honored
-  only while their surface is alive and its window is not minimized — the
+  only while their surface is alive and on screen — its window not minimized
+  and on a workspace an output is showing, or a mapped layer surface. The
   protocol leaves that to the compositor because clients forget to drop them,
   and a stale one would disable locking for the session.
-- The check runs on the timer's tick, so an inhibitor released just after a tick
-  delays the lock by up to one further timeout.
 - Auto-lock takes the same path as the action: it launches the locker, which
-  asks for the lock. Because launching is not locking yet, the idle clock is
-  reset when the locker is launched, so a slow-starting locker is not launched
+  asks for the lock. Because launching is not locking yet, the stage counts as
+  fired once the locker is launched, so a slow-starting locker is not launched
   twice.
 - Auto-lock is off in login mode: the greeter *is* the screen, and there is no
   session behind it to hide.
-- Changing `lock.auto_lock_timeout` re-arms the timer rather than waiting for a
-  restart: a running timer keeps the interval it was armed with, and a session
-  that started with auto-lock off has no timer at all, so the source is dropped
-  and a new one armed against the new value — including when the new value is
-  `0`, which arms nothing. The idle clock restarts with it, so a timeout the
-  user has just shortened runs from the change rather than expiring on the spot.
+- `lock.auto_lock_timeout`, the setting this replaces, is still read as a
+  migration (see [lid-power.md](./lid-power.md#migration)).
 - Launching the locker is the only mechanism; anything else that wants to lock
   (a suspend hook, an external idle daemon) runs the same command.
 
