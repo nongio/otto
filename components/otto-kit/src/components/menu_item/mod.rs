@@ -11,7 +11,7 @@ pub use data::{
 pub use group::MenuItemGroup;
 pub use renderer::{
     slider_layout, slider_readout, MenuItemRenderer, SliderLayout, CHECK_GUTTER, PICKER_WIDTH,
-    TRAILING_CHECK,
+    SWITCH_GAP, SWITCH_HEIGHT, SWITCH_WIDTH, TRAILING_CHECK,
 };
 pub use style::MenuItemStyle;
 

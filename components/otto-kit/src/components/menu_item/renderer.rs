@@ -6,6 +6,11 @@ use skia_safe::{Canvas, Font, Paint, Point, RRect, Rect};
 
 /// Room before a toggle's label for its check.
 pub const CHECK_GUTTER: f32 = 16.0;
+/// A menu switch's size: the toggle's 40×24 scaled to sit in a 23pt row.
+pub const SWITCH_WIDTH: f32 = 26.0;
+pub const SWITCH_HEIGHT: f32 = 16.0;
+/// The least room between a label and the switch after it.
+pub const SWITCH_GAP: f32 = 20.0;
 /// A shortcut of just this character is drawn as a stroked check mark, at
 /// the check's own weight rather than the font's: the dropdown marks its
 /// chosen value with it.
@@ -352,13 +357,16 @@ impl MenuItemRenderer {
     ) {
         let label = data.label().unwrap_or("");
 
-        // Draw background if hovered
-        if data.visual_state() == VisualState::Hovered {
+        // A switch row has no highlight of its own: its switch is the
+        // target, and shows the hover itself.
+        let hovered = data.visual_state() == VisualState::Hovered;
+        if hovered && data.switch.is_none() {
             Self::draw_hover_background(canvas, style, x, y, width, data.height);
         }
 
         // Get text color based on state
         let text_color = match data.visual_state() {
+            VisualState::Hovered if data.switch.is_some() => style.text_color_normal,
             VisualState::Normal => style.text_color_normal,
             VisualState::Hovered => style.text_color_hovered,
             VisualState::Disabled => style.text_color_disabled,
@@ -413,8 +421,29 @@ impl MenuItemRenderer {
             );
         }
 
-        // Draw submenu indicator or shortcut
-        if data.has_submenu() {
+        // Draw the switch, submenu indicator or shortcut
+        if let Some(on) = data.switch {
+            let rect = Rect::from_xywh(
+                x + width - style.horizontal_padding - SWITCH_WIDTH,
+                y + (data.height - SWITCH_HEIGHT) / 2.0,
+                SWITCH_WIDTH,
+                SWITCH_HEIGHT,
+            );
+            let interaction = if !data.is_enabled() {
+                crate::components::toggle::ToggleInteraction::Disabled
+            } else if hovered {
+                crate::components::toggle::ToggleInteraction::Hovered
+            } else {
+                crate::components::toggle::ToggleInteraction::Normal
+            };
+            crate::components::toggle::draw(
+                canvas,
+                rect,
+                crate::components::toggle::knob_fraction_for(on),
+                interaction,
+                &style.theme,
+            );
+        } else if data.has_submenu() {
             Self::draw_submenu_indicator(canvas, text_color, x, y, width, data.height, style);
         } else if let Some(shortcut_text) = data.shortcut() {
             Self::draw_shortcut(
