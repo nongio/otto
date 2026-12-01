@@ -8,6 +8,21 @@
 pub const SERVICE: &str = "org.freedesktop.UPower";
 /// The aggregate device's object path.
 pub const PATH: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
+/// The daemon's own object path, where the machine-wide state lives.
+pub const MANAGER_PATH: &str = "/org/freedesktop/UPower";
+
+/// `org.freedesktop.UPower`: the daemon itself.
+#[zbus::proxy(
+    interface = "org.freedesktop.UPower",
+    default_service = "org.freedesktop.UPower",
+    default_path = "/org/freedesktop/UPower"
+)]
+pub trait UPower {
+    /// Whether the machine is running on battery: a battery is discharging
+    /// and no line power is online. Always `false` on a machine without one.
+    #[zbus(property)]
+    fn on_battery(&self) -> zbus::Result<bool>;
+}
 
 #[zbus::proxy(
     interface = "org.freedesktop.UPower.Device",
