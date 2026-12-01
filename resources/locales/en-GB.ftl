@@ -471,7 +471,7 @@ settings-group-on-battery = On battery
 settings-screen-off-after = Turn screen off after
 settings-suspend-after = Suspend after
 settings-hibernate-after = Hibernate after
-settings-hibernate-after-detail = Only when it comes before Suspend: the idle count stops while the computer sleeps
+settings-hibernate-after-detail = Only fires if it comes before Suspend
 
 
 ## Settings — Lock & Login
