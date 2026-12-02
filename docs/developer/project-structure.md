@@ -88,6 +88,7 @@ applications share:
 | `otto-lock` | Lock screen, backed by PAM |
 | `otto-greeter` | Login screen, backed by greetd |
 | `otto-auth-ui` | The password panel shared by the greeter and the lock screen |
+| `otto-system-config` | The pkexec helper that writes `/etc/otto/config.toml` when Settings saves something system-wide |
 | `otto-msg` | Drives the compositor from a script, the way `i3-msg` and `swaymsg` do, and writes bug reports (`otto-msg doctor`) |
 | `otto-setup` | Sets Otto up the first time from a terminal, starting with the agents |
 | `otto-network` | The network through NetworkManager: a snapshot model and its actions, shared by the top bar's indicator and Settings' Network pane |

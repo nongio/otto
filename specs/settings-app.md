@@ -131,9 +131,13 @@ method names, types and error names are fixed by the wire contract):
 - **Set** — sets one setting to one value. Fails with a distinguishable error
   for: unknown identifier, wrong type, value out of range, and apply failure.
 - **Reset** — removes a setting from the user's configuration, so its value
-  reverts to whatever the lower configuration layers provide. This is distinct
+  reverts to whatever the lower configuration layers provide: the system-wide
+  value when there is one, the built-in default otherwise. This is distinct
   from setting it to its default value: after a reset, a later change to a
   lower layer is again visible.
+- **Set system-wide** — saves settings for every user in the system
+  configuration, and locks or unlocks them there (see
+  [User and system settings](#user-and-system-settings)).
 - **Changed signal** — emitted whenever any setting's effective value changes,
   carrying the identifiers and their new values. It is emitted for changes
   originating anywhere: this app, another client, an in-compositor interaction
@@ -195,6 +199,38 @@ before this session exists; the renderer is created once, when the backend
 brings the GPU up. Marking a
 setting `live` is a promise that it takes effect, and marking one `restart` is
 a promise that a restart is what it takes.
+
+### User and system settings
+
+A change saves to the user's own configuration, with no prompt. The user's
+file belongs to the user, and any program running as them can edit it, so a
+password in front of it would protect nothing.
+
+Any setting can also be saved system-wide, to `/etc/otto/config.toml`, which
+every user's session reads under their own file. Writing it needs an
+administrator's password: the compositor runs a small helper,
+`/usr/lib/otto/otto-system-config`, through `pkexec` behind the polkit action
+`org.otto.settings.system` (`auth_admin_keep`). The helper edits that one file
+only, keeping its comments, and replaces it in a single rename (0644,
+root-owned). There is no daemon.
+
+The schema gives every setting a scope: `any`, or `system` for the few that
+only mean something system-wide. The greeter's command and arguments are
+`system`: the greeter runs before anyone logs in and never reads a user's
+file. `Set` and `Reset` refuse a `system` setting; the app saves a change to
+one system-wide straight away, which asks for the password.
+
+The user's file wins over a system-wide value, unless the key is locked. The
+system configuration may list keys in a top-level `locked = [...]`; while the
+layers merge, a locked key (or anything under a locked table) is dropped from
+every layer above the system one, so the system value stands. `Set` and
+`Reset` refuse a locked key. A `locked` list in any other file is ignored with
+a warning, since a lock the user could write locks nothing.
+
+The schema reports, per setting, the system value when there is one, whether
+it is locked, and whether the user's own value overrides it, and its default
+is the system value when there is one, since that is what a reset falls back
+to.
 
 ### Reaching what already holds the value
 
@@ -346,8 +382,8 @@ Which file that is follows from the same rule: the writable file is the
 highest-priority layer that is actually present, so what is written is what
 takes effect. Writing into any lower layer would apply the setting live and let
 it revert on the next reload, which reads as a settings app that does not save.
-The system-wide layer is never written — it belongs to the package rather than
-to the user — and when no layer above it exists, the user's own config is
+The system-wide layer is never written by a change of the user's own; only a
+system-wide save reaches it, through the helper. When no layer above it exists, the user's own config is
 created rather than a file in whatever directory the session started from. A
 session whose writable file is not the user's own config says so in the log,
 since from `~/.config/otto` alone that is invisible.
@@ -565,7 +601,8 @@ search is scrolled into view. The panes are:
   interface-sound rows.
 - **Power** — lid switch handling, power button action.
 - **Lock & Login** — automatic lock timeout, which locker runs the lock screen,
-  which greeter runs the login screen. *Start at login* edits `[[exec_once]]`
+  which greeter runs the login screen. The lock settings are the user's own;
+  the greeter's are saved system-wide only. *Start at login* edits `[[exec_once]]`
   in the writable configuration directly, keeping the rest of the file. A
   *Startup apps* pop-up writes `xdg_autostart` (Otto only, or Otto + XDG).
   Under it a list box (`Control::ListBox`, the users list's card) shows every
@@ -609,13 +646,27 @@ nothing rather than as a lone ellipsis. Cropping is presentational only: search
 matches, the described tree and every hit test still see the whole string.
 
 Each setting shows whether it currently differs from its inherited value, and
-offers a per-setting reset when it does.
+offers a per-setting reset when it does. A setting whose own value differs from
+the system-wide one says so under its label, "Overrides the system-wide
+setting: <value>", with a Reset button at its trailing edge that drops the
+user's value. A locked setting shows its value as text, not as a control, with
+"Set by your administrator" under its label. A `system` setting says under its
+label that it is saved for everyone and asks for an administrator's password.
+
+Every pane with settings of the compositor's ends in a row, "For everyone on
+this computer", with a **Save System-Wide…** button. It opens a sheet listing
+the pane's settings with their current values, and a checkbox, "Don't let other
+users change these", ticked when any of them is locked already. **Save for
+Everyone** sends the values with `SetSystem`, locking all of them when the box
+is ticked and unlocking those that were locked when it is not; the sheet shows
+it is waiting while the password is asked for, closes when the save succeeds,
+and says so when the dialog is dismissed or the save fails.
 
 A setting the compositor reports as requiring a restart is shown with that
 status after being changed.
 
 Changes take effect on interaction. There is no apply or save step, and no
-confirmation dialog for ordinary settings.
+confirmation dialog for a user's own settings.
 
 A slider sends the schema's step, not the pixel the pointer landed on, with a
 detent at the setting's default so the one value a user is most likely aiming

@@ -33,6 +33,13 @@ Launch **Settings** from the Dock or the launcher, or run `otto-settings`.
 | Search | What the file index is doing, which folders it covers, whether it skips code repositories and removable drives |
 | Agents | The default agent for Ask, and each agent's name, harness, command, permissions, model, folder and colour |
 
+## For everyone on the computer
+
+Changes are your own and don't ask for a password. Each pane can also be saved
+for every user of the computer, and locked, with **Save System-Wide…** at its
+end; that asks for an administrator's password. See
+[System-wide settings](system-settings.md).
+
 ## How it works
 
 The compositor owns the configuration file; the app is a D-Bus client. It reads

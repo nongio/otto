@@ -40,6 +40,7 @@ versions: useful day to day, still filling in.
 | [Custom Commands in Files](files-custom-commands.md) | Writing scripts that add commands to Files, with a tutorial |
 | [PDF from Pictures](files-pdf-command.md) | A longer script tutorial: progress, choices, two commands in one |
 | [Settings](settings.md) | Editing the configuration live, display arrangement, shortcuts |
+| [System-wide settings](system-settings.md) | Saving settings for everyone on a computer, and locking them |
 | [Launcher](launcher.md) | Starting applications and switching windows from the keyboard |
 | [Emoji Picker](emoji.md) | Finding an emoji and typing it into the focused window |
 | [Ask and Agents](agents.md) | Running a coding agent from the desktop: setup, what each agent can do, modes |

@@ -23,12 +23,13 @@ Otto's Settings app: a window with a sidebar of panes, each row bound to a setti
 - `src/settings_client.rs` is the `org.otto.Settings` client. Schema, values and the overridden set are fetched once into a store the draw path reads without the bus.
 - `src/model.rs` lays out every pane; `src/panes/` has one module per pane, some owning files and units of their own.
 - `src/view.rs` and `src/widgets.rs` draw the window and the row controls; `src/preview.rs` is `--png`.
+- `src/system_wide.rs` is Save System-Wide…, which ends every pane with settings; `src/sheet.rs` draws its sheet. A row's override note and locked state are set in `Row::id` (`src/model.rs`).
 
 ## Rules
 - A row that carries a setting's identifier must use one the compositor's schema serves (`src/settings/schema.rs` at the repository root). Ranges, help text and whether a change applies live or on restart come from the schema, not from the pane.
 - Identifiers in the schema are a contract: never rename or repurpose one.
 - The Agents pane writes `agents.toml`, which `otto-agents` reads (`components/otto-agents/src/config.rs`). The Desk group writes `files.toml`, which `otto-files` reads. Keep the keys in step with their readers.
-- The draw path runs every frame and must not block: bus and process calls run on threads and wake the loop.
+- The draw path runs every frame and must not block: bus and process calls run on threads and wake the loop. `SetSystem` waits on an administrator's password, so it always runs on a thread.
 
 ## See also
 - [Spec](../../specs/settings-app.md), [settings D-Bus contract](../../docs/developer/settings-dbus-api.md), [Permissions](../../docs/developer/permissions.md), [Scroll pane](../../docs/developer/scroll-pane.md).

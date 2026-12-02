@@ -82,6 +82,8 @@ Get(id: s)                 → v         one value
 GetOverridden()            → as        ids currently set in the writable file
 Set(id: s, value: v)       → s         status, see below
 Reset(id: s)               → s         status
+SetSystem(values: a{sv}, lock: as,
+          unlock: as)      → s         status; saves for every user
 
 GetColorScheme()           → u         0 none, 1 dark, 2 light
 GetIconTheme()             → s         icon theme name, empty to auto-detect
@@ -193,7 +195,7 @@ does not offer is edited by hand.
 | `section` | `s` | config section, e.g. `dock`; empty for top-level |
 | `label` | `s` | short human-readable name |
 | `description` | `s` | one sentence; may be empty |
-| `default` | `v` | the built-in default |
+| `default` | `v` | what `Reset` falls back to: the system-wide value when `/etc/otto/config.toml` sets one, the built-in default otherwise |
 | `apply` | `s` | `live`, `restart`, or `unsupported` |
 | `min` | `v` | optional, numeric types only |
 | `max` | `v` | optional, numeric types only |
@@ -202,18 +204,17 @@ does not offer is edited by hand.
 | `choice_labels` | `as` | optional; human names for `choices`, same order |
 | `unavailable_choices` | `as` | optional; entries of `choices` this build cannot take |
 | `applies_here` | `b` | optional; `false` when the setting has no effect under the running backend |
-| `confirm` | `s` | optional; `password` when `Set` and `Reset` first ask the user through polkit |
+| `scope` | `s` | `any` (the user's own, or system-wide on request) or `system` (system-wide only) |
+| `system_value` | `v` | optional; the value `/etc/otto/config.toml` sets |
+| `locked` | `b` | the system configuration locks the setting; `Set` and `Reset` refuse it |
+| `overrides_system` | `b` | the user's file sets a value other than `system_value` |
 
 Unknown keys must be ignored by clients, so the schema can grow without
 breaking them.
 
-A setting with `confirm = "password"` (the locker, greeter, auto-lock,
-locking on suspend, the lid and power button) is changed only after polkit
-authorizes `org.otto.settings.lock`: Otto's auth panel names the change and the
-user types their password. The call waits for the answer, which can take as
-long as the user takes, so call it without a short timeout. A refusal, or
-polkit not running, is `org.freedesktop.DBus.Error.AccessDenied`. Setting such
-a value to what it already is asks nothing.
+A setting with `scope = "system"` (the greeter's command and arguments, which
+are read before anyone logs in) is saved with `SetSystem` only; `Set` and
+`Reset` refuse it with `SystemOnly`.
 
 `step` exists because a slider maps pixels to values: without it a drag lands
 on whatever float the pixel happened to hit, and a pointer speed the user meant
@@ -264,11 +265,31 @@ returns a status string:
 Any failure is a D-Bus error, not a status, and nothing is persisted.
 
 **`Reset`** removes the identifier from the writable config file so its value
-falls back to whatever the lower configuration layers provide. This is *not*
+falls back to whatever the lower configuration layers provide: the
+system-wide value when there is one. This is *not*
 the same as setting it to its default: the writable file is the
 highest-priority layer, so a default written into it permanently shadows every
 lower layer. Resetting an identifier that is not in the writable file succeeds
 and changes nothing. Returns the same status strings as `Set`.
+
+**`SetSystem`** saves settings for every user, in `/etc/otto/config.toml`,
+and adds identifiers to (`lock`) or takes them out of (`unlock`) the file's
+`locked` list. Every value is validated as `Set` validates it, and every
+identifier in all three arguments must be in the schema, before anything
+runs. The compositor then runs `/usr/lib/otto/otto-system-config` through
+`pkexec`, behind the polkit action `org.otto.settings.system`
+(`auth_admin_keep`), which asks for an administrator's password, and reloads
+the configuration when the helper succeeds. The call waits for the password,
+which can take as long as the person takes, so call it without a short
+timeout. A dismissed dialog is `org.freedesktop.DBus.Error.AccessDenied`;
+no authorization, or no polkit to ask, is `Unsupported`; a helper that ran
+and failed is `ApplyFailed`. Answers `pending-restart` when any value is a
+`restart` setting, `applied` otherwise.
+
+The user's file still wins over a system-wide value, unless the system
+configuration locks the key: a locked key is dropped from every layer above
+`/etc/otto/config.toml` while merging, and `Set` and `Reset` refuse it with
+`Locked`. A `locked` list in any other layer is ignored with a warning.
 
 **`GetOverridden`** returns the identifiers currently present in the writable
 file, which is what the app needs to show a per-setting revert affordance.
@@ -299,6 +320,8 @@ applies live throughout but emits and persists when the interaction settles.
 | `org.otto.Settings.Error.OutOfRange` | outside `min`/`max`, or not in `choices` |
 | `org.otto.Settings.Error.Unsupported` | `apply` is `unsupported` on this system, or the value is in `unavailable_choices` |
 | `org.otto.Settings.Error.ApplyFailed` | valid, but the compositor could not apply it; message says why |
+| `org.otto.Settings.Error.Locked` | `Set` or `Reset` of a setting the system configuration locks |
+| `org.otto.Settings.Error.SystemOnly` | `Set` or `Reset` of a `system`-scope setting; use `SetSystem` |
 
 `ApplyFailed` means nothing was persisted and the running state is unchanged.
 
