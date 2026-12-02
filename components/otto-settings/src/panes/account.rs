@@ -660,6 +660,8 @@ pub struct SheetView {
     pub cancel: bool,
     /// What a sheet sharing a network shows under its body.
     pub share: Option<crate::sheet::SheetShare>,
+    /// A checkbox under the fields, with its label.
+    pub check: Option<crate::sheet::SheetCheck>,
 }
 
 /// The sheet, while one is up.
@@ -738,6 +740,7 @@ pub fn sheet() -> Option<SheetView> {
         cancellable: state.status != Status::Working || state.cancel.is_some(),
         cancel: true,
         share: None,
+        check: None,
     })
 }
 

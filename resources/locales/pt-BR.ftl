@@ -363,7 +363,6 @@ settings-startup-menu-command = Comando…
 settings-startup-open-config = Abrir arquivo de configuração
 settings-lock-never = Nunca
 # Under each Lock & Login row: the compositor asks for the password before it applies a change.
-settings-asks-for-password = Para alterar, será pedida a sua senha
 settings-login-background-failed = Não foi possível alterar o plano de fundo da tela de login
 settings-login-background-not-image = Não é uma imagem PNG, JPEG ou WebP
 settings-login-background-too-large = Maior que 20 MB

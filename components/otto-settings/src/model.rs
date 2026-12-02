@@ -185,10 +185,39 @@ impl Row {
         // compositor owns the setting, so it owns the sentence explaining it.
         // A pane that already wrote its own detail keeps it.
         if self.detail.is_none() {
-            if let Some(desc) = desc {
+            if let Some(desc) = desc.as_ref() {
                 if !desc.description.is_empty() {
-                    self.detail = Some(Cow::Owned(desc.description));
+                    self.detail = Some(Cow::Owned(desc.description.clone()));
                 }
+            }
+        }
+
+        let Some(desc) = desc else {
+            return self;
+        };
+        if desc.locked {
+            // The administrator's value, shown and not offered for change.
+            if let Some(value) = settings_client::value(id) {
+                self.control = Control::Value(settings_client::display_value(id, &value));
+            }
+            self.detail = Some(Cow::Borrowed(otto_kit::t!("settings-locked-by-admin")));
+            self.removable = false;
+            self.remove_label = None;
+        } else if desc.system_only {
+            self.detail = Some(note_after(
+                self.detail.take(),
+                otto_kit::t!("settings-saved-for-everyone"),
+            ));
+        } else if let Some(system) = settings_client::overridden_system_value(id) {
+            self.detail = Some(Cow::Owned(otto_kit::t_owned!(
+                "settings-overrides-system",
+                value = settings_client::display_value(id, &system)
+            )));
+            // Reset drops the user's value, which brings the system one back.
+            if !self.removable && self.control.takes_a_remove_button() {
+                self.removable = true;
+                self.remove_label =
+                    Some(Cow::Borrowed(otto_kit::t!("settings-use-system-setting")));
             }
         }
         self
@@ -224,7 +253,30 @@ impl Row {
     }
 }
 
+/// `note` after `detail`, on the same line.
+fn note_after(detail: Option<Cow<'static, str>>, note: &'static str) -> Cow<'static, str> {
+    match detail {
+        Some(detail) if !detail.is_empty() => Cow::Owned(format!("{detail} \u{00b7} {note}")),
+        _ => Cow::Borrowed(note),
+    }
+}
+
 impl Control {
+    /// Whether the row can carry a remove button beside this control: the
+    /// controls that hold one setting's value.
+    fn takes_a_remove_button(&self) -> bool {
+        matches!(
+            self,
+            Control::Toggle(_)
+                | Control::Slider { .. }
+                | Control::Select(_)
+                | Control::Color(_)
+                | Control::Text(_)
+                | Control::File(_)
+                | Control::Value(_)
+        )
+    }
+
     /// Replace the control's value with one served by the compositor, keeping
     /// everything the schema does not own — the readout format the app chose
     /// for it. `step` sets how many decimals that readout needs.
@@ -387,6 +439,15 @@ pub fn panes() -> Vec<Pane> {
         panes::privacy::build(),
         panes::about::build(),
     ]
+    .into_iter()
+    .map(|mut pane| {
+        // Every pane with settings of its own can save them for everyone.
+        if let Some(group) = crate::system_wide::group_for(&pane) {
+            pane.groups.push(group);
+        }
+        pane
+    })
+    .collect()
 }
 
 /// Where the Search pane sits in [`panes`], so `main.rs` can tell the pane

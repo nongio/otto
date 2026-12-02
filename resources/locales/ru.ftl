@@ -363,7 +363,6 @@ settings-startup-menu-command = Команда…
 settings-startup-open-config = Открыть файл конфигурации
 settings-lock-never = Никогда
 # Under each Lock & Login row: the compositor asks for the password before it applies a change.
-settings-asks-for-password = Для изменения потребуется пароль
 settings-login-background-failed = Не удалось изменить фон экрана входа
 settings-login-background-not-image = Это не изображение PNG, JPEG или WebP
 settings-login-background-too-large = Больше 20 МБ

@@ -1624,7 +1624,7 @@ impl Settings {
                 min, max, readout, ..
             } => {
                 let readout_w = widgets::CONTROL_TEXT.font().measure_str(readout, None).0;
-                let track_x = right - readout_w - 12.0 - widgets::SLIDER_W;
+                let track_x = select_right(row, right) - readout_w - 12.0 - widgets::SLIDER_W;
                 // Generous vertically: the track is 4pt tall, which is not a
                 // realistic click target.
                 let track = Rect::from_xywh(track_x, cy - 12.0, widgets::SLIDER_W, 24.0);
@@ -1674,9 +1674,12 @@ impl Settings {
         if !matches!(row.control, Control::File(_)) {
             return None;
         }
-        widgets::choose_rect(rect.right - 14.0, Self::control_band(row, rect).center_y())
-            .contains(local)
-            .then_some(id)
+        widgets::choose_rect(
+            select_right(row, rect.right - 14.0),
+            Self::control_band(row, rect).center_y(),
+        )
+        .contains(local)
+        .then_some(id)
     }
 
     /// What a point on the users list lands on: an account, or the add or
@@ -1819,7 +1822,10 @@ impl Settings {
             return None;
         };
 
-        let field = text_rect(rect.right - 14.0, Self::control_band(row, rect).center_y());
+        let field = text_rect(
+            select_right(row, rect.right - 14.0),
+            Self::control_band(row, rect).center_y(),
+        );
         if !field.contains(local) {
             return None;
         }
@@ -1969,7 +1975,7 @@ impl Settings {
 
         let color = Color::from(*argb);
         let well = well_rect(
-            rect.right - 14.0,
+            select_right(row, rect.right - 14.0),
             Self::control_band(row, rect).center_y(),
             color,
         );
@@ -2132,7 +2138,8 @@ impl Settings {
                 min, max, readout, ..
             } => {
                 let readout_w = widgets::CONTROL_TEXT.font().measure_str(readout, None).0;
-                let track_x = rect.right - 14.0 - readout_w - 12.0 - widgets::SLIDER_W;
+                let track_x =
+                    select_right(row, rect.right - 14.0) - readout_w - 12.0 - widgets::SLIDER_W;
                 let t = ((local_x - track_x) / widgets::SLIDER_W).clamp(0.0, 1.0);
                 let raw = min + t * (max - min);
                 Some(settings_client::number_for(
@@ -2882,18 +2889,24 @@ impl Settings {
             Control::Toggle(_) => select_right(row, right) - widgets::TOGGLE_W,
             Control::Slider { readout, .. } => {
                 let readout_w = widgets::CONTROL_TEXT.font().measure_str(readout, None).0;
-                right - readout_w - 12.0 - widgets::SLIDER_W
+                select_right(row, right) - readout_w - 12.0 - widgets::SLIDER_W
             }
             Control::Select(_) => select_rect(select_right(row, right), cy).left,
-            Control::Color(argb) => well_rect(right, cy, Color::from(*argb)).left,
-            Control::Text(_) => text_rect(right, cy).left,
+            Control::Color(argb) => {
+                well_rect(select_right(row, right), cy, Color::from(*argb)).left
+            }
+            Control::Text(_) => text_rect(select_right(row, right), cy).left,
             Control::Button(labels) => widgets::button_rects(select_right(row, right), cy, labels)
                 .first()
                 .map(|rect| rect.left)
                 .unwrap_or(right),
             Control::File(_) => {
-                widgets::file_field_rect(right, label_x + Self::LABEL_MIN + Self::LABEL_GAP, cy)
-                    .left
+                widgets::file_field_rect(
+                    select_right(row, right),
+                    label_x + Self::LABEL_MIN + Self::LABEL_GAP,
+                    cy,
+                )
+                .left
             }
             Control::Value(value) => {
                 let right = select_right(row, right);
@@ -3018,8 +3031,13 @@ impl Settings {
                 max,
                 readout,
             } => {
+                // A row that overrides the system-wide value keeps its Reset
+                // at the trailing edge, as a removable pop-up does.
+                if row.removable {
+                    self.render_remove(canvas, row, right, cy);
+                }
                 let readout_w = widgets::CONTROL_TEXT.font().measure_str(readout, None).0;
-                let x = right - readout_w - 12.0 - widgets::SLIDER_W;
+                let x = select_right(row, right) - readout_w - 12.0 - widgets::SLIDER_W;
                 widgets::slider(canvas, x, cy, *value, *min, *max, readout, &self.theme);
             }
             Control::Select(value) => {
@@ -3057,9 +3075,12 @@ impl Settings {
             Control::Color(argb) => {
                 let color = Color::from(*argb);
                 let open = row.id.is_some() && row.id == self.open_picker;
+                if row.removable {
+                    self.render_remove(canvas, row, right, cy);
+                }
                 color_picker::well::draw(
                     canvas,
-                    well_rect(right, cy, color),
+                    well_rect(select_right(row, right), cy, color),
                     color,
                     if open {
                         WellInteraction::Open
@@ -3089,7 +3110,10 @@ impl Settings {
                 );
             }
             Control::Text(value) => {
-                let field = text_rect(right, cy);
+                if row.removable {
+                    self.render_remove(canvas, row, right, cy);
+                }
+                let field = text_rect(select_right(row, right), cy);
                 // While a row is being edited its field *is* the editor: the
                 // value underneath is what the edit started from, and drawing
                 // it as well would put stale text under a live caret.
@@ -3116,15 +3140,20 @@ impl Settings {
                     .position(|button| self.button_pressed(row.handle(), button));
                 widgets::buttons(canvas, right, cy, labels, held, !row.inactive, &self.theme)
             }
-            Control::File(value) => widgets::file_field(
-                canvas,
-                right,
-                label_x + Self::LABEL_MIN + Self::LABEL_GAP,
-                cy,
-                value,
-                matches!(self.pressed, Some(Pressed::Choose(id)) if Some(id) == row.id),
-                &self.theme,
-            ),
+            Control::File(value) => {
+                if row.removable {
+                    self.render_remove(canvas, row, right, cy);
+                }
+                widgets::file_field(
+                    canvas,
+                    select_right(row, right),
+                    label_x + Self::LABEL_MIN + Self::LABEL_GAP,
+                    cy,
+                    value,
+                    matches!(self.pressed, Some(Pressed::Choose(id)) if Some(id) == row.id),
+                    &self.theme,
+                )
+            }
             Control::Value(value) => {
                 // A removable value (a folder the Search pane indexes) keeps
                 // its remove button at the trailing edge, as a removable

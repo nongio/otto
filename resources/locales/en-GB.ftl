@@ -503,8 +503,29 @@ settings-startup-menu-app = App or program…
 settings-startup-menu-command = Command…
 settings-startup-open-config = Open config file
 settings-lock-never = Never
-# Under each Lock & Login row: the compositor asks for the password before it applies a change.
-settings-asks-for-password = Changing this asks for your password
+# A setting's value in text, where a row shows it rather than a control.
+settings-value-on = On
+settings-value-off = Off
+settings-value-empty = None
+# Under a row the administrator has locked; the row can't be changed.
+settings-locked-by-admin = Set by your administrator
+# Under a row that is only ever saved for everyone (the greeter).
+settings-saved-for-everyone = Saved for everyone on this computer, after an administrator's password
+# Under a row whose value differs from the system-wide one. $value is the system-wide value.
+settings-overrides-system = Overrides the system-wide setting: { $value }
+# The button on such a row: drops your own value so the system-wide one applies.
+settings-use-system-setting = Reset
+# The last row of a pane, whose button saves the pane's settings for every user.
+settings-system-wide-row = For everyone on this computer
+settings-system-wide-detail = Make these the settings every user starts with
+settings-system-wide-button = Save System-Wide…
+# The sheet the button opens. $pane is the pane's name.
+settings-system-wide-title = Save { $pane } settings for everyone
+settings-system-wide-body = Everyone on this computer starts with these. They can still change them for themselves, unless you lock them.
+settings-system-wide-lock = Don't let other users change these
+settings-system-wide-save = Save for Everyone
+settings-system-wide-waiting = Waiting for an administrator's password…
+settings-system-wide-cancelled = Nothing was saved.
 # Under the login screen's Background image row when the last change did not go through.
 settings-login-background-failed = Couldn't change the login screen background
 settings-login-background-not-image = Not a PNG, JPEG or WebP image

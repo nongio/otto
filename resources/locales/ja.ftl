@@ -359,7 +359,6 @@ settings-startup-menu-command = コマンド…
 settings-startup-open-config = 設定ファイルを開く
 settings-lock-never = ロックしない
 # Under each Lock & Login row: the compositor asks for the password before it applies a change.
-settings-asks-for-password = 変更するにはパスワードが必要です
 settings-login-background-failed = ログイン画面の背景を変更できませんでした
 settings-login-background-not-image = PNG、JPEG、WebP 画像ではありません
 settings-login-background-too-large = 20 MB を超えています

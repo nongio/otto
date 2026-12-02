@@ -360,7 +360,6 @@ settings-startup-menu-command = 命令…
 settings-startup-open-config = 打开配置文件
 settings-lock-never = 从不
 # Under each Lock & Login row: the compositor asks for the password before it applies a change.
-settings-asks-for-password = 更改此项需要输入密码
 settings-login-background-failed = 无法更改登录界面背景
 settings-login-background-not-image = 不是 PNG、JPEG 或 WebP 图片
 settings-login-background-too-large = 大于 20 MB
