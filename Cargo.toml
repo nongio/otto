@@ -185,6 +185,7 @@ members = [
     "components/otto-mixer",
     "components/otto-foundations",
     "components/otto-dictate",
+    "components/otto-system-config",
     "crates/otto-render",
     "tools/otto-arch",
     "sample-clients/client-rainbow",

@@ -1,0 +1,21 @@
+[package]
+name = "otto-system-config"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Writes Otto's system-wide configuration, run as root through pkexec"
+
+# Kept small on purpose: it runs as root, so every line of it and every crate
+# under it is something an administrator trusts. toml_edit keeps the file's
+# comments; libc is for geteuid.
+[dependencies]
+libc.workspace = true
+toml_edit.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
