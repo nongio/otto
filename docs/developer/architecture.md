@@ -96,6 +96,7 @@ flowchart BT
     otto_agents[otto-agents]
     otto_rdp[otto-rdp]
     otto_mixer[otto-mixer]
+    otto_system_config[otto-system-config]
     xdg_desktop_portal_otto[xdg-desktop-portal-otto]
   end
   subgraph compositor-core["compositor-core"]
