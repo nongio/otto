@@ -86,10 +86,17 @@ package() {
     install -Dm755 target/release/otto-islands "$pkgdir/usr/bin/otto-islands"
     install -Dm755 target/release/otto-lock "$pkgdir/usr/bin/otto-lock"
     install -Dm755 target/release/otto-authorize "$pkgdir/usr/bin/otto-authorize"
-    # The polkit action for protected settings; older tarballs predate it.
+    # The polkit action for saving settings system-wide; older tarballs
+    # predate it.
     if [ -f resources/polkit/org.otto.settings.policy ]; then
         install -Dm644 resources/polkit/org.otto.settings.policy \
             "$pkgdir/usr/share/polkit-1/actions/org.otto.settings.policy"
+    fi
+    # The helper that writes /etc/otto/config.toml, run through pkexec; the
+    # policy above names this path. Older tarballs predate it.
+    if [ -f target/release/otto-system-config ]; then
+        install -Dm755 target/release/otto-system-config \
+            "$pkgdir/usr/lib/otto/otto-system-config"
     fi
     # The polkit action for showing a saved Wi-Fi password.
     if [ -f resources/polkit/org.otto.network.policy ]; then
