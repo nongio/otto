@@ -168,6 +168,11 @@ pub enum CompositorCommand {
             Result<crate::settings::Status, crate::settings::SetError>,
         >,
     },
+    /// Re-read every configuration layer and apply what moved: after a
+    /// system-wide save, whose file this process did not write.
+    ReloadSettings {
+        response_tx: tokio::sync::oneshot::Sender<Result<(), crate::settings::SetError>>,
+    },
     /// Drop one setting from the writable config file and re-read the layers.
     ResetSetting {
         id: String,
@@ -759,6 +764,9 @@ pub fn handle_screenshare_command<B: crate::state::Backend + 'static>(
         }
         CompositorCommand::ResetSetting { id, response_tx } => {
             let _ = response_tx.send(crate::settings::reset(state, &id));
+        }
+        CompositorCommand::ReloadSettings { response_tx } => {
+            let _ = response_tx.send(crate::settings::reload(state));
         }
         CompositorCommand::AddVirtualOutput {
             config,

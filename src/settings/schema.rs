@@ -35,28 +35,27 @@ impl Apply {
     }
 }
 
-/// One row of the schema.
-/// The settings that decide what runs in front of the password, or whether
-/// the session locks at all. Changing one over the bus first asks polkit
-/// (`org.otto.settings.lock`), which shows the auth panel; see
-/// `src/settings/polkit.rs`.
-pub const PROTECTED: &[&str] = &[
-    "lock.locker_command",
-    "lock.locker_args",
-    "lock.auto_lock_timeout",
-    "lock.on_suspend",
-    "login.greeter_command",
-    "login.greeter_args",
-    "power_management.manage_lid_switch",
-    "power_management.on_lid_close",
-    "power_management.on_power_button",
-];
-
-/// Whether changing `id` asks for the password.
-pub fn is_protected(id: &str) -> bool {
-    PROTECTED.contains(&id)
+/// Where a setting can be saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// The user's own configuration by default, or system-wide on request.
+    Any,
+    /// Only system-wide: something read where no user's configuration is,
+    /// such as the greeter, which runs before anyone has logged in. `Set` and
+    /// `Reset` refuse it; `SetSystem` writes it.
+    System,
 }
 
+impl Scope {
+    pub fn wire_name(self) -> &'static str {
+        match self {
+            Scope::Any => "any",
+            Scope::System => "system",
+        }
+    }
+}
+
+/// One row of the schema.
 pub struct SettingSpec {
     /// Dotted path, matching the configuration structure.
     pub id: &'static str,
@@ -86,6 +85,8 @@ pub struct SettingSpec {
     /// The backends (as [`crate::state::Backend::backend_name`] names them)
     /// the setting has any effect under. Empty means all of them.
     pub backends: &'static [&'static str],
+    /// Where the setting can be saved.
+    pub scope: Scope,
 }
 
 impl SettingSpec {
@@ -223,6 +224,15 @@ const fn spec(
         choice_labels: &[],
         unavailable_choices: &[],
         backends: &[],
+        scope: Scope::Any,
+    }
+}
+
+/// A setting that is only ever saved system-wide. See [`Scope::System`].
+const fn system_only(spec: SettingSpec) -> SettingSpec {
+    SettingSpec {
+        scope: Scope::System,
+        ..spec
     }
 }
 const fn ranged(
@@ -1025,20 +1035,22 @@ pub static SETTINGS: &[SettingSpec] = &[
         "Lock the screen before the computer suspends, so it wakes to the lock screen.",
         Live,
     ),
-    spec(
+    // The greeter runs before anyone logs in, so it only ever reads the
+    // system-wide configuration.
+    system_only(spec(
         "login.greeter_command",
         Str,
         "Greeter command",
         "The greeter launched in login mode.",
         Restart,
-    ),
-    spec(
+    )),
+    system_only(spec(
         "login.greeter_args",
         StrList,
         "Greeter arguments",
         "Arguments passed to the greeter.",
         Restart,
-    ),
+    )),
     // ---- Search ----------------------------------------------------------
     spec(
         "search.folders",
@@ -1263,6 +1275,16 @@ mod tests {
                 .is_ok(),
             cfg!(feature = "vulkan")
         );
+    }
+
+    #[test]
+    fn only_the_greeter_is_system_only() {
+        let system: Vec<&str> = SETTINGS
+            .iter()
+            .filter(|spec| spec.scope == Scope::System)
+            .map(|spec| spec.id)
+            .collect();
+        assert_eq!(system, ["login.greeter_command", "login.greeter_args"]);
     }
 
     #[test]

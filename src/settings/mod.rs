@@ -18,14 +18,13 @@
 //! next start will use.
 
 pub mod apply;
-pub mod polkit;
 pub mod schema;
 pub mod value;
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 
-use schema::{Apply, Invalid, SettingSpec};
+use schema::{Apply, Invalid, Scope, SettingSpec};
 use value::{SettingType, SettingValue};
 
 use crate::config::Config;
@@ -57,6 +56,10 @@ pub enum SetError {
     OutOfRange(String),
     Unsupported(String),
     ApplyFailed(String),
+    /// The system configuration locks the setting.
+    Locked(String),
+    /// The setting is only saved system-wide ([`Scope::System`]).
+    SystemOnly(String),
 }
 
 impl std::fmt::Display for SetError {
@@ -66,7 +69,9 @@ impl std::fmt::Display for SetError {
             | SetError::InvalidType(message)
             | SetError::OutOfRange(message)
             | SetError::Unsupported(message)
-            | SetError::ApplyFailed(message) => f.write_str(message),
+            | SetError::ApplyFailed(message)
+            | SetError::Locked(message)
+            | SetError::SystemOnly(message) => f.write_str(message),
         }
     }
 }
@@ -188,6 +193,39 @@ pub fn default_of(spec: &SettingSpec) -> SettingValue {
     value_in(doc, spec)
 }
 
+/// Whether `locks`, the system configuration's `locked` list, covers `id`:
+/// the key itself, or a table it lives in.
+pub fn is_locked_by(locks: &[String], id: &str) -> bool {
+    locks.iter().any(|lock| {
+        id == lock
+            || id
+                .strip_prefix(lock.as_str())
+                .is_some_and(|rest| rest.starts_with('.'))
+    })
+}
+
+/// Whether the system configuration locks `id`. Reads `/etc/otto/config.toml`.
+pub fn is_locked(id: &str) -> bool {
+    is_locked_by(&crate::config::system_locks(), id)
+}
+
+/// Refuse a per-user change to a setting that is not the user's to change.
+fn check_user_scope(spec: &SettingSpec) -> Result<(), SetError> {
+    if spec.scope == Scope::System {
+        return Err(SetError::SystemOnly(format!(
+            "`{}` is saved system-wide only; use SetSystem",
+            spec.id
+        )));
+    }
+    if is_locked(spec.id) {
+        return Err(SetError::Locked(format!(
+            "`{}` is locked by the system configuration",
+            spec.id
+        )));
+    }
+    Ok(())
+}
+
 /// The identifiers currently set in the writable configuration file — what the
 /// app needs to offer a per-setting revert.
 pub fn overridden() -> Vec<&'static str> {
@@ -234,6 +272,15 @@ pub fn set<B: Backend + 'static>(
         return Err(SetError::Unsupported(format!(
             "`{id}` cannot be changed on this system"
         )));
+    }
+
+    if let Err(refusal) = check_user_scope(spec) {
+        // A live interaction (a dock drag) changes the running configuration
+        // before it comes here to persist; put back what the layers say.
+        if let Err(err) = reload(state) {
+            tracing::warn!(id, %err, "cannot restore a refused setting");
+        }
+        return Err(refusal);
     }
 
     // Nothing to do only when the running system *and* the file already agree.
@@ -320,18 +367,101 @@ pub fn reset<B: Backend + 'static>(state: &mut Otto<B>, id: &str) -> Result<Stat
             "`{id}` cannot be changed on this system"
         )));
     }
+    check_user_scope(spec)?;
 
     crate::config::forget_key(id)
         .map_err(|reason| SetError::ApplyFailed(format!("could not persist: {reason}")))?;
 
     // The value now comes from the lower layers, which only a full reload can
-    // tell us — and the reload may turn up other keys that changed on disk
-    // since, so everything that moved is applied and announced.
+    // tell us.
+    reload(state)?;
+    Ok(status_for(spec))
+}
+
+/// Re-read every configuration layer, then apply and announce whatever moved.
+///
+/// After a `Reset` or a system-wide save the effective values come from layers
+/// this process did not write, and the reload may turn up other keys that
+/// changed on disk since, so everything that moved is applied and announced.
+pub fn reload<B: Backend + 'static>(state: &mut Otto<B>) -> Result<(), SetError> {
     let (previous, next) = Config::reload()
         .map_err(|reason| SetError::ApplyFailed(format!("could not reload config: {reason}")))?;
     reconcile(state, &previous, &next);
+    Ok(())
+}
 
-    Ok(status_for(spec))
+/// A validated system-wide save: the request `otto-system-config` reads, and
+/// whether any of it waits on a restart.
+#[derive(Debug)]
+pub struct SystemRequest {
+    /// The request, as the TOML document the helper reads on stdin.
+    pub text: String,
+    /// What a successful save reports.
+    pub status: Status,
+}
+
+/// Check a system-wide save against the schema and write it out as the
+/// helper's request.
+///
+/// Every key must be a setting, every value must validate as `Set` would, and
+/// `lock`/`unlock` must name settings too. Nothing is written here.
+pub fn system_request(
+    values: &[(String, SettingValue)],
+    lock: &[String],
+    unlock: &[String],
+) -> Result<SystemRequest, SetError> {
+    use toml_edit::{Array, DocumentMut, Item, Table};
+
+    let known = |id: &str| {
+        schema::lookup(id).ok_or_else(|| SetError::Unknown(format!("no such setting `{id}`")))
+    };
+
+    let mut set = Table::new();
+    let mut status = Status::Applied;
+    for (id, value) in values {
+        let spec = known(id)?;
+        match spec.validate(value) {
+            Ok(()) => {}
+            Err(Invalid::Type(message)) => return Err(SetError::InvalidType(message)),
+            Err(Invalid::Range(message)) => return Err(SetError::OutOfRange(message)),
+            Err(Invalid::Unavailable(message)) => return Err(SetError::Unsupported(message)),
+        }
+        if spec.apply == Apply::Unsupported {
+            return Err(SetError::Unsupported(format!(
+                "`{id}` cannot be changed on this system"
+            )));
+        }
+        if spec.apply == Apply::Restart {
+            status = Status::PendingRestart;
+        }
+        let edit = crate::config::file::to_edit_value(&value.to_toml())
+            .ok_or_else(|| SetError::InvalidType(format!("`{id}` cannot be stored")))?;
+        set.insert(id, Item::Value(edit));
+    }
+
+    let list = |ids: &[String]| -> Result<Item, SetError> {
+        let mut array = Array::new();
+        for id in ids {
+            known(id)?;
+            array.push(id.as_str());
+        }
+        Ok(toml_edit::value(array))
+    };
+
+    let mut doc = DocumentMut::new();
+    if !lock.is_empty() {
+        doc.insert("lock", list(lock)?);
+    }
+    if !unlock.is_empty() {
+        doc.insert("unlock", list(unlock)?);
+    }
+    if !set.is_empty() {
+        doc.insert("set", Item::Table(set));
+    }
+    Ok(SystemRequest {
+        text: doc.to_string(),
+        status,
+    })
 }
 
 /// Apply and announce every setting whose effective value differs between two
@@ -471,11 +601,63 @@ fn applies_here(spec: &SettingSpec) -> bool {
             .is_none_or(|backend| spec.backends.contains(backend))
 }
 
+/// Where a setting stands against the system configuration, as `Describe`
+/// reports it.
+#[derive(Debug, Default)]
+struct SystemStanding {
+    /// The value `/etc/otto/config.toml` sets, if it sets one.
+    value: Option<SettingValue>,
+    /// The system configuration locks the setting.
+    locked: bool,
+    /// The user's file sets a value other than the system one.
+    overrides: bool,
+}
+
+/// `spec` against the system document and the user's writable file.
+fn system_standing(
+    spec: &SettingSpec,
+    system: Option<&toml::Value>,
+    locks: &[String],
+    user: Option<&toml::Value>,
+) -> SystemStanding {
+    let value = system
+        .and_then(|doc| toml_at(doc, spec.id))
+        .and_then(|value| SettingValue::from_toml(value, spec.ty));
+    let user_value = user
+        .and_then(|doc| toml_at(doc, spec.id))
+        .and_then(|value| SettingValue::from_toml(value, spec.ty));
+    let overrides = match (&value, &user_value) {
+        (Some(system), Some(user)) => !user.kept_as(system),
+        _ => false,
+    };
+    SystemStanding {
+        locked: is_locked_by(locks, spec.id),
+        overrides,
+        value,
+    }
+}
+
+/// The writable configuration file as TOML, if it is there and parses.
+fn user_document() -> Option<toml::Value> {
+    let raw = std::fs::read_to_string(crate::config::writable_config_path()).ok()?;
+    toml::from_str(&raw).ok()
+}
+
 /// The schema as the bus serves it: one dictionary per setting.
+///
+/// Reads the system and the user's configuration files, for each setting's
+/// standing against the system-wide value.
 pub fn describe() -> Vec<std::collections::HashMap<String, zbus::zvariant::OwnedValue>> {
+    let system = crate::config::system_document();
+    let locks = system
+        .as_ref()
+        .map(crate::config::locks_in)
+        .unwrap_or_default();
+    let user = user_document();
     schema::SETTINGS
         .iter()
         .map(|spec| {
+            let standing = system_standing(spec, system.as_ref(), &locks, user.as_ref());
             let mut entry: std::collections::HashMap<String, zbus::zvariant::OwnedValue> =
                 std::collections::HashMap::new();
             let put = |entry: &mut std::collections::HashMap<String, _>,
@@ -509,14 +691,23 @@ pub fn describe() -> Vec<std::collections::HashMap<String, zbus::zvariant::Owned
                 "apply",
                 SettingValue::Str(spec.apply.wire_name().to_string()),
             );
-            entry.insert("default".to_string(), default_of(spec).to_variant());
-            if schema::is_protected(spec.id) {
-                put(
-                    &mut entry,
-                    "confirm",
-                    SettingValue::Str("password".to_string()),
-                );
+            // What a `Reset` falls back to: the system value, when there is one.
+            let default = standing.value.clone().unwrap_or_else(|| default_of(spec));
+            entry.insert("default".to_string(), default.to_variant());
+            put(
+                &mut entry,
+                "scope",
+                SettingValue::Str(spec.scope.wire_name().to_string()),
+            );
+            if let Some(value) = &standing.value {
+                entry.insert("system_value".to_string(), value.to_variant());
             }
+            put(&mut entry, "locked", SettingValue::Bool(standing.locked));
+            put(
+                &mut entry,
+                "overrides_system",
+                SettingValue::Bool(standing.overrides),
+            );
             if let Some(min) = spec.min {
                 entry.insert("min".to_string(), numeric(spec.ty, min).to_variant());
             }
@@ -815,6 +1006,80 @@ mod tests {
         for spec in schema::SETTINGS {
             assert!(described.iter().any(|id| id == spec.id));
         }
+    }
+
+    #[test]
+    fn a_lock_covers_the_key_and_what_is_under_a_locked_table() {
+        let locks = vec!["dock.size".to_string(), "lock".to_string()];
+        assert!(is_locked_by(&locks, "dock.size"));
+        assert!(is_locked_by(&locks, "lock.on_suspend"));
+        assert!(!is_locked_by(&locks, "dock.size_extra"));
+        assert!(!is_locked_by(&locks, "locales"));
+        assert!(!is_locked_by(&[], "dock.size"));
+    }
+
+    #[test]
+    fn standing_against_the_system_value() {
+        let spec = schema::lookup("dock.size").expect("exists");
+        let doc = |text: &str| toml::from_str::<toml::Value>(text).expect("parses");
+        let system = doc("locked = [\"dock.size\"]\n[dock]\nsize = 1.5\n");
+        let locks = crate::config::locks_in(&system);
+
+        let same = system_standing(
+            spec,
+            Some(&system),
+            &locks,
+            Some(&doc("[dock]\nsize = 1.5\n")),
+        );
+        assert_eq!(same.value, Some(SettingValue::Double(1.5)));
+        assert!(same.locked);
+        assert!(!same.overrides);
+
+        let other = system_standing(spec, Some(&system), &[], Some(&doc("[dock]\nsize = 2.0\n")));
+        assert!(other.overrides);
+        assert!(!other.locked);
+
+        let none = system_standing(spec, None, &[], Some(&doc("[dock]\nsize = 2.0\n")));
+        assert_eq!(none.value, None);
+        assert!(!none.overrides);
+    }
+
+    #[test]
+    fn a_system_request_is_validated_and_written_for_the_helper() {
+        let request = system_request(
+            &[
+                ("dock.size".to_string(), SettingValue::Double(1.5)),
+                (
+                    "login.greeter_args".to_string(),
+                    SettingValue::StrList(vec!["--fullscreen".into()]),
+                ),
+            ],
+            &["dock.size".to_string()],
+            &["lock.on_suspend".to_string()],
+        )
+        .expect("valid");
+        assert_eq!(request.status, Status::PendingRestart);
+        let doc: toml::Value = toml::from_str(&request.text).expect("the request is TOML");
+        assert_eq!(doc["set"]["dock.size"].as_float(), Some(1.5));
+        assert_eq!(
+            doc["set"]["login.greeter_args"][0].as_str(),
+            Some("--fullscreen")
+        );
+        assert_eq!(doc["lock"][0].as_str(), Some("dock.size"));
+        assert_eq!(doc["unlock"][0].as_str(), Some("lock.on_suspend"));
+
+        assert!(matches!(
+            system_request(&[("dock.siz".into(), SettingValue::Double(1.0))], &[], &[]),
+            Err(SetError::Unknown(_))
+        ));
+        assert!(matches!(
+            system_request(&[("dock.size".into(), SettingValue::Double(9.0))], &[], &[]),
+            Err(SetError::OutOfRange(_))
+        ));
+        assert!(matches!(
+            system_request(&[], &["not.a.setting".into()], &[]),
+            Err(SetError::Unknown(_))
+        ));
     }
 
     /// The renderer tells a client what this build and this session can do
