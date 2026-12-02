@@ -792,9 +792,9 @@ mod tests {
     #[test]
     fn a_word_of_the_identifier_finds_a_row_its_name_does_not_say() {
         let mut after = Row::new("Lock after", Control::Select(String::new()));
-        after.id = Some("lock.auto_lock_timeout");
-        let entries = index(&[pane("Lock & Login", "lock", vec![after])]);
-        assert_eq!(found(&entries, "timeout"), vec!["Lock after"]);
+        after.id = Some("power_management.battery.lock");
+        let entries = index(&[pane("Power", "battery", vec![after])]);
+        assert_eq!(found(&entries, "battery"), vec!["Lock after"]);
     }
 
     #[test]

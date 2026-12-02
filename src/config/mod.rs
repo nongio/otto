@@ -415,8 +415,23 @@ impl Config {
         });
 
         errors.extend(config.wallpaper_problems());
+        config.read_legacy_lid_lock();
         config.rebuild_shortcut_bindings();
         (config, errors)
+    }
+
+    /// `power_management.on_lid_close = "lock"`, which Otto no longer offers,
+    /// read as what it always amounted to: `"auto"`, with
+    /// `lock.on_suspend` on — every suspend locks first, the lid's included.
+    fn read_legacy_lid_lock(&mut self) {
+        if self.power_management.on_lid_close == LidCloseAction::Lock {
+            warn!(
+                "power_management.on_lid_close = \"lock\" is deprecated: it is read as \
+                 \"auto\" with lock.on_suspend = true, which is what it did"
+            );
+            self.power_management.on_lid_close = LidCloseAction::Auto;
+            self.lock.on_suspend = true;
+        }
     }
 
     fn rebuild_shortcut_bindings(&mut self) {
@@ -1787,17 +1802,17 @@ pub struct LockConfig {
     pub locker_command: String,
     /// Arguments passed to `locker_command`.
     pub locker_args: Vec<String>,
-    /// Lock the session after this many seconds with no input from the user.
-    /// `0` (the default) never locks on its own.
-    ///
-    /// A client holding an `idle-inhibit-unstable-v1` inhibitor — a video
-    /// player, a presentation — holds the lock off while it plays.
-    pub auto_lock_timeout: u64,
+    /// Deprecated: the single idle lock timeout Otto had before the idle
+    /// stages moved to `[power_management.ac]` and `[power_management.battery]`.
+    /// Still read, as the `lock` of both tables when neither sets one — see
+    /// [`PowerManagementConfig::idle_timeouts`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_lock_timeout: Option<u64>,
     /// Lock the session before the computer suspends, however the suspend
     /// was asked for (the power menu, the power button, `systemctl suspend`,
     /// the lid), so it wakes to the lock screen. On by default; turning it
-    /// off asks for the password. `power_management.on_lid_close = "lock"`
-    /// locks on a suspend either way.
+    /// off asks for the password. The deprecated
+    /// `power_management.on_lid_close = "lock"` turns it on.
     pub on_suspend: bool,
 }
 
@@ -1811,7 +1826,7 @@ impl Default for LockConfig {
         Self {
             locker_command: DEFAULT_LOCKER.to_string(),
             locker_args: Vec::new(),
-            auto_lock_timeout: 0,
+            auto_lock_timeout: None,
             on_suspend: true,
         }
     }
@@ -1922,8 +1937,8 @@ pub struct PowerManagementConfig {
     ///   "auto" - Normal laptop: disable screen, then suspend via logind —
     ///     unless an external monitor is connected or a remote client (RDP
     ///     bridge / screenshare) is actively consuming frames
-    ///   "lock" - Like "auto", but lock the session first, the way
-    ///     `on_power_button = "lock"` does, so the machine wakes to the locker
+    ///   "lock" - deprecated: read as "auto" with `lock.on_suspend` on, which
+    ///     already locks before every suspend
     ///   "disable_internal_screen" - Disable the screen while the lid is
     ///     closed but stay running, never suspend or lock
     #[serde(default = "default_on_lid_close")]
@@ -1940,6 +1955,136 @@ pub struct PowerManagementConfig {
     /// clients read it from the config files themselves (`otto_kit::power`).
     #[serde(default)]
     pub sleep: SleepAction,
+
+    /// Idle timeouts on AC power, on a machine with no battery, and whenever
+    /// the power source cannot be told.
+    #[serde(default)]
+    pub ac: AcIdleTimeouts,
+
+    /// Idle timeouts while UPower reports the machine running on battery.
+    #[serde(default)]
+    pub battery: BatteryIdleTimeouts,
+}
+
+/// The power source the idle timeouts follow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PowerSource {
+    /// Mains power, or no battery, or nobody to ask.
+    #[default]
+    Ac,
+    /// Running on battery.
+    Battery,
+}
+
+/// The least non-zero idle timeout, in seconds. A smaller value is read as
+/// this: a session that locks or sleeps seconds after the last keypress is
+/// not usable, and the stage would fire before the user could change it back.
+pub const MIN_IDLE_TIMEOUT: u64 = 30;
+
+/// The idle stages' timeouts for one power source, in seconds; `0` is never.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IdleTimeouts {
+    /// Launch the locker.
+    pub lock: u64,
+    /// Power the displays off.
+    pub screen_off: u64,
+    /// Ask logind to suspend.
+    pub suspend: u64,
+    /// Ask logind to hibernate.
+    pub hibernate: u64,
+}
+
+impl IdleTimeouts {
+    /// Every non-zero value raised to [`MIN_IDLE_TIMEOUT`].
+    pub fn clamped(self) -> Self {
+        let clamp = |v: u64| if v == 0 { 0 } else { v.max(MIN_IDLE_TIMEOUT) };
+        Self {
+            lock: clamp(self.lock),
+            screen_off: clamp(self.screen_off),
+            suspend: clamp(self.suspend),
+            hibernate: clamp(self.hibernate),
+        }
+    }
+}
+
+/// One `[power_management.<source>]` table. Each source has its own defaults,
+/// and a key left out of the table takes its source's default, so the two
+/// tables are two types.
+macro_rules! idle_table {
+    ($(#[$doc:meta])* $name:ident {
+        lock: $lock:expr, screen_off: $screen_off:expr,
+        suspend: $suspend:expr, hibernate: $hibernate:expr $(,)?
+    }) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(default)]
+        pub struct $name {
+            /// Seconds without input before the session locks; `0` never.
+            pub lock: u64,
+            /// Seconds without input before the displays power off; `0` never.
+            pub screen_off: u64,
+            /// Seconds without input before the machine suspends; `0` never.
+            pub suspend: u64,
+            /// Seconds without input before the machine hibernates; `0` never.
+            /// Only fires when it comes before `suspend`: the idle count stops
+            /// while the machine sleeps.
+            pub hibernate: u64,
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self {
+                    lock: $lock,
+                    screen_off: $screen_off,
+                    suspend: $suspend,
+                    hibernate: $hibernate,
+                }
+            }
+        }
+
+        impl From<$name> for IdleTimeouts {
+            fn from(t: $name) -> Self {
+                IdleTimeouts {
+                    lock: t.lock,
+                    screen_off: t.screen_off,
+                    suspend: t.suspend,
+                    hibernate: t.hibernate,
+                }
+            }
+        }
+    };
+}
+
+idle_table!(
+    /// `[power_management.ac]`.
+    AcIdleTimeouts { lock: 0, screen_off: 600, suspend: 0, hibernate: 0 }
+);
+idle_table!(
+    /// `[power_management.battery]`.
+    BatteryIdleTimeouts { lock: 0, screen_off: 300, suspend: 900, hibernate: 0 }
+);
+
+impl PowerManagementConfig {
+    /// The idle timeouts in force on `source`, clamped, with the deprecated
+    /// `lock.auto_lock_timeout` standing in for `lock` when neither table
+    /// locks.
+    pub fn idle_timeouts(&self, source: PowerSource, lock: &LockConfig) -> IdleTimeouts {
+        let mut timeouts: IdleTimeouts = match source {
+            PowerSource::Ac => self.ac.into(),
+            PowerSource::Battery => self.battery.into(),
+        };
+        if let Some(legacy) = self.legacy_lock_timeout(lock) {
+            timeouts.lock = legacy;
+        }
+        timeouts.clamped()
+    }
+
+    /// The deprecated `lock.auto_lock_timeout`, when it is what applies: set
+    /// to lock, and neither table locking of its own.
+    pub fn legacy_lock_timeout(&self, lock: &LockConfig) -> Option<u64> {
+        lock.auto_lock_timeout
+            .filter(|&t| t > 0 && self.ac.lock == 0 && self.battery.lock == 0)
+    }
 }
 
 /// Which way of sleeping the sleep buttons take.
@@ -1962,9 +2107,9 @@ pub enum LidCloseAction {
     /// external monitor is connected or a remote session is active
     #[default]
     Auto,
-    /// [`LidCloseAction::Auto`] plus a session lock, so the machine wakes to
-    /// the locker. Skipped in the same cases the suspend is: a clamshell or
-    /// remote session is still in use, and stays unlocked
+    /// Deprecated, and never in force: still parsed so an older
+    /// configuration loads, then read as [`LidCloseAction::Auto`] with
+    /// `lock.on_suspend` on — see `Config::read_legacy_lid_lock`.
     Lock,
     /// Disable the screen while the lid is closed but keep running, never
     /// suspend or lock
@@ -1994,6 +2139,8 @@ impl Default for PowerManagementConfig {
             on_lid_close: default_on_lid_close(),
             on_power_button: default_on_power_button(),
             sleep: SleepAction::default(),
+            ac: AcIdleTimeouts::default(),
+            battery: BatteryIdleTimeouts::default(),
         }
     }
 }
@@ -2529,6 +2676,113 @@ mod tests {
     use serial_test::serial;
     use std::env;
     use std::fs;
+
+    #[test]
+    fn a_lid_lock_is_read_as_sleep_with_lock_on_suspend() {
+        let mut config: Config = toml::from_str(
+            "[power_management]\non_lid_close = \"lock\"\n[lock]\non_suspend = false\n",
+        )
+        .expect("parses");
+        config.read_legacy_lid_lock();
+        assert_eq!(config.power_management.on_lid_close, LidCloseAction::Auto);
+        assert!(config.lock.on_suspend);
+
+        let mut config: Config =
+            toml::from_str("[power_management]\non_lid_close = \"disable_internal_screen\"\n[lock]\non_suspend = false\n")
+                .expect("parses");
+        config.read_legacy_lid_lock();
+        assert_eq!(
+            config.power_management.on_lid_close,
+            LidCloseAction::DisableInternalScreen
+        );
+        assert!(!config.lock.on_suspend, "only the legacy value turns it on");
+    }
+
+    #[test]
+    fn idle_timeouts_default_per_source() {
+        let config = Config::default();
+        let pm = &config.power_management;
+        let ac = pm.idle_timeouts(PowerSource::Ac, &config.lock);
+        let battery = pm.idle_timeouts(PowerSource::Battery, &config.lock);
+        assert_eq!(
+            ac,
+            IdleTimeouts {
+                lock: 0,
+                screen_off: 600,
+                suspend: 0,
+                hibernate: 0
+            }
+        );
+        assert_eq!(
+            battery,
+            IdleTimeouts {
+                lock: 0,
+                screen_off: 300,
+                suspend: 900,
+                hibernate: 0
+            }
+        );
+    }
+
+    #[test]
+    fn a_partial_idle_table_keeps_its_own_sources_defaults() {
+        let config: Config =
+            toml::from_str("[power_management.battery]\nlock = 120\n").expect("parses");
+        let battery = config
+            .power_management
+            .idle_timeouts(PowerSource::Battery, &config.lock);
+        assert_eq!(
+            battery,
+            IdleTimeouts {
+                lock: 120,
+                screen_off: 300,
+                suspend: 900,
+                hibernate: 0
+            }
+        );
+        assert_eq!(config.power_management.ac, AcIdleTimeouts::default());
+    }
+
+    #[test]
+    fn idle_timeouts_below_the_minimum_are_raised_but_zero_stays_never() {
+        let config: Config =
+            toml::from_str("[power_management.ac]\nlock = 5\nscreen_off = 0\n").expect("parses");
+        let ac = config
+            .power_management
+            .idle_timeouts(PowerSource::Ac, &config.lock);
+        assert_eq!(ac.lock, MIN_IDLE_TIMEOUT);
+        assert_eq!(ac.screen_off, 0);
+    }
+
+    #[test]
+    fn legacy_auto_lock_timeout_stands_in_when_neither_table_locks() {
+        let config: Config = toml::from_str("[lock]\nauto_lock_timeout = 400\n").expect("parses");
+        let pm = &config.power_management;
+        assert_eq!(pm.legacy_lock_timeout(&config.lock), Some(400));
+        assert_eq!(pm.idle_timeouts(PowerSource::Ac, &config.lock).lock, 400);
+        assert_eq!(
+            pm.idle_timeouts(PowerSource::Battery, &config.lock).lock,
+            400
+        );
+
+        let config: Config = toml::from_str(
+            "[lock]\nauto_lock_timeout = 400\n[power_management.battery]\nlock = 60\n",
+        )
+        .expect("parses");
+        let pm = &config.power_management;
+        assert_eq!(pm.legacy_lock_timeout(&config.lock), None);
+        assert_eq!(pm.idle_timeouts(PowerSource::Ac, &config.lock).lock, 0);
+        assert_eq!(
+            pm.idle_timeouts(PowerSource::Battery, &config.lock).lock,
+            60
+        );
+
+        let config: Config = toml::from_str("[lock]\nauto_lock_timeout = 0\n").expect("parses");
+        assert_eq!(
+            config.power_management.legacy_lock_timeout(&config.lock),
+            None
+        );
+    }
 
     #[test]
     fn desk_is_off_unless_enabled() {

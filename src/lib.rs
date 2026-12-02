@@ -22,6 +22,7 @@ pub mod desktop_widget;
 pub mod focus;
 #[cfg(feature = "headless")]
 pub mod headless;
+pub mod idle;
 pub mod input;
 pub mod input_handler;
 pub mod interactive_view;

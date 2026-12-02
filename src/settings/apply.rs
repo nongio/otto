@@ -43,7 +43,14 @@ pub fn is_applied_live(id: &str) -> bool {
             | "power_management.sleep"
             | "lock.locker_command"
             | "lock.locker_args"
-            | "lock.auto_lock_timeout"
+            | "power_management.ac.lock"
+            | "power_management.ac.screen_off"
+            | "power_management.ac.suspend"
+            | "power_management.ac.hibernate"
+            | "power_management.battery.lock"
+            | "power_management.battery.screen_off"
+            | "power_management.battery.suspend"
+            | "power_management.battery.hibernate"
             | "lock.on_suspend"
             | "accent_color"
             | "background_image"
@@ -379,11 +386,18 @@ pub fn apply_live<B: Backend + 'static>(state: &mut Otto<B>, id: &str) -> Result
         // `lock::locker_command` reads both at the moment something asks for
         // the session to be locked, so the next lock uses the new locker.
         "lock.locker_command" | "lock.locker_args" => Ok(()),
-        // The auto-lock timer holds its timeout, and is not scheduled at all
-        // while the setting is off, so this one is re-armed rather than left
-        // to read itself.
-        "lock.auto_lock_timeout" => {
-            state.rearm_auto_lock_timer();
+        // The idle timer holds the deadline it was armed with, and is not
+        // scheduled at all while every stage is off, so these re-arm it
+        // rather than being left to read themselves.
+        "power_management.ac.lock"
+        | "power_management.ac.screen_off"
+        | "power_management.ac.suspend"
+        | "power_management.ac.hibernate"
+        | "power_management.battery.lock"
+        | "power_management.battery.screen_off"
+        | "power_management.battery.suspend"
+        | "power_management.battery.hibernate" => {
+            state.rearm_idle();
             Ok(())
         }
         // Read by `lock::prepare_for_sleep` when logind announces a suspend.
@@ -540,7 +554,8 @@ mod tests {
             "power_management.sleep",
             "lock.locker_command",
             "lock.locker_args",
-            "lock.auto_lock_timeout",
+            "power_management.ac.lock",
+            "power_management.battery.suspend",
             "lock.on_suspend",
             "topbar.show_app_menu",
             "topbar.show_clock",

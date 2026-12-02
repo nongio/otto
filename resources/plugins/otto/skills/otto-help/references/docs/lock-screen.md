@@ -131,19 +131,30 @@ the line.
 
 ## Automatic locking
 
+Locking after a while without input is one of the idle timeouts in
+[Power Management](power-management.md#idle), set separately for when the
+computer is plugged in and when it runs on battery:
+
 ```toml
-[lock]
-auto_lock_timeout = 300   # seconds; 0 (the default) never auto-locks
+[power_management.ac]
+lock = 600   # seconds; 0 (the default) never auto-locks
+
+[power_management.battery]
+lock = 300
 ```
 
-The countdown measures the absence of keyboard, pointer, touch and tablet
-input. Any input event resets it, regardless of what the compositor does with
-it afterwards.
+Or pick them under **Settings › Power**. The countdown measures the absence of
+keyboard, pointer, touch and tablet input. Any input event resets it,
+regardless of what the compositor does with it afterwards.
+
+`[lock] auto_lock_timeout`, the setting Otto used before, still works while
+neither table sets `lock`, and logs a reminder to move it.
 
 ### Idle inhibitors
 
 A client holding an `idle-inhibit-unstable-v1` inhibitor (a video player during
-playback, a presentation tool) holds auto-lock off, and **restarts** the
+playback, a presentation tool) holds auto-lock off, along with every other idle
+stage, and **restarts** the
 countdown when it releases the inhibitor. So the timer runs from when the video
 stops, not from your last keypress.
 
@@ -154,8 +165,8 @@ another workspace, does not count. The protocol leaves that judgment to the
 compositor precisely because clients forget to drop inhibitors, and one stale
 or invisible inhibitor would otherwise disable locking for the whole session.
 
-The check runs on the timer's tick, so an inhibitor released just after a tick
-can delay the lock by up to one further timeout.
+The check runs when a stage falls due, so an inhibitor released just after
+that can delay the lock by up to one further timeout.
 
 ## What still works while locked
 
@@ -212,9 +223,10 @@ on_suspend = false
 
 ## Locking and the lid
 
-`on_lid_close = "lock"` locks when you close the lid, and locks before every
-suspend even with `on_suspend = false`. Clamshell and remote sessions
-deliberately stay unlocked — the session is still in use. See
+Closing the lid suspends, and `on_suspend` decides whether that suspend
+locks first, as for any other. Clamshell and remote sessions deliberately stay
+unlocked — the machine does not suspend, and the session is still in use. The
+old `on_lid_close = "lock"` is read as `on_suspend = true`. See
 [Power Management](power-management.md).
 
 ## Troubleshooting
@@ -243,8 +255,8 @@ with `Ctrl+Alt+F2`, log in, and check the logs.
 `/etc/pam.d/otto-lock` and that you have enrolled a finger
 (`fprintd-list $USER`).
 
-**The session never auto-locks.** `auto_lock_timeout` defaults to `0`, which
-means never. If it is set and still does not fire, a client is probably holding
+**The session never auto-locks.** `lock` under `[power_management.ac]` and
+`[power_management.battery]` defaults to `0`, which means never. If it is set and still does not fire, a client is probably holding
 an idle inhibitor; check for a paused-but-not-closed video.
 
 ## See also
