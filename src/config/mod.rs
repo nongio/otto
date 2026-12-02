@@ -373,6 +373,8 @@ impl Config {
         let layers = config_layers();
         let found_any_config = !layers.is_empty();
         let writable = without.map(|_| writable_config_path());
+        let system = get_system_config_path();
+        let mut locks: Vec<String> = Vec::new();
 
         for layer in layers {
             let content = match std::fs::read_to_string(&layer) {
@@ -391,7 +393,13 @@ impl Config {
                             remove_dotted(&mut value, key);
                         }
                     }
-                    merge_value(&mut merged, value);
+                    let is_system = system.as_ref() == Some(&layer);
+                    if merge_layer(&mut merged, value, is_system, &mut locks) {
+                        warn!(
+                            layer = %layer.display(),
+                            "`locked` is only read from {SYSTEM_CONFIG_FILE}; ignoring it here"
+                        );
+                    }
                     tracing::info!("Loaded config layer from {}", layer.display());
                 }
                 Err(err) => errors.push(format!("Failed to parse {}: {err}", layer.display())),
@@ -451,6 +459,65 @@ fn remove_dotted(doc: &mut toml::Value, path: &str) {
     }
 }
 
+/// The top-level key of the system configuration that lists locked settings.
+///
+/// `locked = ["dock.size", "lock.auto_lock_timeout"]` in
+/// [`SYSTEM_CONFIG_FILE`] makes those dotted keys the system's: the same key in
+/// any layer above it is dropped while merging. Anywhere else it is ignored,
+/// since a lock the user could write would lock nothing.
+pub const LOCKED_KEY: &str = "locked";
+
+/// Take [`LOCKED_KEY`] out of a parsed layer. Returns whether the layer had
+/// one, and the dotted keys it lists (entries that are not strings are
+/// skipped).
+fn take_locks(layer: &mut toml::Value) -> (bool, Vec<String>) {
+    let Some(entry) = layer
+        .as_table_mut()
+        .and_then(|table| table.remove(LOCKED_KEY))
+    else {
+        return (false, Vec::new());
+    };
+    let keys = match entry {
+        toml::Value::Array(items) => items
+            .into_iter()
+            .filter_map(|item| item.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    };
+    (true, keys)
+}
+
+/// The keys `doc` locks, when `doc` is the system configuration.
+pub fn locks_in(doc: &toml::Value) -> Vec<String> {
+    let mut doc = doc.clone();
+    take_locks(&mut doc).1
+}
+
+/// Merge one parsed layer into `merged`, applying system locks.
+///
+/// The system layer (`is_system`) sets `locks`; every other layer has the
+/// locked keys taken out before it is merged, so the system value stands.
+/// Returns true when a layer other than the system one carried `locked`,
+/// which is then ignored.
+fn merge_layer(
+    merged: &mut toml::Value,
+    mut layer: toml::Value,
+    is_system: bool,
+    locks: &mut Vec<String>,
+) -> bool {
+    let (had_locks, keys) = take_locks(&mut layer);
+    if is_system {
+        *locks = keys;
+        merge_value(merged, layer);
+        return false;
+    }
+    for key in locks.iter() {
+        remove_dotted(&mut layer, key);
+    }
+    merge_value(merged, layer);
+    had_locks
+}
+
 fn merge_value(base: &mut toml::Value, overrides: toml::Value) {
     match (base, overrides) {
         (toml::Value::Table(base_map), toml::Value::Table(override_map)) => {
@@ -484,13 +551,39 @@ fn in_working_directory(name: &str) -> PathBuf {
     }
 }
 
+/// The system-wide configuration: the lowest layer, written only by an
+/// administrator (through `otto-system-config`), and the only one that can
+/// lock a setting.
+pub const SYSTEM_CONFIG_FILE: &str = "/etc/otto/config.toml";
+
 fn get_system_config_path() -> Option<PathBuf> {
-    let path = PathBuf::from("/etc/otto/config.toml");
+    let path = PathBuf::from(SYSTEM_CONFIG_FILE);
     if path.exists() {
         Some(path)
     } else {
         None
     }
+}
+
+/// The system configuration as TOML, if there is one that parses.
+///
+/// Reads the file, so call it off the compositor thread or rarely.
+pub fn system_document() -> Option<toml::Value> {
+    let raw = std::fs::read_to_string(SYSTEM_CONFIG_FILE).ok()?;
+    match toml::from_str(&raw) {
+        Ok(doc) => Some(doc),
+        Err(err) => {
+            warn!(%err, "cannot parse {SYSTEM_CONFIG_FILE}");
+            None
+        }
+    }
+}
+
+/// The dotted keys the system configuration locks.
+pub fn system_locks() -> Vec<String> {
+    system_document()
+        .map(|doc| locks_in(&doc))
+        .unwrap_or_default()
 }
 
 /// An override for the user's configuration directory, set by the headless
@@ -3479,5 +3572,82 @@ bookmarks = []
             )),
             "quitting rides on the always-on keys, not a shipped binding"
         );
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    fn layer(text: &str) -> toml::Value {
+        toml::from_str(text).expect("test layer parses")
+    }
+
+    fn merged(layers: &[(&str, bool)]) -> (toml::Value, Vec<bool>) {
+        let mut merged = toml::Value::try_from(Config::default()).expect("default is toml");
+        let mut locks = Vec::new();
+        let stray = layers
+            .iter()
+            .map(|(text, system)| merge_layer(&mut merged, layer(text), *system, &mut locks))
+            .collect();
+        (merged, stray)
+    }
+
+    #[test]
+    fn a_locked_key_keeps_the_system_value() {
+        let (merged, stray) = merged(&[
+            (
+                "locked = [\"dock.size\"]\n[dock]\nsize = 1.5\nautohide = false\n",
+                true,
+            ),
+            ("[dock]\nsize = 2.0\nautohide = true\n", false),
+        ]);
+        assert_eq!(stray, [false, false]);
+        assert_eq!(merged["dock"]["size"].as_float(), Some(1.5));
+        // A key the system does not lock is still the user's.
+        assert_eq!(merged["dock"]["autohide"].as_bool(), Some(true));
+        // `locked` itself never reaches the configuration.
+        assert!(merged.get(LOCKED_KEY).is_none());
+    }
+
+    #[test]
+    fn locked_outside_the_system_layer_is_ignored() {
+        let (merged, stray) = merged(&[
+            ("[dock]\nsize = 1.5\n", true),
+            ("locked = [\"dock.size\"]\n[dock]\nsize = 2.0\n", false),
+            ("[dock]\nsize = 0.75\n", false),
+        ]);
+        assert_eq!(stray, [false, true, false]);
+        assert_eq!(merged["dock"]["size"].as_float(), Some(0.75));
+        assert!(merged.get(LOCKED_KEY).is_none());
+    }
+
+    #[test]
+    fn a_lock_with_no_system_value_drops_the_user_value() {
+        let (merged, _) = merged(&[
+            ("locked = [\"dock.autohide\"]\n", true),
+            ("[dock]\nautohide = true\n", false),
+        ]);
+        assert_eq!(
+            merged["dock"]["autohide"].as_bool(),
+            Some(Config::default().dock.autohide)
+        );
+    }
+
+    #[test]
+    fn the_merged_layers_still_make_a_config() {
+        let (merged, _) = merged(&[
+            ("locked = [\"dock.size\", 3]\n[dock]\nsize = 1.5\n", true),
+            ("locked = []\n[dock]\nsize = 2.0\n", false),
+        ]);
+        let config: Config = merged.try_into().expect("locks do not break the config");
+        assert_eq!(config.dock.size, 1.5);
+    }
+
+    #[test]
+    fn locks_are_read_from_the_system_document() {
+        let doc = layer("locked = [\"dock.size\", 7, \"lock.on_suspend\"]\n");
+        assert_eq!(locks_in(&doc), ["dock.size", "lock.on_suspend"]);
+        assert!(locks_in(&layer("[dock]\nsize = 1.0\n")).is_empty());
     }
 }
