@@ -105,7 +105,9 @@ appears, and discarded if the surface dies first.
 protocol (every otto-kit window does) gets the kit's lit edge instead of a
 solid stroke: a hairline rim, light at the top and bottom and fading out across
 the middle, the same edge menus and palettes have. Otto draws it above the
-window's whole surface tree, so the client's subsurfaces cannot cover it, and
+panes a client stacks inside its window, so they cannot cover it, but under any
+subsurface that casts a shadow of its own: that one is a card floating over the
+window (the Files palette, Peek), so the window's edge passes beneath it. It
 follows the window's size, corner radius and the light or dark scheme. A
 fullscreen window has none. Surfaces that are not toplevels keep the solid
 border they ask for.

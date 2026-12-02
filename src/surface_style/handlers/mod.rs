@@ -353,6 +353,7 @@ impl<BackendData: Backend> Dispatch<OttoSurfaceStyleManagerV1, ()> for Otto<Back
                     background_blur: false,
                     rounded: false,
                     bordered: false,
+                    casts_shadow: false,
                     output_centered: false,
                     last_size_px: None,
                     beak: None,

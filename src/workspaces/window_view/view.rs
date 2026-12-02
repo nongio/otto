@@ -62,9 +62,10 @@ pub struct WindowView {
     /// The hairline a tile wears when it has no bar at all — see
     /// [`WindowView::set_tile_border`]. Hidden for every other window.
     pub border_layer: layers::prelude::Layer,
-    /// The lit edge of a window whose client asked for a frame: drawn over
-    /// the whole surface tree, so the panes a window stacks inside it never
-    /// cover it. See [`WindowView::set_lit_edge`].
+    /// The lit edge of a window whose client asked for a frame. It lives in
+    /// the client's root surface layer, over the panes a window stacks inside
+    /// it and under the cards that float over it. See
+    /// [`WindowView::set_lit_edge`] and [`WindowView::stack_lit_edge`].
     pub edge_layer: layers::prelude::Layer,
     pub mirror_layer: layers::prelude::Layer,
 
@@ -87,6 +88,8 @@ pub struct WindowView {
     tile_border: Arc<AtomicBool>,
     /// What the lit edge was last drawn for, if it is shown.
     lit_edge: Arc<std::sync::Mutex<Option<LitEdgeKey>>>,
+    /// Where the lit edge was last placed in its root surface layer.
+    lit_edge_origin: Arc<std::sync::Mutex<Option<(f32, f32)>>>,
 }
 
 impl WindowView {
@@ -145,8 +148,9 @@ impl WindowView {
         edge_layer.set_hidden(true);
         edge_layer.set_pointer_events(false);
 
+        // The edge layer is parented by `stack_lit_edge`, into the client's
+        // root surface layer, once the window has one.
         let _ = layers_engine.append_layer(&decoration_layer, layer.id());
-        let _ = layers_engine.append_layer(&edge_layer, layer.id());
         let _ = layers_engine.append_layer(&border_layer, layer.id());
 
         let base_rect = WindowViewBaseModel {
@@ -195,6 +199,7 @@ impl WindowView {
             is_unmapped: Arc::new(AtomicBool::new(false)),
             tile_border: Arc::new(AtomicBool::new(false)),
             lit_edge: Arc::new(std::sync::Mutex::new(None)),
+            lit_edge_origin: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -306,6 +311,79 @@ impl WindowView {
                 );
                 rect
             });
+    }
+
+    /// Put the lit edge in the client's root surface layer, between the panes
+    /// the window stacks inside it and the cards that float over it.
+    ///
+    /// `children` are the root's mapped subsurface layers, bottom to top in
+    /// the client's order, each with whether it floats: one that casts a
+    /// shadow of its own (the Files palette, the Peek panel) is a card over
+    /// the window, so the window's edge belongs under it. The edge goes just
+    /// below the lowest such card; with none it is topmost. `origin` is the
+    /// window box's origin in the root layer's coordinates.
+    ///
+    /// The scene is only touched when the order or the origin changed:
+    /// re-appending a layer detaches and re-attaches it, which repaints it.
+    pub fn stack_lit_edge(
+        &self,
+        engine: &Engine,
+        root: &Layer,
+        origin: (f32, f32),
+        children: &[(Layer, bool)],
+    ) {
+        if self
+            .lit_edge
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none()
+        {
+            return;
+        }
+        {
+            let mut last = self
+                .lit_edge_origin
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if *last != Some(origin) {
+                *last = Some(origin);
+                self.edge_layer.set_position(
+                    Point {
+                        x: origin.0,
+                        y: origin.1,
+                    },
+                    None,
+                );
+            }
+        }
+
+        let split = children
+            .iter()
+            .position(|(_, floats)| *floats)
+            .unwrap_or(children.len());
+        let wanted: Vec<_> = children[..split]
+            .iter()
+            .map(|(l, _)| l.id())
+            .chain(std::iter::once(self.edge_layer.id()))
+            .chain(children[split..].iter().map(|(l, _)| l.id()))
+            .collect();
+        // Hidden children (unmapped subsurfaces) stay attached; only the
+        // relative order of the ones that draw matters.
+        let current: Vec<_> = root
+            .children_nodes()
+            .into_iter()
+            .filter(|id| wanted.contains(id))
+            .collect();
+        if current == wanted {
+            return;
+        }
+        for (layer, _) in &children[..split] {
+            let _ = engine.append_layer(layer, root.id());
+        }
+        let _ = engine.append_layer(&self.edge_layer, root.id());
+        for (layer, _) in &children[split..] {
+            let _ = engine.append_layer(layer, root.id());
+        }
     }
 
     /// Fade the titlebar's material between its frosted and its opaque form.
