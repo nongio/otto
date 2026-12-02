@@ -415,8 +415,23 @@ impl Config {
         });
 
         errors.extend(config.wallpaper_problems());
+        config.read_legacy_lid_lock();
         config.rebuild_shortcut_bindings();
         (config, errors)
+    }
+
+    /// `power_management.on_lid_close = "lock"`, which Otto no longer offers,
+    /// read as what it always amounted to: `"auto"`, with
+    /// `lock.on_suspend` on — every suspend locks first, the lid's included.
+    fn read_legacy_lid_lock(&mut self) {
+        if self.power_management.on_lid_close == LidCloseAction::Lock {
+            warn!(
+                "power_management.on_lid_close = \"lock\" is deprecated: it is read as \
+                 \"auto\" with lock.on_suspend = true, which is what it did"
+            );
+            self.power_management.on_lid_close = LidCloseAction::Auto;
+            self.lock.on_suspend = true;
+        }
     }
 
     fn rebuild_shortcut_bindings(&mut self) {
@@ -1796,8 +1811,8 @@ pub struct LockConfig {
     /// Lock the session before the computer suspends, however the suspend
     /// was asked for (the power menu, the power button, `systemctl suspend`,
     /// the lid), so it wakes to the lock screen. On by default; turning it
-    /// off asks for the password. `power_management.on_lid_close = "lock"`
-    /// locks on a suspend either way.
+    /// off asks for the password. The deprecated
+    /// `power_management.on_lid_close = "lock"` turns it on.
     pub on_suspend: bool,
 }
 
@@ -1922,8 +1937,8 @@ pub struct PowerManagementConfig {
     ///   "auto" - Normal laptop: disable screen, then suspend via logind —
     ///     unless an external monitor is connected or a remote client (RDP
     ///     bridge / screenshare) is actively consuming frames
-    ///   "lock" - Like "auto", but lock the session first, the way
-    ///     `on_power_button = "lock"` does, so the machine wakes to the locker
+    ///   "lock" - deprecated: read as "auto" with `lock.on_suspend` on, which
+    ///     already locks before every suspend
     ///   "disable_internal_screen" - Disable the screen while the lid is
     ///     closed but stay running, never suspend or lock
     #[serde(default = "default_on_lid_close")]
@@ -2092,9 +2107,9 @@ pub enum LidCloseAction {
     /// external monitor is connected or a remote session is active
     #[default]
     Auto,
-    /// [`LidCloseAction::Auto`] plus a session lock, so the machine wakes to
-    /// the locker. Skipped in the same cases the suspend is: a clamshell or
-    /// remote session is still in use, and stays unlocked
+    /// Deprecated, and never in force: still parsed so an older
+    /// configuration loads, then read as [`LidCloseAction::Auto`] with
+    /// `lock.on_suspend` on — see `Config::read_legacy_lid_lock`.
     Lock,
     /// Disable the screen while the lid is closed but keep running, never
     /// suspend or lock
@@ -2661,6 +2676,27 @@ mod tests {
     use serial_test::serial;
     use std::env;
     use std::fs;
+
+    #[test]
+    fn a_lid_lock_is_read_as_sleep_with_lock_on_suspend() {
+        let mut config: Config = toml::from_str(
+            "[power_management]\non_lid_close = \"lock\"\n[lock]\non_suspend = false\n",
+        )
+        .expect("parses");
+        config.read_legacy_lid_lock();
+        assert_eq!(config.power_management.on_lid_close, LidCloseAction::Auto);
+        assert!(config.lock.on_suspend);
+
+        let mut config: Config =
+            toml::from_str("[power_management]\non_lid_close = \"disable_internal_screen\"\n[lock]\non_suspend = false\n")
+                .expect("parses");
+        config.read_legacy_lid_lock();
+        assert_eq!(
+            config.power_management.on_lid_close,
+            LidCloseAction::DisableInternalScreen
+        );
+        assert!(!config.lock.on_suspend, "only the legacy value turns it on");
+    }
 
     #[test]
     fn idle_timeouts_default_per_source() {

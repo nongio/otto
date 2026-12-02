@@ -555,7 +555,6 @@ settings-choice-buttonareas = 隅の領域でクリック
 settings-choice-accel-flat = 一定の速度
 settings-choice-accel-adaptive = 動きに応じた速度
 settings-choice-lid-auto = スリープ
-settings-choice-lid-lock = ロックしてスリープ
 settings-choice-lid-disable-internal = 動作を続ける
 settings-choice-power-ignore = 何もしない
 settings-choice-power-lock = 画面をロック

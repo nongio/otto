@@ -562,7 +562,6 @@ settings-choice-buttonareas = Clicar nos cantos
 settings-choice-accel-flat = Velocidade constante
 settings-choice-accel-adaptive = Velocidade acompanha o movimento
 settings-choice-lid-auto = Repousar
-settings-choice-lid-lock = Bloquear e repousar
 settings-choice-lid-disable-internal = Manter ligado
 settings-choice-power-ignore = Não fazer nada
 settings-choice-power-lock = Bloquear a tela

@@ -223,9 +223,10 @@ on_suspend = false
 
 ## Locking and the lid
 
-`on_lid_close = "lock"` locks when you close the lid, and locks before every
-suspend even with `on_suspend = false`. Clamshell and remote sessions
-deliberately stay unlocked — the session is still in use. See
+Closing the lid suspends, and `on_suspend` decides whether that suspend
+locks first, as for any other. Clamshell and remote sessions deliberately stay
+unlocked — the machine does not suspend, and the session is still in use. The
+old `on_lid_close = "lock"` is read as `on_suspend = true`. See
 [Power Management](power-management.md).
 
 ## Troubleshooting

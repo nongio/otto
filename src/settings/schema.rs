@@ -966,10 +966,9 @@ pub static SETTINGS: &[SettingSpec] = &[
         "When the lid closes",
         "What happens when the laptop lid is closed.",
         Live,
-        &["auto", "lock", "disable_internal_screen"],
+        &["auto", "disable_internal_screen"],
         &[
             "settings-choice-lid-auto",
-            "settings-choice-lid-lock",
             "settings-choice-lid-disable-internal",
         ],
     ),

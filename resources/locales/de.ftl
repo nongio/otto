@@ -561,7 +561,6 @@ settings-choice-buttonareas = In Ecken klicken
 settings-choice-accel-flat = Konstante Geschwindigkeit
 settings-choice-accel-adaptive = Geschwindigkeit folgt der Bewegung
 settings-choice-lid-auto = Ruhezustand
-settings-choice-lid-lock = Sperren und Ruhezustand
 settings-choice-lid-disable-internal = Weiterlaufen
 settings-choice-power-ignore = Nichts tun
 settings-choice-power-lock = Bildschirm sperren

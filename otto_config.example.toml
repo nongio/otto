@@ -324,12 +324,10 @@ manage_lid_switch = true
 #            external monitor is connected (clamshell mode) or a remote client
 #            is actively consuming frames (RDP bridge / screenshare), in which
 #            case the system keeps running
-#   "lock"   - Like "auto", but lock the session first (see [lock] below), the
-#            way on_power_button = "lock" does, so the machine wakes to the
-#            lock screen. Clamshell and remote sessions stay unlocked: the
-#            session is still in use
 #   "disable_internal_screen" - Disable the screen while the lid is closed
 #            but stay running, never suspend or lock
+# Whether a suspend locks first is [lock] on_suspend (on by default). The old
+# "lock" value is still read, as "auto" with on_suspend = true.
 on_lid_close = "auto"
 
 # What to do when the hardware power button is pressed (default: "lock")

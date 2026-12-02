@@ -1240,7 +1240,7 @@ fn lock_before_sleep() -> bool {
 }
 
 fn locks_before_sleep(c: &crate::config::Config) -> bool {
-    c.lock.on_suspend || c.power_management.on_lid_close == crate::config::LidCloseAction::Lock
+    c.lock.on_suspend
 }
 
 const LOGIND: &str = "org.freedesktop.login1";
@@ -1367,17 +1367,13 @@ fn listen_for_sleep(
 mod tests {
     use super::*;
 
-    /// A suspend locks by default, and turning `lock.on_suspend` off leaves
-    /// the lid's `lock` action still locking.
+    /// A suspend locks by default, and `lock.on_suspend` is the one switch.
     #[test]
     fn a_suspend_locks_by_default() {
-        use crate::config::{Config, LidCloseAction};
+        use crate::config::Config;
         let mut config = Config::default();
-        assert_ne!(config.power_management.on_lid_close, LidCloseAction::Lock);
         assert!(locks_before_sleep(&config));
         config.lock.on_suspend = false;
         assert!(!locks_before_sleep(&config));
-        config.power_management.on_lid_close = LidCloseAction::Lock;
-        assert!(locks_before_sleep(&config));
     }
 }

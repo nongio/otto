@@ -562,7 +562,6 @@ settings-choice-buttonareas = Pulsar en las esquinas
 settings-choice-accel-flat = Velocidad constante
 settings-choice-accel-adaptive = Velocidad según el movimiento
 settings-choice-lid-auto = Reposo
-settings-choice-lid-lock = Bloqueo y reposo
 settings-choice-lid-disable-internal = Sin reposo
 settings-choice-power-ignore = No hacer nada
 settings-choice-power-lock = Bloquear la pantalla

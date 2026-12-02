@@ -14,8 +14,8 @@ All of these settings apply live.
 # Who handles the lid: true = Otto, false = logind
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.manage_lid_switch b true
 
-# What closing the lid does: "auto", "lock" or "disable_internal_screen"
-busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.on_lid_close s "lock"
+# What closing the lid does: "auto" (sleep) or "disable_internal_screen" (keep running)
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.on_lid_close s "auto"
 
 # What the power button does: "lock", "suspend", "shutdown" or "ignore"
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.on_power_button s "suspend"
@@ -30,7 +30,7 @@ busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv
 | Identifier | Type | Apply | Default | Allowed | Example | What it does |
 |---|---|---|---|---|---|---|
 | `power_management.manage_lid_switch` | bool | live | `true` | `true`, `false` | `b false` | Let Otto act on the lid rather than leaving it to logind. |
-| `power_management.on_lid_close` | enum | live | `auto` | `auto`, `lock`, `disable_internal_screen` | `s "lock"` | What happens when the laptop lid is closed. |
+| `power_management.on_lid_close` | enum | live | `auto` | `auto`, `disable_internal_screen` | `s "disable_internal_screen"` | What happens when the laptop lid is closed. |
 | `power_management.on_power_button` | enum | live | `lock` | `ignore`, `lock`, `suspend`, `shutdown` | `s "suspend"` | What happens when the hardware power button is pressed. |
 | `power_management.ac.lock` | int | live | `0` | 0 – 86400, step 60 | `i 600` | Seconds without input before the session locks on AC power. Asks for the password. |
 | `power_management.ac.screen_off` | int | live | `600` | 0 – 86400, step 60 | `i 900` | Seconds without input before the displays power off on AC power. |
@@ -69,11 +69,14 @@ their policy then lives in `logind.conf`, not in Otto.
 | Value | What happens when the lid closes |
 |---|---|
 | `auto` | Turn off the internal panel, then suspend — **unless the session is still in use** (see below) |
-| `lock` | The same, but lock the session first, so the machine wakes to the lock screen |
 | `disable_internal_screen` | Turn off the internal panel and keep running. Never suspends, never locks |
 
-**"Still in use" means one of two things**, and under `auto` or `lock` either
-one stops the suspend:
+Whether the suspend locks first is `lock.on_suspend` (on by default), as for
+every suspend. `lock` is no longer accepted over the bus; an old config file
+that has it loads as `auto` with `lock.on_suspend` on.
+
+**"Still in use" means one of two things**, and under `auto` either one stops
+the suspend:
 
 1. **An external monitor is connected** — clamshell mode. The internal panel
    goes dark, the session carries on on the external screen, and it does *not*
@@ -112,7 +115,8 @@ A laptop that suspends and wakes locked:
 
 ```sh
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.manage_lid_switch b true
-busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.on_lid_close s "lock"
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.on_lid_close s "auto"
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv lock.on_suspend b true
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.on_power_button s "lock"
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.battery.lock i 600
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.ac.lock i 600

@@ -54,9 +54,12 @@ Configuration (`[power_management]`):
 
 - `manage_lid_switch` (default `true`) — when `false`, Otto ignores the lid
   switch entirely and all handling is delegated to systemd-logind.
-- `on_lid_close` — `"auto"` (default), `"lock"` or `"disable_internal_screen"`.
-  `"lock"` is `"auto"` plus a session lock, the same lock
-  `on_power_button = "lock"` performs.
+- `on_lid_close` — `"auto"` (default) or `"disable_internal_screen"`.
+  Whether the suspend locks first is `lock.on_suspend`, as for every suspend
+  (see [lock-screen.md](./lock-screen.md)). The value `"lock"`, which only
+  ever amounted to `"auto"` with `lock.on_suspend` on, is no longer offered:
+  a configuration that has it loads as exactly that, with a warning in the
+  log, and it is refused over `org.otto.Settings`.
 - `on_power_button` — `"lock"` (default), `"suspend"`, `"shutdown"` or
   `"ignore"`.
 - `sleep` — `"suspend"` (default) or `"hibernate"`: how the sleep buttons
@@ -72,11 +75,10 @@ On lid close (`manage_lid_switch = true`):
    layers are kept intact. The output's position and primary status are
    recorded.
 2. If no external monitor is connected and no remote client is actively
-   consuming frames — i.e. the session is out of reach — Otto acts on the
-   close: in `"lock"` mode it launches the locker first, and both `"auto"` and
-   `"lock"` then invoke a system suspend (via logind), so the machine wakes to
-   the lock screen. Otherwise the system keeps running, and does not lock: a
-   clamshell or remote session is still in use.
+   consuming frames — i.e. the session is out of reach — `"auto"` invokes a
+   system suspend (via logind), which locks first under `lock.on_suspend`, so
+   the machine wakes to the lock screen. Otherwise the system keeps running,
+   and does not lock: a clamshell or remote session is still in use.
 3. In `"disable_internal_screen"` mode the system never suspends and never
    locks; the panel only turns off, and comes back when the lid opens.
 
@@ -257,10 +259,10 @@ through `otto_kit::power`, interactively, so polkit decides and may ask.
 - Suspending and hibernating are delegated to logind; Otto does not
   freeze itself. On resume the session pause/activate path revalidates DRM
   state.
-- Locking is launching the locker, which then asks for the lock — so in
-  `"lock"` mode the suspend request may go out before the lock is confirmed. That is harmless: the panel is already torn down, and the lock
-  raises the blank on the output that comes back on lid open. A locker that
-  fails to come up leaves the session unlocked, as everywhere else.
+- Locking is launching the locker, which then asks for the lock; the suspend
+  is held on logind's delay inhibitor until the blank is on screen, for at
+  most a few seconds. A locker that fails to come up leaves the session
+  unlocked, as everywhere else.
 - The saved suspend record is keyed by connector name and consumed on
   reconnect; a real disconnect (`unmap_output`) discards it.
 - While the panel is suspended, another output (often a virtual one) becomes

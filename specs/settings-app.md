@@ -576,9 +576,10 @@ search is scrolled into view. The panes are:
   the other settings that decide whether the session locks; a drag on one
   moves the knob without asking and sends the value once, on release, so a
   drag is one prompt.
-- On the same pane, *When the lid closes* offers *Sleep*, *Lock and sleep* and
-  *Keep running* (`auto`, `lock`, `disable_internal_screen`), with a hint that
-  the machine stays awake with an external display or a remote viewer.
+- On the same pane, *When the lid closes* offers *Sleep* and *Keep running*
+  (`auto`, `disable_internal_screen`), with a hint that the machine stays
+  awake with an external display or a remote viewer. Whether the sleep locks
+  first is *Lock when the computer sleeps*, on Lock & Login, as for any sleep.
 - **Lock & Login** — whether a suspend locks first, which locker runs the lock screen,
   which greeter runs the login screen. *Start at login* edits `[[exec_once]]`
   in the writable configuration directly, keeping the rest of the file. A

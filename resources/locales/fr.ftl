@@ -562,7 +562,6 @@ settings-choice-buttonareas = Cliquer dans les coins
 settings-choice-accel-flat = Vitesse constante
 settings-choice-accel-adaptive = Vitesse selon le mouvement
 settings-choice-lid-auto = Veille
-settings-choice-lid-lock = Verrouillage et veille
 settings-choice-lid-disable-internal = Sans veille
 settings-choice-power-ignore = Ne rien faire
 settings-choice-power-lock = Verrouiller l’écran

@@ -38,13 +38,17 @@ logind. Set your policy there instead.
 
 | Value | Behaviour |
 |-------|-----------|
-| `"auto"` | Turn off the internal panel, then suspend **unless** the session is still in use |
-| `"lock"` | Same as `"auto"`, but lock the session first, so the machine wakes to the lock screen |
-| `"disable_internal_screen"` | Turn off the internal panel and keep running. Never suspend, never lock. |
+| `"auto"` | Turn off the internal panel, then suspend **unless** the session is still in use. Shown as **Sleep** in Settings |
+| `"disable_internal_screen"` | Turn off the internal panel and keep running. Never suspend, never lock. Shown as **Keep running** |
+
+Whether the machine wakes to the lock screen is `[lock] on_suspend` (on by
+default): every suspend locks first, the lid's included. The old value
+`"lock"` is still read, as `"auto"` with `on_suspend = true`, which is what
+it always did; Otto logs a reminder to change it.
 
 ### What "still in use" means
 
-With `"auto"` or `"lock"`, Otto does **not** suspend when either is true:
+With `"auto"`, Otto does **not** suspend when either is true:
 
 - **An external monitor is connected** (clamshell mode). The internal panel
   goes dark, the session keeps running on the external screen, and it does *not*
@@ -244,7 +248,7 @@ offered neither protocol.
 ```toml
 [power_management]
 manage_lid_switch = true
-on_lid_close = "lock"
+on_lid_close = "auto"
 on_power_button = "lock"
 
 [power_management.battery]
@@ -253,6 +257,7 @@ suspend = 900
 
 [lock]
 locker_command = "otto-lock"
+on_suspend = true   # the default: every suspend locks first
 ```
 
 **Machine that should never suspend (media box, always-on server with a display):**

@@ -118,7 +118,7 @@ good first questions; skip any the person has already answered.
 | How the dock behaves | "How should the dock behave?" | Always visible, icons grow on hover; hides until the pointer reaches the edge; always visible, no growing; keep it as it is. |
 | Locking | "When should the screen lock?" | After 5 minutes; after 15 minutes; only when I ask; keep it as it is. |
 | Lid and power button | "What would you like to set up?" | Closing the lid; the power button; using it with the lid shut; just show me the options. |
-| Closing the lid | "What should closing the lid do?" | Suspend, and lock first; suspend; keep running with the screen off; leave it to the system. |
+| Closing the lid | "What should closing the lid do?" | Sleep (it locks first while "Lock when the computer sleeps" is on); keep running with the screen off; leave it to the system. |
 | The power button | "What should the power button do?" | Lock the screen; suspend; shut down; leave it to the system. |
 
 Two of these need care. **Lid and power** only work if Otto is allowed to

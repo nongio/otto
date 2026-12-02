@@ -556,7 +556,6 @@ settings-choice-buttonareas = 在角落点按
 settings-choice-accel-flat = 无加速
 settings-choice-accel-adaptive = 自适应
 settings-choice-lid-auto = 睡眠
-settings-choice-lid-lock = 锁定并睡眠
 settings-choice-lid-disable-internal = 保持运行
 settings-choice-power-ignore = 不执行任何操作
 settings-choice-power-lock = 锁定屏幕

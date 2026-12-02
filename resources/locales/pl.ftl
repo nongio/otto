@@ -568,7 +568,6 @@ settings-choice-buttonareas = Klikanie w rogach
 settings-choice-accel-flat = Stała prędkość
 settings-choice-accel-adaptive = Prędkość zależna od ruchu
 settings-choice-lid-auto = Uśpij
-settings-choice-lid-lock = Zablokuj i uśpij
 settings-choice-lid-disable-internal = Nie usypiaj
 settings-choice-power-ignore = Nic nie rób
 settings-choice-power-lock = Zablokuj ekran

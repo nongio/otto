@@ -711,7 +711,6 @@ settings-choice-buttonareas = Click in corners
 settings-choice-accel-flat = Constant speed
 settings-choice-accel-adaptive = Speed follows movement
 settings-choice-lid-auto = Sleep
-settings-choice-lid-lock = Lock and sleep
 settings-choice-lid-disable-internal = Keep running
 settings-choice-power-ignore = Do nothing
 settings-choice-power-lock = Lock the screen

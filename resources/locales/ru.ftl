@@ -568,7 +568,6 @@ settings-choice-buttonareas = Нажатие в углах
 settings-choice-accel-flat = Постоянная скорость
 settings-choice-accel-adaptive = Скорость зависит от движения
 settings-choice-lid-auto = Сон
-settings-choice-lid-lock = Блокировка и сон
 settings-choice-lid-disable-internal = Продолжать работу
 settings-choice-power-ignore = Ничего не делать
 settings-choice-power-lock = Заблокировать экран
