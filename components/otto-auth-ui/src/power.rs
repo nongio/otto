@@ -18,8 +18,14 @@ use crate::PowerAction;
 /// What the panel says about a refusal or failure, in `client`'s words:
 /// `{client}-power-{action}-denied` or `-failed` from the catalogue, as with
 /// [`crate::reader::request_line`].
+///
+/// A suspend-then-hibernate is said as a suspend: that is what failed to
+/// start.
 pub fn error_line(error: &PowerError, action: PowerAction, client: &str) -> String {
-    let action = action.name();
+    let action = match action {
+        PowerAction::SuspendThenHibernate => PowerAction::Suspend.name(),
+        other => other.name(),
+    };
     match error {
         PowerError::Denied => {
             otto_kit::i18n::lookup(&format!("{client}-power-{action}-denied"), None).into_owned()

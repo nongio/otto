@@ -565,7 +565,7 @@ settings-choice-lid-lock = Verrouiller l’écran
 settings-choice-lid-disable-internal = Éteindre l’écran intégré
 settings-choice-power-ignore = Ne rien faire
 settings-choice-power-lock = Verrouiller l’écran
-settings-choice-power-suspend = Mettre en veille
+settings-choice-power-suspend = Veille
 settings-choice-power-shutdown = Éteindre
 settings-choice-widget-none = Aucun
 settings-choice-widget-calendar = Calendrier
@@ -1261,9 +1261,9 @@ schema-audio-sound-theme-description = Nom du thème sonore XDG. Vide pour une d
 schema-power-management-manage-lid-switch-label = Gérer le capot
 schema-power-management-manage-lid-switch-description = Laisser Otto agir sur le capot plutôt que de laisser logind s’en charger.
 schema-power-management-on-lid-close-label = À la fermeture du capot
-schema-power-management-on-lid-close-description = Ce qui se passe à la fermeture du capot de l’ordinateur portable.
+schema-power-management-on-lid-close-description = Ce qui se passe à la fermeture du capot de l’ordinateur portable. La mise en veille suit le Mode veille.
 schema-power-management-on-power-button-label = À l’appui sur le bouton d’alimentation
-schema-power-management-on-power-button-description = Ce qui se passe à l’appui sur le bouton d’alimentation physique.
+schema-power-management-on-power-button-description = Ce qui se passe à l’appui sur le bouton d’alimentation physique. Veille suit le Mode veille.
 
 # --- lock ---
 schema-lock-locker-command-label = Commande de l’écran de verrouillage
@@ -2879,9 +2879,10 @@ audio-engine-low-latency = Faible latence
 
 ## Sleep, hibernate, restart and shut down
 
-settings-sleep = Veille
-settings-sleep-detail = Maintiens Cmd sur un bouton de veille pour passer à l'autre mode
+settings-sleep = Mode veille
+settings-sleep-detail = Sert pour le capot, le bouton d’alimentation et les boutons de veille. Maintiens Cmd sur un bouton de veille pour hiberner, ou pour suspendre si Hiberner est choisi
 settings-choice-sleep-suspend = Suspendre
+settings-choice-sleep-suspend-then-hibernate = Suspendre, puis hiberner
 settings-choice-sleep-hibernate = Hiberner
 bar-otto-sleep = Veille
 bar-otto-hibernate = Hiberner
@@ -2893,8 +2894,8 @@ bar-restart-grant = Redémarrer
 bar-shutdown-title = Éteindre maintenant ?
 bar-shutdown-body = Ce qui n'est pas enregistré dans tes apps sera perdu.
 bar-shutdown-grant = Éteindre
-schema-power-management-sleep-label = Veille
-schema-power-management-sleep-description = Comment les boutons de veille mettent en veille. Avec Cmd enfoncé, l'autre mode.
+schema-power-management-sleep-label = Mode veille
+schema-power-management-sleep-description = Comment l’ordinateur se met en veille : à la fermeture du capot, par le bouton d’alimentation et par les boutons de veille. Avec Cmd enfoncé sur un bouton de veille, il hiberne, ou se suspend si Hiberner est choisi.
 greeter-power-hibernate-denied = Hibernation non autorisée
 greeter-power-hibernate-failed = Impossible d'hiberner
 lock-power-hibernate-denied = Hibernation non autorisée

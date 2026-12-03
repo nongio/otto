@@ -394,13 +394,16 @@ impl TopBarApp {
                 }
                 "about" => open_settings(&["--pane", "about"]),
                 "settings" => open_settings(&[]),
-                "suspend" => crate::logout::power(PowerAction::Suspend),
-                "hibernate" => crate::logout::power(PowerAction::Hibernate),
                 "restart" => crate::logout::confirm_and_restart(),
                 "shutdown" => crate::logout::confirm_and_shut_down(),
                 "lock" => crate::logout::lock(),
                 "logout" => crate::logout::confirm_and_log_out(),
-                _ => {}
+                // The sleep item's action id is its `PowerAction` name.
+                other => {
+                    if let Some(sleep) = PowerAction::from_name(other) {
+                        crate::logout::power(sleep);
+                    }
+                }
             })
         };
 
@@ -2326,7 +2329,8 @@ fn sleep() -> otto_kit::power::Sleep {
 }
 
 /// The sleep item: the preferred sleep, with the other one swapped in
-/// while Cmd is held where the machine can hibernate.
+/// while Cmd is held where the machine can hibernate. A suspend and a
+/// suspend-then-hibernate are both "Sleep".
 fn sleep_item(sleep: otto_kit::power::Sleep) -> KitMenuItem {
     let item = |action: PowerAction| {
         let label = match action {

@@ -321,7 +321,7 @@ settings-sound-no-cards = Keine Soundkarten
 ## Settings — Power
 
 settings-manage-lid-switch = Deckelschalter verwalten
-settings-manage-lid-switch-detail = Otto versetzt in den Ruhezustand statt logind
+settings-manage-lid-switch-detail = Otto legt den Computer beim Schließen des Deckels schlafen statt logind
 settings-on-lid-close = Beim Schließen des Deckels
 settings-on-power-button = Beim Drücken der Einschalttaste
 
@@ -564,7 +564,7 @@ settings-choice-lid-lock = Bildschirm sperren
 settings-choice-lid-disable-internal = Internen Monitor ausschalten
 settings-choice-power-ignore = Nichts tun
 settings-choice-power-lock = Bildschirm sperren
-settings-choice-power-suspend = Ruhezustand
+settings-choice-power-suspend = Schlafen
 settings-choice-power-shutdown = Herunterfahren
 settings-choice-widget-none = Keins
 settings-choice-widget-calendar = Kalender
@@ -1238,9 +1238,9 @@ schema-audio-sound-theme-description = Name des XDG-Klangschemas. Leer erkennt a
 schema-power-management-manage-lid-switch-label = Deckelschalter verwalten
 schema-power-management-manage-lid-switch-description = Otto reagiert auf den Deckel, statt es logind zu überlassen.
 schema-power-management-on-lid-close-label = Beim Schließen des Deckels
-schema-power-management-on-lid-close-description = Was geschieht, wenn der Laptop-Deckel geschlossen wird.
+schema-power-management-on-lid-close-description = Was geschieht, wenn der Laptop-Deckel geschlossen wird. Geschlafen wird so, wie es der Schlafmodus sagt.
 schema-power-management-on-power-button-label = Beim Drücken der Einschalttaste
-schema-power-management-on-power-button-description = Was geschieht, wenn die Hardware-Einschalttaste gedrückt wird.
+schema-power-management-on-power-button-description = Was geschieht, wenn die Hardware-Einschalttaste gedrückt wird. Schlafen folgt dem Schlafmodus.
 
 # --- lock ---
 schema-lock-locker-command-label = Sperrbildschirm-Befehl
@@ -2852,9 +2852,10 @@ audio-engine-low-latency = Niedrige Latenz
 
 ## Sleep, hibernate, restart and shut down
 
-settings-sleep = Schlafen
-settings-sleep-detail = Halte Cmd auf einer Schlaftaste gedrückt, um die andere Art zu nehmen
+settings-sleep = Schlafmodus
+settings-sleep-detail = Gilt für den Deckel, die Einschalttaste und die Schlaftasten. Halte Cmd auf einer Schlaftaste gedrückt für den Tiefschlaf, oder für den Ruhezustand, wenn hier Tiefschlaf gewählt ist
 settings-choice-sleep-suspend = Ruhezustand
+settings-choice-sleep-suspend-then-hibernate = Ruhezustand, dann Tiefschlaf
 settings-choice-sleep-hibernate = Tiefschlaf
 bar-otto-sleep = Schlafen
 bar-otto-hibernate = Tiefschlaf
@@ -2866,8 +2867,8 @@ bar-restart-grant = Neu starten
 bar-shutdown-title = Jetzt ausschalten?
 bar-shutdown-body = Alles Ungespeicherte in deinen Apps geht verloren.
 bar-shutdown-grant = Ausschalten
-schema-power-management-sleep-label = Schlafen
-schema-power-management-sleep-description = Wie die Schlaftasten schlafen legen. Mit gedrückter Cmd-Taste die andere Art.
+schema-power-management-sleep-label = Schlafmodus
+schema-power-management-sleep-description = Wie der Computer schläft: beim Schließen des Deckels, über die Einschalttaste und über die Schlaftasten. Mit gedrückter Cmd-Taste auf einer Schlaftaste geht er in den Tiefschlaf, oder in den Ruhezustand, wenn hier Tiefschlaf gewählt ist.
 greeter-power-hibernate-denied = Tiefschlaf nicht erlaubt
 greeter-power-hibernate-failed = Tiefschlaf nicht möglich
 lock-power-hibernate-denied = Tiefschlaf nicht erlaubt

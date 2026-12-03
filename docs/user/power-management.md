@@ -37,13 +37,13 @@ logind. Set your policy there instead.
 
 | Value | Behaviour |
 |-------|-----------|
-| `"auto"` | Turn off the internal panel, then suspend **unless** the session is still in use |
+| `"auto"` | Turn off the internal panel, then sleep **unless** the session is still in use |
 | `"lock"` | Same as `"auto"`, but lock the session first, so the machine wakes to the lock screen |
 | `"disable_internal_screen"` | Turn off the internal panel and keep running. Never suspend, never lock. |
 
 ### What "still in use" means
 
-With `"auto"` or `"lock"`, Otto does **not** suspend when either is true:
+With `"auto"` or `"lock"`, Otto does **not** sleep when either is true:
 
 - **An external monitor is connected** (clamshell mode). The internal panel
   goes dark, the session keeps running on the external screen, and it does *not*
@@ -56,8 +56,9 @@ With `"auto"` or `"lock"`, Otto does **not** suspend when either is true:
   A stream that merely exists but is paused, with nothing consuming it, does not
   block suspend.
 
-Otherwise the session is out of reach, and Otto suspends — because a laptop that
-keeps running in a bag gets hot.
+Otherwise the session is out of reach, and Otto puts the machine to sleep the
+way [Sleep mode](#sleep-and-hibernate) says, because a laptop that keeps
+running in a bag gets hot.
 
 ### Reopening
 
@@ -77,7 +78,7 @@ on_power_button = "lock"
 | Value | Behaviour |
 |-------|-----------|
 | `"lock"` | Launch the configured locker (the default) |
-| `"suspend"` | Suspend via logind |
+| `"suspend"` | Sleep the way [Sleep mode](#sleep-and-hibernate) says, via logind |
 | `"shutdown"` | Power off via logind |
 | `"ignore"` | Otto stays out of it: logind's `HandlePowerKey` decides, and the key reaches the focused application as `XF86PowerOff` |
 
@@ -95,22 +96,34 @@ The login screen, the lock screen and the Otto menu (the two dots at the far
 left of the top bar) each have a way to send the machine to sleep. The Otto
 menu also has **Restart…** and **Shut Down…**, which ask first.
 
-Sleeping suspends by default. Hold **Cmd** and the sleep button hibernates
-instead: on the login and lock screens its glyph changes, and in the Otto menu
-**Sleep** becomes **Hibernate**. Let go and it changes back.
+**Settings › Power › Sleep mode** says how the computer sleeps, wherever the
+sleep comes from: closing the lid, the power button set to sleep, and the
+sleep buttons.
 
-To make hibernating the default, with Cmd for a suspend, pick **Hibernate**
-under **Settings › Power › Sleep**, or:
+| Sleep mode | `sleep =` | What happens |
+|---|---|---|
+| **Suspend** (the default) | `"suspend"` | Memory stays powered. Waking is instant, but the battery keeps draining. |
+| **Suspend, then hibernate** | `"suspend_then_hibernate"` | Suspends, then hibernates after a while (`HibernateDelaySec` in `/etc/systemd/sleep.conf`), or sooner when the battery runs low. A laptop left closed for a day still has its battery. |
+| **Hibernate** | `"hibernate"` | Writes memory to disk and powers off. Waking takes longer. |
 
 ```toml
 [power_management]
-sleep = "hibernate"
+sleep = "suspend_then_hibernate"
 ```
 
+Hold **Cmd** and a sleep button hibernates straight away: on the login and
+lock screens its glyph changes, and in the Otto menu **Sleep** becomes
+**Hibernate**. Let go and it changes back. With **Hibernate** picked, Cmd
+suspends instead.
+
 Hibernating needs swap at least as large as your memory and a resume device
-the kernel knows about. When logind says the machine cannot hibernate, every
-sleep button suspends and Cmd does nothing. The login screen reads only
-`/etc/otto/config.toml`, so set it there too if you want it before logging in.
+the kernel knows about. When logind says the machine cannot hibernate (or
+suspend then hibernate), Settings doesn't offer that choice, the sleep buttons
+suspend, and Cmd does nothing. Closing the lid and the power button are
+stricter: they hibernate only when logind allows it without asking for a
+password, since nobody is there to type one, and suspend otherwise. The login
+screen reads only `/etc/otto/config.toml`, so set it there too if you want it
+before logging in.
 
 ## Idle locking
 

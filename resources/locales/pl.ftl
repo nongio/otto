@@ -1290,9 +1290,9 @@ schema-audio-sound-theme-description = Nazwa motywu dźwiękowego XDG. Puste wyk
 schema-power-management-manage-lid-switch-label = Obsługuj przełącznik pokrywy
 schema-power-management-manage-lid-switch-description = Otto reaguje na pokrywę zamiast pozostawiać to logind.
 schema-power-management-on-lid-close-label = Po zamknięciu pokrywy
-schema-power-management-on-lid-close-description = Co się dzieje po zamknięciu pokrywy laptopa.
+schema-power-management-on-lid-close-description = Co się dzieje po zamknięciu pokrywy laptopa. Usypia tak, jak mówi Tryb uśpienia.
 schema-power-management-on-power-button-label = Po naciśnięciu przycisku zasilania
-schema-power-management-on-power-button-description = Co się dzieje po naciśnięciu sprzętowego przycisku zasilania.
+schema-power-management-on-power-button-description = Co się dzieje po naciśnięciu sprzętowego przycisku zasilania. Uśpij działa według Trybu uśpienia.
 
 # --- lock ---
 schema-lock-locker-command-label = Polecenie ekranu blokady
@@ -2960,9 +2960,10 @@ audio-engine-low-latency = Niskie opóźnienie
 
 ## Sleep, hibernate, restart and shut down
 
-settings-sleep = Uśpij
-settings-sleep-detail = Przytrzymaj Cmd na przycisku uśpienia, aby użyć drugiego sposobu
+settings-sleep = Tryb uśpienia
+settings-sleep-detail = Dotyczy pokrywy, przycisku zasilania i przycisków uśpienia. Przytrzymaj Cmd na przycisku uśpienia, aby zahibernować, albo wstrzymać, jeśli wybrano Hibernację
 settings-choice-sleep-suspend = Wstrzymanie
+settings-choice-sleep-suspend-then-hibernate = Wstrzymanie, potem hibernacja
 settings-choice-sleep-hibernate = Hibernacja
 bar-otto-sleep = Uśpij
 bar-otto-hibernate = Hibernuj
@@ -2974,8 +2975,8 @@ bar-restart-grant = Uruchom ponownie
 bar-shutdown-title = Wyłączyć teraz?
 bar-shutdown-body = Niezapisane zmiany w aplikacjach zostaną utracone.
 bar-shutdown-grant = Wyłącz
-schema-power-management-sleep-label = Uśpienie
-schema-power-management-sleep-description = Jak usypiają przyciski uśpienia. Przytrzymanie Cmd wybiera drugi sposób.
+schema-power-management-sleep-label = Tryb uśpienia
+schema-power-management-sleep-description = Jak komputer usypia: po zamknięciu pokrywy, przyciskiem zasilania i przyciskami uśpienia. Przytrzymanie Cmd na przycisku uśpienia hibernuje, albo wstrzymuje, jeśli wybrano Hibernację.
 greeter-power-hibernate-denied = Hibernacja niedozwolona
 greeter-power-hibernate-failed = Nie udało się zahibernować
 lock-power-hibernate-denied = Hibernacja niedozwolona

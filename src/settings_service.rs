@@ -548,6 +548,9 @@ pub async fn register_settings_interface(
     connection: &Connection,
     compositor_tx: smithay::reexports::calloop::channel::Sender<CompositorCommand>,
 ) -> zbus::Result<()> {
+    // Ask logind early which ways of sleeping are possible, so the first
+    // describe already marks the ones that are not.
+    crate::power::probe_sleeps();
     connection
         .object_server()
         .at("/org/otto/Settings", SettingsInterface { compositor_tx })

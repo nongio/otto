@@ -28,10 +28,19 @@ pub trait Login1Manager {
     /// machine is on its way down.
     fn hibernate(&self, interactive: bool) -> zbus::Result<()>;
 
+    /// Suspend to RAM, then hibernate after `HibernateDelaySec` (from
+    /// `systemd-sleep.conf`), or sooner when the battery runs low. Answers
+    /// once the machine is on its way down.
+    fn suspend_then_hibernate(&self, interactive: bool) -> zbus::Result<()>;
+
     /// Whether hibernating would work for this caller: `"yes"`,
     /// `"challenge"` (polkit would ask), `"no"` or `"na"` (no swap or resume
     /// device to hibernate to).
     fn can_hibernate(&self) -> zbus::Result<String>;
+
+    /// Whether suspending then hibernating would work for this caller, in
+    /// the same words as [`Self::can_hibernate`].
+    fn can_suspend_then_hibernate(&self) -> zbus::Result<String>;
 
     /// Ask the session `session_id` to lock: logind emits `Lock` on it, and
     /// whoever runs the session answers. `"auto"` is the caller's own

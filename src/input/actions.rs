@@ -98,15 +98,6 @@ pub fn reap_in_background(name: &str, mut child: std::process::Child) {
         });
 }
 
-/// Hand a system power transition to logind, the way the lid-close path does.
-/// Otto never freezes or shuts itself down; it only asks.
-fn systemctl(verb: &str) {
-    info!(verb, "Requesting system power transition via logind");
-    if let Err(err) = Command::new("systemctl").arg(verb).spawn() {
-        error!("Failed to invoke systemctl {verb}: {err}");
-    }
-}
-
 impl<BackendData: Backend> Otto<BackendData> {
     pub fn launch_program(&mut self, cmd: String, args: Vec<String>) {
         info!(program = %cmd, args = ?args, "Starting program");
@@ -315,8 +306,10 @@ impl<BackendData: Backend> Otto<BackendData> {
                     PowerButtonAction::Lock => {
                         self.process_common_key_action(KeyAction::LockSession)
                     }
-                    PowerButtonAction::Suspend => systemctl("suspend"),
-                    PowerButtonAction::Shutdown => systemctl("poweroff"),
+                    // Sleeps the way `power_management.sleep` says, as
+                    // closing the lid does.
+                    PowerButtonAction::Suspend => crate::power::sleep(),
+                    PowerButtonAction::Shutdown => crate::power::shut_down(),
                 }
             }
 

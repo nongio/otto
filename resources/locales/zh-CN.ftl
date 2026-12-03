@@ -1216,9 +1216,9 @@ schema-audio-sound-theme-description = XDG 声音主题的名称。留空则自�
 schema-power-management-manage-lid-switch-label = 处理合盖开关
 schema-power-management-manage-lid-switch-description = 由 Otto 处理合盖，而不是交给 logind。
 schema-power-management-on-lid-close-label = 合上盖子时
-schema-power-management-on-lid-close-description = 合上笔记本盖子时发生的事。
+schema-power-management-on-lid-close-description = 合上笔记本盖子时发生的事。睡眠遵循“睡眠方式”。
 schema-power-management-on-power-button-label = 按下电源键时
-schema-power-management-on-power-button-description = 按下硬件电源键时发生的事。
+schema-power-management-on-power-button-description = 按下硬件电源键时发生的事。睡眠遵循“睡眠方式”。
 
 # --- lock ---
 schema-lock-locker-command-label = 锁屏命令
@@ -2814,9 +2814,10 @@ audio-engine-low-latency = 低延迟
 
 ## Sleep, hibernate, restart and shut down
 
-settings-sleep = 睡眠
-settings-sleep-detail = 在睡眠按钮上按住 Cmd 可改用另一种方式
+settings-sleep = 睡眠方式
+settings-sleep-detail = 用于合盖、电源键和睡眠按钮。在睡眠按钮上按住 Cmd 可直接休眠；若此处选的是休眠，则改为挂起
 settings-choice-sleep-suspend = 挂起
+settings-choice-sleep-suspend-then-hibernate = 先挂起，再休眠
 settings-choice-sleep-hibernate = 休眠
 bar-otto-sleep = 睡眠
 bar-otto-hibernate = 休眠
@@ -2828,8 +2829,8 @@ bar-restart-grant = 重新启动
 bar-shutdown-title = 现在关机？
 bar-shutdown-body = 应用中未保存的内容将会丢失。
 bar-shutdown-grant = 关机
-schema-power-management-sleep-label = 睡眠
-schema-power-management-sleep-description = 睡眠按钮的睡眠方式。按住 Cmd 改用另一种。
+schema-power-management-sleep-label = 睡眠方式
+schema-power-management-sleep-description = 电脑的睡眠方式：合盖时、按电源键时和点睡眠按钮时。在睡眠按钮上按住 Cmd 则休眠；若此处选的是休眠，则改为挂起。
 greeter-power-hibernate-denied = 不允许休眠
 greeter-power-hibernate-failed = 无法休眠
 lock-power-hibernate-denied = 不允许休眠

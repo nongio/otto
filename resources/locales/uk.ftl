@@ -572,7 +572,7 @@ settings-choice-lid-lock = Блокувати екран
 settings-choice-lid-disable-internal = Вимикати вбудований дисплей
 settings-choice-power-ignore = Нічого не робити
 settings-choice-power-lock = Блокувати екран
-settings-choice-power-suspend = Присипляти
+settings-choice-power-suspend = Сон
 settings-choice-power-shutdown = Вимикати комп'ютер
 settings-choice-widget-none = Немає
 settings-choice-widget-calendar = Календар
@@ -1278,9 +1278,9 @@ schema-audio-sound-theme-description = Назва звукової теми XDG.
 schema-power-management-manage-lid-switch-label = Керувати перемикачем кришки
 schema-power-management-manage-lid-switch-description = Дозволити Otto реагувати на кришку, а не залишати це на logind.
 schema-power-management-on-lid-close-label = Коли кришку закрито
-schema-power-management-on-lid-close-description = Що відбувається, коли закривають кришку ноутбука.
+schema-power-management-on-lid-close-description = Що відбувається, коли закривають кришку ноутбука. Засинає так, як задано в «Режимі сну».
 schema-power-management-on-power-button-label = Коли натиснуто кнопку живлення
-schema-power-management-on-power-button-description = Що відбувається при натисканні апаратної кнопки живлення.
+schema-power-management-on-power-button-description = Що відбувається при натисканні апаратної кнопки живлення. Сон відповідає «Режиму сну».
 
 # --- lock ---
 schema-lock-locker-command-label = Команда екрана блокування
@@ -2948,9 +2948,10 @@ audio-engine-low-latency = Низька затримка
 
 ## Sleep, hibernate, restart and shut down
 
-settings-sleep = Сон
-settings-sleep-detail = Утримуйте Cmd на кнопці сну, щоб вибрати інший спосіб
+settings-sleep = Режим сну
+settings-sleep-detail = Для кришки, кнопки живлення та кнопок сну. Утримуйте Cmd на кнопці сну, щоб перейти в гібернацію, або в режим очікування, якщо вибрано гібернацію
 settings-choice-sleep-suspend = Режим очікування
+settings-choice-sleep-suspend-then-hibernate = Режим очікування, потім гібернація
 settings-choice-sleep-hibernate = Гібернація
 bar-otto-sleep = Сон
 bar-otto-hibernate = Гібернація
@@ -2962,8 +2963,8 @@ bar-restart-grant = Перезавантажити
 bar-shutdown-title = Вимкнути зараз?
 bar-shutdown-body = Усе незбережене в застосунках буде втрачено.
 bar-shutdown-grant = Вимкнути
-schema-power-management-sleep-label = Сон
-schema-power-management-sleep-description = Як кнопки сну присипляють комп'ютер. З утримуваним Cmd — іншим способом.
+schema-power-management-sleep-label = Режим сну
+schema-power-management-sleep-description = Як засинає комп'ютер: коли закрито кришку, від кнопки живлення та від кнопок сну. З утримуваним Cmd на кнопці сну — гібернація, або режим очікування, якщо вибрано гібернацію.
 greeter-power-hibernate-denied = Гібернацію не дозволено
 greeter-power-hibernate-failed = Не вдалося перейти в гібернацію
 lock-power-hibernate-denied = Гібернацію не дозволено

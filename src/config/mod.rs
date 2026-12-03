@@ -1919,7 +1919,8 @@ pub struct PowerManagementConfig {
 
     /// What to do when laptop lid closes (default: "auto")
     /// Options:
-    ///   "auto" - Normal laptop: disable screen, then suspend via logind —
+    ///   "auto" - Normal laptop: disable screen, then sleep via logind the way
+    ///     `sleep` says —
     ///     unless an external monitor is connected or a remote client (RDP
     ///     bridge / screenshare) is actively consuming frames
     ///   "lock" - Like "auto", but lock the session first, the way
@@ -1934,23 +1935,39 @@ pub struct PowerManagementConfig {
     #[serde(default = "default_on_power_button")]
     pub on_power_button: PowerButtonAction,
 
-    /// How the sleep buttons sleep (default: "suspend"): the login and lock
-    /// screens' and the Otto menu's. Holding Cmd swaps to the other one where
-    /// the machine can hibernate. The compositor only carries the value; the
-    /// clients read it from the config files themselves (`otto_kit::power`).
+    /// How the computer sleeps (default: "suspend"): on lid close, from the
+    /// power button's `suspend`, and from the sleep buttons (the login and
+    /// lock screens' and the Otto menu's). Holding Cmd on a sleep button
+    /// hibernates at once, or suspends when hibernating is the preference.
+    /// A way the machine cannot sleep falls back to a suspend
+    /// (`otto_kit::power`). The clients read the value from the config files
+    /// themselves.
     #[serde(default)]
     pub sleep: SleepAction,
 }
 
-/// Which way of sleeping the sleep buttons take.
+/// How the computer sleeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum SleepAction {
     /// Suspend to RAM.
     #[default]
     Suspend,
+    /// Suspend to RAM, then hibernate after systemd-sleep's
+    /// `HibernateDelaySec`, or sooner when the battery runs low.
+    SuspendThenHibernate,
     /// Write memory to disk and power off.
     Hibernate,
+}
+
+impl From<SleepAction> for otto_kit::power::PowerAction {
+    fn from(sleep: SleepAction) -> Self {
+        match sleep {
+            SleepAction::Suspend => Self::Suspend,
+            SleepAction::SuspendThenHibernate => Self::SuspendThenHibernate,
+            SleepAction::Hibernate => Self::Hibernate,
+        }
+    }
 }
 
 /// Action to take when laptop lid is closed
@@ -1958,7 +1975,8 @@ pub enum SleepAction {
 #[serde(rename_all = "snake_case")]
 #[derive(Default)]
 pub enum LidCloseAction {
-    /// Normal laptop behavior: disable screen, then suspend — unless an
+    /// Normal laptop behavior: disable screen, then sleep the way
+    /// `power_management.sleep` says — unless an
     /// external monitor is connected or a remote session is active
     #[default]
     Auto,
@@ -1981,7 +1999,7 @@ pub enum PowerButtonAction {
     /// Lock the session by launching the configured locker
     #[default]
     Lock,
-    /// Suspend the system (via logind)
+    /// Sleep the way `power_management.sleep` says (via logind)
     Suspend,
     /// Power the machine off (via logind)
     Shutdown,

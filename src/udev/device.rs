@@ -1088,16 +1088,12 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 self.lock_session();
             }
 
-            // Otto owns the suspend decision — logind's lid handling is
-            // expected to be `ignore` so we can gate it.
+            // Otto owns the sleep decision — logind's lid handling is
+            // expected to be `ignore` so we can gate it. It sleeps the way
+            // `power_management.sleep` says.
             if matches!(lid_action, LidCloseAction::Auto | LidCloseAction::Lock) {
-                tracing::info!("Lid closed - suspending via logind (systemctl suspend)");
-                if let Err(err) = std::process::Command::new("systemctl")
-                    .arg("suspend")
-                    .spawn()
-                {
-                    tracing::error!("Failed to invoke systemctl suspend: {err}");
-                }
+                tracing::info!("Lid closed - sleeping via logind");
+                crate::power::sleep();
             }
         }
     }
