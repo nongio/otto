@@ -146,6 +146,11 @@ pub struct SurfaceStyle {
     /// [`Self::rounded`], it lives outside the client's buffer.
     pub bordered: bool,
 
+    /// Whether the compositor casts a shadow for the surface. A subsurface
+    /// that casts one is a card floating over its window, so the window's
+    /// lit edge stacks under it rather than over it.
+    pub casts_shadow: bool,
+
     /// Whether this surface's position is resolved against the output rather
     /// than against its parent — `set_output_placement`. A client cannot work
     /// this out for itself: it is never told where its own window sits, so a

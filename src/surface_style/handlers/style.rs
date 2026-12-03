@@ -465,7 +465,13 @@ impl<BackendData: Backend> Dispatch<OttoSurfaceStyleV1, OttoLayerUserData> for O
                 sstyle.layer.set_shadow_radius(radius, None);
                 sstyle.layer.set_shadow_offset((offset_x, offset_y), None);
 
-                trigger_window_update(state, &sstyle.surface.id());
+                let surface_id = sstyle.surface.id();
+                if let Some(style_list) = state.surfaces_style.get_mut(&surface_id) {
+                    if let Some(s) = style_list.iter_mut().find(|l| l.wl_style.id() == layer_id) {
+                        s.casts_shadow = opacity > 0.0 && radius > 0.0;
+                    }
+                }
+                trigger_window_update(state, &surface_id);
             }
 
             otto_surface_style_v1::Request::SetHidden { visibility } => {

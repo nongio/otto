@@ -150,6 +150,28 @@ const SWATCH_W: f32 = SWATCH_PAD * 2.0
 /// The scrollable pane viewport: everything right of the sidebar, below the
 /// titlebar, in window-local coordinates. Where the pane's subsurfaces are
 /// placed, and what the popup anchors are measured against.
+/// How far the title band's shadow falls onto the pane.
+pub const TITLE_SHADE_H: f32 = 6.0;
+
+/// The title band's shadow, from the top of a `width` × [`TITLE_SHADE_H`]
+/// canvas: the same light fall Files casts under its header.
+pub fn draw_title_shade(canvas: &Canvas, width: f32) {
+    canvas.clear(Color::TRANSPARENT);
+    let Some(shader) = otto_kit::skia::gradient_shader::linear(
+        (Point::new(0.0, 0.0), Point::new(0.0, TITLE_SHADE_H)),
+        [Color::from_argb(10, 0, 0, 0), Color::from_argb(0, 0, 0, 0)].as_slice(),
+        None,
+        otto_kit::skia::TileMode::Clamp,
+        None,
+        None,
+    ) else {
+        return;
+    };
+    let mut shade = Paint::default();
+    shade.set_shader(shader);
+    canvas.draw_rect(Rect::from_wh(width, TITLE_SHADE_H), &shade);
+}
+
 pub fn pane_viewport(width: f32, height: f32) -> Rect {
     Rect::from_ltrb(SIDEBAR_W, titlebar_h(), width, height)
 }

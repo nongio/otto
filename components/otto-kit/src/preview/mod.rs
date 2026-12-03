@@ -531,6 +531,21 @@ impl PreviewLayout {
     }
 }
 
+impl PreviewLayout {
+    /// Where a document's pages show: the inner box run out to the top and
+    /// bottom of the bounds. Pages are laid out inside the padding but scroll
+    /// through it, so they pass under whatever sits on the panel's edge (a
+    /// header and its shadow) instead of being cut off a margin short of it.
+    pub fn page_view(&self) -> Rect {
+        Rect::from_ltrb(
+            self.inner.left,
+            self.bounds.top,
+            self.inner.right,
+            self.bounds.bottom,
+        )
+    }
+}
+
 /// The box the content is laid out inside: the bounds, less the padding that
 /// keeps content off the edge of whatever card it is drawn on.
 fn inner_of(bounds: Rect, preview: &Preview) -> Rect {
@@ -985,8 +1000,9 @@ pub fn draw(
 /// the same rects in [`PreviewLayout::page_rects`] and asks for the pixels of
 /// the ones on screen.
 fn draw_pages(canvas: &Canvas, geometry: &PreviewLayout, pages: &[Page], theme: &Theme) {
+    let view = geometry.page_view();
     canvas.save();
-    canvas.clip_rect(geometry.inner, None, true);
+    canvas.clip_rect(view, None, true);
 
     let mut paper = Paint::default();
     paper.set_anti_alias(true);
@@ -1008,11 +1024,11 @@ fn draw_pages(canvas: &Canvas, geometry: &PreviewLayout, pages: &[Page], theme: 
     for (index, rect) in geometry.page_rects.iter().enumerate() {
         // Off the top or the bottom of the panel, shadow and all: nothing to
         // draw, and no image to hold on to for it.
-        if rect.bottom + reach < geometry.inner.top || rect.top - reach > geometry.inner.bottom {
+        if rect.bottom + reach < view.top || rect.top - reach > view.bottom {
             continue;
         }
         canvas.draw_rect(rect.with_offset((0.0, PAGE_SHADOW_DROP)), &shadow);
-        if rect.bottom < geometry.inner.top || rect.top > geometry.inner.bottom {
+        if rect.bottom < view.top || rect.top > view.bottom {
             continue;
         }
         let image = pages
@@ -1119,12 +1135,16 @@ pub fn draw_picture_edges(
 ) {
     let geometry = layout(bounds, preview, first_row, zoom);
     canvas.save();
-    canvas.clip_rect(geometry.inner, None, true);
+    let clip = match preview {
+        Preview::Pages { .. } => geometry.page_view(),
+        _ => geometry.inner,
+    };
+    canvas.clip_rect(clip, None, true);
     match preview {
         Preview::Pixels { .. } => draw_picture_edge(canvas, geometry.content, 0.0, false),
         Preview::Pages { .. } => {
             for rect in &geometry.page_rects {
-                if rect.bottom >= geometry.inner.top && rect.top <= geometry.inner.bottom {
+                if rect.bottom >= clip.top && rect.top <= clip.bottom {
                     draw_picture_edge(canvas, *rect, 0.0, false);
                 }
             }
