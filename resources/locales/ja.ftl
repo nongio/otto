@@ -1228,9 +1228,9 @@ schema-audio-sound-theme-description = XDGサウンドテーマの名前。空�
 schema-power-management-manage-lid-switch-label = ふたの開閉を管理
 schema-power-management-manage-lid-switch-description = ふたの扱いをlogindに任せず、Ottoが受け持ちます。
 schema-power-management-on-lid-close-label = ふたを閉じたとき
-schema-power-management-on-lid-close-description = ノートブックのふたを閉じたときの動作。
+schema-power-management-on-lid-close-description = ノートブックのふたを閉じたときの動作。スリープは「スリープの方法」に従います。
 schema-power-management-on-power-button-label = 電源ボタンを押したとき
-schema-power-management-on-power-button-description = ハードウェアの電源ボタンを押したときの動作。
+schema-power-management-on-power-button-description = ハードウェアの電源ボタンを押したときの動作。スリープは「スリープの方法」に従います。
 
 # --- lock ---
 schema-lock-locker-command-label = ロック画面のコマンド
@@ -2825,9 +2825,10 @@ audio-engine-low-latency = 低遅延
 
 ## Sleep, hibernate, restart and shut down
 
-settings-sleep = スリープ
-settings-sleep-detail = スリープボタンで Cmd を押したままにすると、もう一方の方法になります
+settings-sleep = スリープの方法
+settings-sleep-detail = ふた、電源ボタン、スリープボタンで使われます。スリープボタンで Cmd を押したままにするとハイバネートします（ハイバネートを選んでいるときはサスペンド）
 settings-choice-sleep-suspend = サスペンド
+settings-choice-sleep-suspend-then-hibernate = サスペンド後にハイバネート
 settings-choice-sleep-hibernate = ハイバネート
 bar-otto-sleep = スリープ
 bar-otto-hibernate = ハイバネート
@@ -2839,8 +2840,8 @@ bar-restart-grant = 再起動
 bar-shutdown-title = 今すぐシステムを終了しますか？
 bar-shutdown-body = アプリで保存していない内容は失われます。
 bar-shutdown-grant = システム終了
-schema-power-management-sleep-label = スリープ
-schema-power-management-sleep-description = スリープボタンの動作。Cmd を押したままにするともう一方になります。
+schema-power-management-sleep-label = スリープの方法
+schema-power-management-sleep-description = コンピュータのスリープ方法。ふたを閉じたとき、電源ボタン、スリープボタンで使われます。スリープボタンで Cmd を押したままにするとハイバネートします（ハイバネートを選んでいるときはサスペンド）。
 greeter-power-hibernate-denied = ハイバネートは許可されていません
 greeter-power-hibernate-failed = ハイバネートできませんでした
 lock-power-hibernate-denied = ハイバネートは許可されていません

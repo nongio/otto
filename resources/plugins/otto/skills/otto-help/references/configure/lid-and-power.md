@@ -5,7 +5,7 @@ leaving them to systemd-logind, because it knows things logind does not: whether
 an external monitor is attached, and whether someone is watching a remote
 session.
 
-All three settings apply live.
+All four settings apply live.
 
 ## Exact commands
 
@@ -18,6 +18,9 @@ busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv
 
 # What the power button does: "lock", "suspend", "shutdown" or "ignore"
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.on_power_button s "suspend"
+
+# How the computer sleeps: "suspend", "suspend_then_hibernate" or "hibernate"
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.sleep s "suspend_then_hibernate"
 ```
 
 ## The settings
@@ -25,8 +28,9 @@ busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv
 | Identifier | Type | Apply | Default | Allowed | Example | What it does |
 |---|---|---|---|---|---|---|
 | `power_management.manage_lid_switch` | bool | live | `true` | `true`, `false` | `b false` | Let Otto act on the lid rather than leaving it to logind. |
-| `power_management.on_lid_close` | enum | live | `auto` | `auto`, `lock`, `disable_internal_screen` | `s "lock"` | What happens when the laptop lid is closed. |
-| `power_management.on_power_button` | enum | live | `lock` | `ignore`, `lock`, `suspend`, `shutdown` | `s "suspend"` | What happens when the hardware power button is pressed. |
+| `power_management.on_lid_close` | enum | live | `auto` | `auto`, `lock`, `disable_internal_screen` | `s "lock"` | What happens when the laptop lid is closed. It sleeps the way Sleep mode says. |
+| `power_management.on_power_button` | enum | live | `lock` | `ignore`, `lock`, `suspend`, `shutdown` | `s "suspend"` | What happens when the hardware power button is pressed. Sleep follows Sleep mode. |
+| `power_management.sleep` | enum | live | `suspend` | `suspend`, `suspend_then_hibernate`, `hibernate` | `s "suspend_then_hibernate"` | How the computer sleeps: when the lid closes, from the power button and from the sleep buttons. |
 
 ## First: logind has to stay out of the way
 
@@ -50,12 +54,12 @@ their policy then lives in `logind.conf`, not in Otto.
 
 | Value | What happens when the lid closes |
 |---|---|
-| `auto` | Turn off the internal panel, then suspend — **unless the session is still in use** (see below) |
+| `auto` | Turn off the internal panel, then sleep the way `sleep` says — **unless the session is still in use** (see below) |
 | `lock` | The same, but lock the session first, so the machine wakes to the lock screen |
 | `disable_internal_screen` | Turn off the internal panel and keep running. Never suspends, never locks |
 
 **"Still in use" means one of two things**, and under `auto` or `lock` either
-one stops the suspend:
+one stops the sleep:
 
 1. **An external monitor is connected** — clamshell mode. The internal panel
    goes dark, the session carries on on the external screen, and it does *not*
@@ -65,8 +69,8 @@ one stops the suspend:
    a remote user. A stream that exists but is paused, with nothing reading it,
    does not count.
 
-Otherwise the session is out of reach and Otto suspends, because a laptop that
-keeps running in a bag gets hot.
+Otherwise the session is out of reach and Otto puts the machine to sleep the
+way `sleep` says, because a laptop that keeps running in a bag gets hot.
 
 **Reopening restores everything**: same monitor layout, same primary, same
 workspaces, windows and dock. Closing and reopening is visually a no-op.
@@ -78,7 +82,7 @@ lid open, which is what a kiosk or a display-manager host wants.
 | Value | What happens |
 |---|---|
 | `lock` | Launch the configured locker — the default |
-| `suspend` | Suspend, through logind |
+| `suspend` | Sleep the way `sleep` says, through logind |
 | `shutdown` | Power off, through logind |
 | `ignore` | Otto stays out of it: logind's `HandlePowerKey` decides, and the key reaches the focused application as `XF86PowerOff` |
 
@@ -87,6 +91,21 @@ Anything other than `ignore` needs `HandlePowerKey=ignore` in `logind.conf`.
 The button is read from its **raw hardware key code**, so it works whatever the
 keyboard layout is and whatever has grabbed the keyboard — a fullscreen game,
 the lock screen, a greeter. There is no state in which pressing it does nothing.
+
+## How it sleeps
+
+| `sleep` | What happens |
+|---|---|
+| `suspend` | Suspend to RAM, the default. Instant wake, the battery keeps draining. |
+| `suspend_then_hibernate` | Suspend, then hibernate after `HibernateDelaySec` (`/etc/systemd/sleep.conf`) or on low battery. The right pick for a laptop left closed for long. |
+| `hibernate` | Write memory to swap and power off. |
+
+Hibernating needs swap at least the size of memory and a resume device. When
+logind says the machine cannot (`busctl call org.freedesktop.login1
+/org/freedesktop/login1 org.freedesktop.login1.Manager CanSuspendThenHibernate`
+answers other than `yes`/`challenge`), Settings refuses the value. The lid and
+the power button take a hibernating mode only when logind answers `yes`, and
+suspend otherwise, with a log line.
 
 ## Two setups to copy
 
@@ -115,7 +134,7 @@ Do not offer these — there is no setting for them:
 - **The screen does not blank on idle.** No DPMS timer; only auto-lock is
   timer-driven, and it is in [lock-screen.md](lock-screen.md).
 - **No idle suspend.** Otto only suspends on lid close.
-- **No hibernate or hybrid sleep.**
+- **No hybrid sleep**, and no idle hibernate.
 - **No battery-level policy** — nothing like "suspend at 5%".
 - **The dock and top bar stay on the primary monitor** in clamshell mode; they
   do not move to the external screen.

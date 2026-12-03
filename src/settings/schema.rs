@@ -91,12 +91,16 @@ pub struct SettingSpec {
 
 impl SettingSpec {
     /// The entries of `choices` this session cannot take: the ones this build
-    /// left out, plus a renderer that was asked for but could not come up on
-    /// this machine, so the session fell back (see
-    /// [`crate::renderer::vulkan_api::vulkan_fallback`]).
+    /// left out, a renderer that was asked for but could not come up on this
+    /// machine, so the session fell back (see
+    /// [`crate::renderer::vulkan_api::vulkan_fallback`]), and a way of
+    /// sleeping logind says the machine cannot take (see
+    /// [`crate::power::unavailable_sleeps`]).
     pub fn unavailable_now(&self) -> Vec<&'static str> {
-        #[cfg_attr(not(feature = "vulkan"), allow(unused_mut))]
         let mut out = self.unavailable_choices.to_vec();
+        if self.id == "power_management.sleep" {
+            out.extend(crate::power::unavailable_sleeps());
+        }
         #[cfg(feature = "vulkan")]
         if self.id == "rendering.renderer"
             && crate::renderer::vulkan_api::vulkan_fallback().is_some()
@@ -973,7 +977,7 @@ pub static SETTINGS: &[SettingSpec] = &[
     labelled_choice(
         "power_management.on_lid_close",
         "When the lid closes",
-        "What happens when the laptop lid is closed.",
+        "What happens when the laptop lid is closed. It sleeps the way Sleep mode says.",
         Live,
         &["auto", "lock", "disable_internal_screen"],
         &[
@@ -985,7 +989,8 @@ pub static SETTINGS: &[SettingSpec] = &[
     labelled_choice(
         "power_management.on_power_button",
         "When the power button is pressed",
-        "What happens when the hardware power button is pressed.",
+        "What happens when the hardware power button is pressed. Sleep follows Sleep \
+         mode.",
         Live,
         &["ignore", "lock", "suspend", "shutdown"],
         &[
@@ -997,11 +1002,17 @@ pub static SETTINGS: &[SettingSpec] = &[
     ),
     labelled_choice(
         "power_management.sleep",
-        "Sleep",
-        "How the sleep buttons sleep. Holding Cmd takes the other way.",
+        "Sleep mode",
+        "How the computer sleeps: when the lid closes, from the power button and \
+         from the sleep buttons. Holding Cmd on a sleep button hibernates instead, \
+         or suspends if this is Hibernate.",
         Live,
-        &["suspend", "hibernate"],
-        &["settings-choice-sleep-suspend", "settings-choice-sleep-hibernate"],
+        &["suspend", "suspend_then_hibernate", "hibernate"],
+        &[
+            "settings-choice-sleep-suspend",
+            "settings-choice-sleep-suspend-then-hibernate",
+            "settings-choice-sleep-hibernate",
+        ],
     ),
     // ---- Lock & Login ----------------------------------------------------
     spec(

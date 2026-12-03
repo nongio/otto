@@ -321,7 +321,8 @@ manage_lid_switch = true
 
 # What to do when laptop lid closes (default: "auto")
 # Options:
-#   "auto" - Normal laptop: disable screen, then suspend the system — unless an
+#   "auto" - Normal laptop: disable screen, then sleep the way `sleep` below
+#            says — unless an
 #            external monitor is connected (clamshell mode) or a remote client
 #            is actively consuming frames (RDP bridge / screenshare), in which
 #            case the system keeps running
@@ -336,7 +337,7 @@ on_lid_close = "auto"
 # What to do when the hardware power button is pressed (default: "lock")
 # Options:
 #   "lock"     - Launch the configured locker (see [lock] below)
-#   "suspend"  - Suspend the system via logind
+#   "suspend"  - Sleep the way `sleep` below says, via logind
 #   "shutdown" - Power the machine off via logind
 #   "ignore"   - Otto stays out of the way: systemd-logind's HandlePowerKey
 #                decides, and the key reaches the focused client as XF86PowerOff
@@ -346,12 +347,21 @@ on_lid_close = "auto"
 # holds the keyboard.
 on_power_button = "lock"
 
-# How the sleep buttons sleep (default: "suspend"): the login screen's, the
-# lock screen's and Sleep in the Otto menu. Holding Cmd takes the other way,
-# where the machine can hibernate (logind's CanHibernate: swap and a resume
-# device). Without it, sleeping is always a suspend.
+# How the computer sleeps (default: "suspend"): on lid close, from the power
+# button's "suspend", and from the sleep buttons (the login screen's, the lock
+# screen's and Sleep in the Otto menu).
+# Options:
+#   "suspend"                - Suspend to RAM
+#   "suspend_then_hibernate" - Suspend, then hibernate after HibernateDelaySec
+#                              (systemd-sleep.conf), or sooner on low battery
+#   "hibernate"              - Write memory to swap and power off
+# Hibernating needs swap and a resume device (logind's CanHibernate /
+# CanSuspendThenHibernate). A way the machine cannot sleep falls back to a
+# suspend; the lid and the power button take it only when logind allows it
+# without a password prompt.
+# Holding Cmd on a sleep button hibernates instead, or suspends when this is
+# "hibernate".
 # The login screen reads only /etc/otto/config.toml.
-# Options: "suspend", "hibernate"
 sleep = "suspend"
 
 # Accessibility

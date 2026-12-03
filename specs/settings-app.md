@@ -599,7 +599,17 @@ search is scrolled into view. The panes are:
   plugged in shows up without reopening it. Volume runs to 100 %; something boosted past it shows at the
   end of the track. With no server answering, the pane says so and keeps the
   interface-sound rows.
-- **Power** — lid switch handling, power button action.
+- **Power** — one group: *Handle the lid switch*, *When the lid closes*,
+  *When the power button is pressed* and *Sleep mode*, in that order, so the
+  rows that sleep sit next to the row that says how. Sleep mode
+  (`power_management.sleep`) offers *Suspend*, *Suspend, then hibernate* and
+  *Hibernate*, and is how the computer sleeps everywhere: on lid close, from
+  the power button's *Sleep* and from the sleep buttons (see
+  [lid-power](./lid-power.md#sleep-mode)). The compositor asks logind once,
+  off its event loop, whether it can hibernate and suspend-then-hibernate,
+  and lists the ways it cannot in `unavailable_choices`; the menu leaves them
+  out and the compositor refuses them, as it does an unavailable renderer.
+  Until logind has answered, nothing is listed.
 - **Lock & Login** — automatic lock timeout, which locker runs the lock screen,
   which greeter runs the login screen. The lock settings are the user's own;
   the greeter's are saved system-wide only. *Start at login* edits `[[exec_once]]`

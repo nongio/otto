@@ -322,7 +322,7 @@ settings-sound-no-cards = No hay tarjetas de sonido
 ## Settings — Power
 
 settings-manage-lid-switch = Gestionar el interruptor de la tapa
-settings-manage-lid-switch-detail = Otto suspende al cerrar la tapa en lugar de logind
+settings-manage-lid-switch-detail = Otto pone el ordenador en reposo al cerrar la tapa en lugar de logind
 settings-on-lid-close = Al cerrar la tapa
 settings-on-power-button = Al pulsar el botón de encendido
 
@@ -580,7 +580,7 @@ settings-choice-lid-lock = Bloquear la pantalla
 settings-choice-lid-disable-internal = Apagar la pantalla integrada
 settings-choice-power-ignore = No hacer nada
 settings-choice-power-lock = Bloquear la pantalla
-settings-choice-power-suspend = Suspender
+settings-choice-power-suspend = Reposo
 settings-choice-power-shutdown = Apagar
 settings-choice-widget-none = Ninguno
 settings-choice-widget-calendar = Calendario
@@ -1265,9 +1265,9 @@ schema-audio-sound-theme-description = Nombre del tema de sonido XDG. Vacío par
 schema-power-management-manage-lid-switch-label = Gestionar el interruptor de la tapa
 schema-power-management-manage-lid-switch-description = Permite que sea Otto quien gestione la tapa en lugar de logind.
 schema-power-management-on-lid-close-label = Al cerrar la tapa
-schema-power-management-on-lid-close-description = Qué ocurre cuando se cierra la tapa del portátil.
+schema-power-management-on-lid-close-description = Qué ocurre cuando se cierra la tapa del portátil. Duerme como diga el Modo de reposo.
 schema-power-management-on-power-button-label = Al pulsar el botón de encendido
-schema-power-management-on-power-button-description = Qué ocurre cuando se pulsa el botón físico de encendido.
+schema-power-management-on-power-button-description = Qué ocurre cuando se pulsa el botón físico de encendido. Reposo sigue el Modo de reposo.
 
 # --- lock ---
 schema-lock-locker-command-label = Comando de bloqueo de pantalla
@@ -2883,9 +2883,10 @@ audio-engine-low-latency = Baja latencia
 
 ## Sleep, hibernate, restart and shut down
 
-settings-sleep = Reposo
-settings-sleep-detail = Mantén Cmd en un botón de reposo para usar la otra forma
+settings-sleep = Modo de reposo
+settings-sleep-detail = Se usa al cerrar la tapa, con el botón de encendido y con los botones de reposo. Mantén Cmd en un botón de reposo para hibernar, o para suspender si aquí está Hibernar
 settings-choice-sleep-suspend = Suspender
+settings-choice-sleep-suspend-then-hibernate = Suspender y luego hibernar
 settings-choice-sleep-hibernate = Hibernar
 bar-otto-sleep = Reposo
 bar-otto-hibernate = Hibernar
@@ -2897,8 +2898,8 @@ bar-restart-grant = Reiniciar
 bar-shutdown-title = ¿Apagar ahora?
 bar-shutdown-body = Lo que no hayas guardado en tus apps se perderá.
 bar-shutdown-grant = Apagar
-schema-power-management-sleep-label = Reposo
-schema-power-management-sleep-description = Cómo duermen los botones de reposo. Con Cmd pulsado, la otra forma.
+schema-power-management-sleep-label = Modo de reposo
+schema-power-management-sleep-description = Cómo duerme el ordenador: al cerrar la tapa, con el botón de encendido y con los botones de reposo. Con Cmd pulsado en un botón de reposo, hiberna, o suspende si aquí está Hibernar.
 greeter-power-hibernate-denied = No se permite hibernar
 greeter-power-hibernate-failed = No se pudo hibernar
 lock-power-hibernate-denied = No se permite hibernar

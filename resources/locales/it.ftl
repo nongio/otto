@@ -322,7 +322,7 @@ settings-sound-no-cards = Nessuna scheda audio
 ## Settings — Power
 
 settings-manage-lid-switch = Gestisci la chiusura del coperchio
-settings-manage-lid-switch-detail = Otto sospende alla chiusura del coperchio al posto di logind
+settings-manage-lid-switch-detail = Otto mette in stop il computer alla chiusura del coperchio al posto di logind
 settings-on-lid-close = Alla chiusura del coperchio
 settings-on-power-button = Alla pressione del pulsante di accensione
 
@@ -580,7 +580,7 @@ settings-choice-lid-lock = Blocca lo schermo
 settings-choice-lid-disable-internal = Spegni il monitor integrato
 settings-choice-power-ignore = Non fare nulla
 settings-choice-power-lock = Blocca lo schermo
-settings-choice-power-suspend = Sospendi
+settings-choice-power-suspend = Stop
 settings-choice-power-shutdown = Arresta il sistema
 settings-choice-widget-none = Nessuno
 settings-choice-widget-calendar = Calendario
@@ -1271,9 +1271,9 @@ schema-audio-sound-theme-description = Nome del tema sonoro XDG. Vuoto per il ri
 schema-power-management-manage-lid-switch-label = Gestisci la chiusura del coperchio
 schema-power-management-manage-lid-switch-description = Lascia che sia Otto a occuparsi del coperchio invece di logind.
 schema-power-management-on-lid-close-label = Alla chiusura del coperchio
-schema-power-management-on-lid-close-description = Cosa succede quando il coperchio del portatile viene chiuso.
+schema-power-management-on-lid-close-description = Cosa succede quando il coperchio del portatile viene chiuso. Va in stop come dice Modalità stop.
 schema-power-management-on-power-button-label = Alla pressione del pulsante di accensione
-schema-power-management-on-power-button-description = Cosa succede quando viene premuto il pulsante fisico di accensione.
+schema-power-management-on-power-button-description = Cosa succede quando viene premuto il pulsante fisico di accensione. Stop segue Modalità stop.
 
 # --- lock ---
 schema-lock-locker-command-label = Comando di blocco schermo
@@ -2889,9 +2889,10 @@ audio-engine-low-latency = Bassa latenza
 
 ## Sleep, hibernate, restart and shut down
 
-settings-sleep = Stop
-settings-sleep-detail = Tieni premuto Cmd su un pulsante di stop per usare l'altro modo
+settings-sleep = Modalità stop
+settings-sleep-detail = Vale per il coperchio, il pulsante di accensione e i pulsanti di stop. Tieni premuto Cmd su un pulsante di stop per ibernare, o per sospendere se qui c'è Ibernazione
 settings-choice-sleep-suspend = Sospensione
+settings-choice-sleep-suspend-then-hibernate = Sospensione, poi ibernazione
 settings-choice-sleep-hibernate = Ibernazione
 bar-otto-sleep = Stop
 bar-otto-hibernate = Iberna
@@ -2903,8 +2904,8 @@ bar-restart-grant = Riavvia
 bar-shutdown-title = Spegnere adesso?
 bar-shutdown-body = Quello che non hai salvato nelle app andrà perso.
 bar-shutdown-grant = Spegni
-schema-power-management-sleep-label = Stop
-schema-power-management-sleep-description = Come mettono in stop i pulsanti di stop. Tenendo premuto Cmd si usa l'altro modo.
+schema-power-management-sleep-label = Modalità stop
+schema-power-management-sleep-description = Come va in stop il computer: alla chiusura del coperchio, dal pulsante di accensione e dai pulsanti di stop. Tenendo premuto Cmd su un pulsante di stop iberna, o sospende se qui c'è Ibernazione.
 greeter-power-hibernate-denied = Ibernazione non consentita
 greeter-power-hibernate-failed = Ibernazione non riuscita
 lock-power-hibernate-denied = Ibernazione non consentita

@@ -461,11 +461,11 @@ settings-network-vpn-import-no-nmcli = Not imported: nmcli is not installed
 ## Settings — Power
 
 settings-manage-lid-switch = Handle the lid switch
-settings-manage-lid-switch-detail = Otto suspends on lid close instead of logind
+settings-manage-lid-switch-detail = Otto puts the computer to sleep on lid close instead of logind
 settings-on-lid-close = When the lid closes
 settings-on-power-button = When the power button is pressed
-settings-sleep = Sleep
-settings-sleep-detail = Hold Cmd on a sleep button to take the other way
+settings-sleep = Sleep mode
+settings-sleep-detail = Used for the lid, the power button and the sleep buttons. Hold Cmd on a sleep button to hibernate instead, or to suspend if this is Hibernate
 
 
 ## Settings — Lock & Login
@@ -729,9 +729,10 @@ settings-choice-lid-lock = Lock the screen
 settings-choice-lid-disable-internal = Turn off the built-in display
 settings-choice-power-ignore = Do nothing
 settings-choice-power-lock = Lock the screen
-settings-choice-power-suspend = Suspend
+settings-choice-power-suspend = Sleep
 settings-choice-power-shutdown = Shut down
 settings-choice-sleep-suspend = Suspend
+settings-choice-sleep-suspend-then-hibernate = Suspend, then hibernate
 settings-choice-sleep-hibernate = Hibernate
 settings-choice-widget-none = None
 settings-choice-widget-calendar = Calendar
@@ -1415,8 +1416,9 @@ bar-otto-lock = Lock Screen
 # The keys that lock the screen, shown beside Lock Screen in the Otto menu.
 bar-otto-lock-shortcut = Ctrl+Alt+Esc
 bar-otto-log-out = Log Out
-# Sleep sends the machine to sleep at once; holding Cmd swaps it for
-# Hibernate (or back, when hibernating is the preferred sleep).
+# Sleep sends the machine to sleep at once, the way Sleep mode says (a
+# suspend, or a suspend that turns into hibernation later); holding Cmd swaps
+# it for Hibernate (or back, when hibernating is the preferred sleep).
 bar-otto-sleep = Sleep
 bar-otto-hibernate = Hibernate
 bar-otto-restart = Restart…
@@ -1617,11 +1619,11 @@ schema-audio-sound-theme-description = XDG sound theme name. Empty auto-detects.
 schema-power-management-manage-lid-switch-label = Handle the lid switch
 schema-power-management-manage-lid-switch-description = Let Otto act on the lid rather than leaving it to logind.
 schema-power-management-on-lid-close-label = When the lid closes
-schema-power-management-on-lid-close-description = What happens when the laptop lid is closed.
+schema-power-management-on-lid-close-description = What happens when the laptop lid is closed. It sleeps the way Sleep mode says.
 schema-power-management-on-power-button-label = When the power button is pressed
-schema-power-management-on-power-button-description = What happens when the hardware power button is pressed.
-schema-power-management-sleep-label = Sleep
-schema-power-management-sleep-description = How the sleep buttons sleep. Holding Cmd takes the other way.
+schema-power-management-on-power-button-description = What happens when the hardware power button is pressed. Sleep follows Sleep mode.
+schema-power-management-sleep-label = Sleep mode
+schema-power-management-sleep-description = How the computer sleeps: when the lid closes, from the power button and from the sleep buttons. Holding Cmd on a sleep button hibernates instead, or suspends if this is Hibernate.
 
 # --- lock ---
 schema-lock-locker-command-label = Lock screen command

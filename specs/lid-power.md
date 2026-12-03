@@ -9,7 +9,9 @@ Otto owns the laptop lid switch: closing the lid disables the internal panel
 (preserving all workspace state) and, when nothing else needs the machine
 awake, suspends the system. Reopening the lid restores the panel to its exact
 pre-close arrangement. systemd-logind is expected to be configured with
-`HandleLidSwitch=ignore` so Otto can gate the suspend decision.
+`HandleLidSwitch=ignore` so Otto can gate the suspend decision. How the machine
+sleeps (suspend, suspend then hibernate, or hibernate) is one setting, shared
+by the lid, the power button and the sleep buttons.
 
 ## Goals
 
@@ -29,7 +31,9 @@ pre-close arrangement. systemd-logind is expected to be configured with
 - Idle-timeout suspend / DPMS blanking (not implemented).
 - Migrating primary-only chrome (dock, app switcher) to another output while
   the panel is suspended.
-- Hibernate, hybrid sleep, or battery-level policies.
+- Hybrid sleep, or battery-level policies of Otto's own. With
+  `sleep = "suspend_then_hibernate"`, when the suspend turns into hibernation
+  is systemd-sleep's call (`HibernateDelaySec`, and the battery level).
 
 ## Behavior
 
@@ -41,10 +45,12 @@ Configuration (`[power_management]`):
   `"lock"` is `"auto"` plus a session lock, the same lock
   `on_power_button = "lock"` performs.
 - `on_power_button` — `"lock"` (default), `"suspend"`, `"shutdown"` or
-  `"ignore"`.
-- `sleep` — `"suspend"` (default) or `"hibernate"`: how the sleep buttons
-  sleep (see [Sleep buttons](#sleep-buttons)). The compositor only carries it;
-  the clients read it from the config files.
+  `"ignore"`. `"suspend"` sleeps the way `sleep` says; Settings labels it
+  *Sleep*.
+- `sleep` — `"suspend"` (default), `"suspend_then_hibernate"` or
+  `"hibernate"`: how the computer sleeps, on lid close, from the power button
+  and from the sleep buttons (see [Sleep mode](#sleep-mode)). The clients read
+  it from the config files themselves.
 
 On lid close (`manage_lid_switch = true`):
 
@@ -55,8 +61,8 @@ On lid close (`manage_lid_switch = true`):
 2. If no external monitor is connected and no remote client is actively
    consuming frames — i.e. the session is out of reach — Otto acts on the
    close: in `"lock"` mode it launches the locker first, and both `"auto"` and
-   `"lock"` then invoke a system suspend (via logind), so the machine wakes to
-   the lock screen. Otherwise the system keeps running, and does not lock: a
+   `"lock"` then put the machine to sleep the way `sleep` says (via logind,
+   see [Sleep mode](#sleep-mode)), so the machine wakes to the lock screen. Otherwise the system keeps running, and does not lock: a
    clamshell or remote session is still in use.
 3. In `"disable_internal_screen"` mode the system never suspends and never
    locks; the panel only turns off, and comes back when the lid opens.
@@ -95,8 +101,42 @@ On power button press:
   client.
 - `"lock"` takes the same path as the `LockSession` action: it launches the
   configured locker (no-op if the session is already locked).
-- `"suspend"` and `"shutdown"` delegate to logind (`systemctl suspend` /
-  `systemctl poweroff`).
+- `"suspend"` sleeps the way `sleep` says and `"shutdown"` powers off, both
+  through logind (`otto_kit::power`), non-interactively, on a thread of their
+  own.
+
+## Sleep mode
+
+`sleep` is how the computer sleeps, wherever the sleep comes from. Each value
+is one logind call on `org.freedesktop.login1.Manager`:
+
+| `sleep` | logind | |
+|---|---|---|
+| `"suspend"` | `Suspend` | Suspend to RAM. |
+| `"suspend_then_hibernate"` | `SuspendThenHibernate` | Suspend, then hibernate after `HibernateDelaySec` (`systemd-sleep.conf`), or sooner on low battery. |
+| `"hibernate"` | `Hibernate` | Write memory to swap and power off. |
+
+The verb mapping lives in one place, `otto_kit::power`; the compositor maps
+its `SleepAction` to `otto_kit::power::PowerAction` and calls
+`otto_kit::power::sleep_unattended` for the lid and the power button.
+
+Capability decides what actually happens. logind is asked `CanHibernate` and
+`CanSuspendThenHibernate` once per process, off the compositor's event loop
+and off the clients' draw threads:
+
+- Lid close and power button (nobody at the keyboard): the preferred way is
+  taken only when logind answers `yes`. Anything else (`challenge`, `no`,
+  `na`, no answer) falls back to a plain suspend, with an `info` log line:
+  an unanswered polkit prompt would leave the machine awake in a bag. The call
+  is non-interactive.
+- Sleep buttons (someone is there): `yes` and `challenge` both count, since
+  polkit can ask them. Otherwise the button suspends.
+- Settings: the compositor lists the ways logind says no to (neither `yes` nor
+  `challenge`) in the setting's `unavailable_choices`, so the menu does not
+  offer them and a write of one is refused.
+
+logind emits `PrepareForSleep` for every one of these, so locking on sleep
+(`lock.on_suspend`, `on_lid_close = "lock"`) holds the same way for all three.
 
 ## Sleep buttons
 
@@ -109,10 +149,17 @@ through `otto_kit::power`, interactively, so polkit decides and may ask.
   modifier) swaps it, in place, to the other way: its glyph on the login and
   lock screens, its label and action in the Otto menu. Letting go swaps it
   back. A menu sizes itself for both labels, so it does not change width.
+- The other way is *Hibernate* (hibernate now) when `sleep` is `"suspend"` or
+  `"suspend_then_hibernate"`, and a plain suspend when `sleep` is
+  `"hibernate"`. A suspend and a suspend-then-hibernate are both labelled
+  *Sleep* and drawn with the suspend glyph: until the delay runs out, one is
+  the other. A refusal or failure of a suspend-then-hibernate is worded as a
+  suspend's.
 - Hibernate is offered only when logind's `CanHibernate` answers `yes` or
-  `challenge`. Otherwise sleeping is always a suspend, whatever `sleep` says,
-  and Cmd changes nothing. The answer is asked once per process, off the
-  draw thread; until it arrives the button suspends.
+  `challenge`, and suspend-then-hibernate only when `CanSuspendThenHibernate`
+  does. A preference the machine cannot take is a suspend; with no hibernate
+  at all, Cmd changes nothing. The answers are asked once per process, off the
+  draw thread; until they arrive the button suspends.
 - The config is read system first (`/etc/otto/config.toml`), then the user's,
   which wins. The greeter runs as the greeter user, so it follows only the
   system file. The bar reads it again each time the Otto menu opens; the lock
@@ -124,7 +171,7 @@ through `otto_kit::power`, interactively, so polkit decides and may ask.
 
 ## Constraints & Edge Cases
 
-- Suspending is delegated to logind (`systemctl suspend`); Otto does not
+- Sleeping is delegated to logind (`otto_kit::power`); Otto does not
   freeze itself. On resume the session pause/activate path revalidates DRM
   state.
 - Locking is launching the locker, which then asks for the lock — so in

@@ -322,7 +322,7 @@ settings-sound-no-cards = Nenhuma placa de som
 ## Settings — Power
 
 settings-manage-lid-switch = Controlar o interruptor da tampa
-settings-manage-lid-switch-detail = O Otto suspende ao fechar a tampa em vez do logind
+settings-manage-lid-switch-detail = O Otto põe o computador em repouso ao fechar a tampa em vez do logind
 settings-on-lid-close = Ao fechar a tampa
 settings-on-power-button = Ao pressionar o botão de energia
 
@@ -580,7 +580,7 @@ settings-choice-lid-lock = Bloquear a tela
 settings-choice-lid-disable-internal = Desligar o monitor integrado
 settings-choice-power-ignore = Não fazer nada
 settings-choice-power-lock = Bloquear a tela
-settings-choice-power-suspend = Suspender
+settings-choice-power-suspend = Repousar
 settings-choice-power-shutdown = Desligar
 settings-choice-widget-none = Nenhum
 settings-choice-widget-calendar = Calendário
@@ -1266,9 +1266,9 @@ schema-audio-sound-theme-description = Nome do tema de som XDG. Vazio para detec
 schema-power-management-manage-lid-switch-label = Controlar o interruptor da tampa
 schema-power-management-manage-lid-switch-description = Deixar o Otto agir sobre a tampa em vez de deixar isso a cargo do logind.
 schema-power-management-on-lid-close-label = Ao fechar a tampa
-schema-power-management-on-lid-close-description = O que acontece quando a tampa do notebook é fechada.
+schema-power-management-on-lid-close-description = O que acontece quando a tampa do notebook é fechada. Repousa do jeito que o Modo de repouso diz.
 schema-power-management-on-power-button-label = Ao pressionar o botão de energia
-schema-power-management-on-power-button-description = O que acontece quando o botão físico de energia é pressionado.
+schema-power-management-on-power-button-description = O que acontece quando o botão físico de energia é pressionado. Repousar segue o Modo de repouso.
 
 # --- lock ---
 schema-lock-locker-command-label = Comando da tela de bloqueio
@@ -2893,9 +2893,10 @@ audio-engine-low-latency = Baixa latência
 
 ## Sleep, hibernate, restart and shut down
 
-settings-sleep = Repousar
-settings-sleep-detail = Segure Cmd num botão de repouso para usar o outro modo
+settings-sleep = Modo de repouso
+settings-sleep-detail = Vale para a tampa, o botão de energia e os botões de repouso. Segure Cmd num botão de repouso para hibernar, ou para suspender se Hibernar estiver escolhido
 settings-choice-sleep-suspend = Suspender
+settings-choice-sleep-suspend-then-hibernate = Suspender e depois hibernar
 settings-choice-sleep-hibernate = Hibernar
 bar-otto-sleep = Repousar
 bar-otto-hibernate = Hibernar
@@ -2907,8 +2908,8 @@ bar-restart-grant = Reiniciar
 bar-shutdown-title = Desligar agora?
 bar-shutdown-body = O que não estiver salvo nos seus apps será perdido.
 bar-shutdown-grant = Desligar
-schema-power-management-sleep-label = Repouso
-schema-power-management-sleep-description = Como os botões de repouso põem para dormir. Segurando Cmd, o outro modo.
+schema-power-management-sleep-label = Modo de repouso
+schema-power-management-sleep-description = Como o computador repousa: ao fechar a tampa, pelo botão de energia e pelos botões de repouso. Segurando Cmd num botão de repouso, ele hiberna, ou suspende se Hibernar estiver escolhido.
 greeter-power-hibernate-denied = Hibernação não permitida
 greeter-power-hibernate-failed = Não foi possível hibernar
 lock-power-hibernate-denied = Hibernação não permitida
