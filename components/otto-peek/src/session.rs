@@ -787,8 +787,9 @@ impl Session {
         let layout = preview::layout(content, &self.preview, self.first_row, self.zoom);
         let mut best = (0usize, 0.0f32);
         for (index, rect) in layout.page_rects.iter().enumerate() {
-            let top = rect.top.max(layout.inner.top);
-            let bottom = rect.bottom.min(layout.inner.bottom);
+            let view = layout.page_view();
+            let top = rect.top.max(view.top);
+            let bottom = rect.bottom.min(view.bottom);
             let shown = bottom - top;
             if shown > best.1 {
                 best = (index, shown);
@@ -801,11 +802,12 @@ impl Session {
     /// Empty for everything that is not a document.
     pub(crate) fn pages_in_view(&self, content: Rect) -> Vec<usize> {
         let layout = preview::layout(content, &self.preview, self.first_row, self.zoom);
+        let view = layout.page_view();
         layout
             .page_rects
             .iter()
             .enumerate()
-            .filter(|(_, rect)| rect.bottom >= layout.inner.top && rect.top <= layout.inner.bottom)
+            .filter(|(_, rect)| rect.bottom >= view.top && rect.top <= view.bottom)
             .map(|(index, _)| index)
             .collect()
     }

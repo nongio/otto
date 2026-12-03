@@ -62,6 +62,9 @@ struct SettingsApp {
     /// The Change Password sheet's surface while the sheet is up, and the
     /// window size it was last drawn at. See [`sheet`].
     sheet: Option<(otto_kit::surfaces::SubsurfaceSurface, (f32, f32))>,
+    /// The title band's shadow over the pane, and the width it was drawn at.
+    /// See [`SettingsApp::sync_title_shade`].
+    title_shade: Option<(otto_kit::surfaces::SubsurfaceSurface, f32)>,
     /// Shared with the draw and pointer callbacks, which outlive this struct's
     /// borrow of itself.
     selected: Arc<Mutex<usize>>,
@@ -1627,6 +1630,63 @@ impl SettingsApp {
             revision: self.pane_revision,
         };
         self.pane_busy = pane.update(&content, &settings.theme);
+        let viewport = settings.viewport();
+        let pane_surface = pane.surface().clone();
+        drop(guard);
+        self.sync_title_shade(viewport, &pane_surface);
+    }
+
+    /// The title band's shadow, falling onto the pane under it.
+    ///
+    /// The pane scrolls in subsurfaces over the window, so a shadow the window
+    /// painted would be under the rows. It has a surface of its own instead,
+    /// stacked over the pane at the top of its viewport, painted once per
+    /// width and passing the pointer through. None when there is no band.
+    fn sync_title_shade(&mut self, viewport: Rect, pane: &wl_surface::WlSurface) {
+        if view::titlebar_h() <= 0.0 {
+            if let Some((mut shade, _)) = self.title_shade.take() {
+                shade.destroy();
+            }
+            return;
+        }
+        let width = viewport.width().max(1.0);
+        if self
+            .title_shade
+            .as_ref()
+            .is_some_and(|(_, drawn)| *drawn == width)
+        {
+            return;
+        }
+        if self.title_shade.is_none() {
+            let Some(parent) = self
+                .window
+                .as_ref()
+                .and_then(|w| w.surface())
+                .map(|s| s.wl_surface().clone())
+            else {
+                return;
+            };
+            let Ok(shade) = otto_kit::surfaces::SubsurfaceSurface::new(
+                &parent,
+                viewport.left as i32,
+                viewport.top as i32,
+                width as i32,
+                view::TITLE_SHADE_H as i32,
+            ) else {
+                return;
+            };
+            set_empty_input_region(shade.wl_surface());
+            shade.place_above(pane);
+            self.title_shade = Some((shade, 0.0));
+        }
+        let Some((shade, drawn)) = self.title_shade.as_mut() else {
+            return;
+        };
+        shade.resize(width as i32, view::TITLE_SHADE_H as i32);
+        shade.set_position(viewport.left as i32, viewport.top as i32);
+        shade.draw(|canvas| view::draw_title_shade(canvas, width));
+        shade.commit_parent();
+        *drawn = width;
     }
 
     fn pane_offset(&self) -> f32 {
@@ -3962,6 +4022,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     AppRunner::new(SettingsApp {
         window: None,
         sheet: None,
+        title_shade: None,
         selected: Arc::new(Mutex::new(first_pane)),
         pane: Rc::new(RefCell::new(None)),
         // The pane has never been painted, so the first update has to.

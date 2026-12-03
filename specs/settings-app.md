@@ -634,7 +634,9 @@ The sidebar and the titlebar are translucent materials over the compositor's
 backdrop blur; the pane's ground is opaque. The sidebar is tinted heavily
 enough to read as frost rather than as a hole in the window, and the titlebar
 only slightly, so the frost runs across the whole top of the window instead of
-stopping at the sidebar's edge. Without the surface-style protocol both are
+stopping at the sidebar's edge. The titlebar casts a light shadow onto the
+pane, the same one Files' header casts, from a thin surface stacked over the
+pane's so the rows scrolling under it cannot cover it. Without the surface-style protocol both are
 painted flat — a tint over an unblurred desktop is not a material.
 
 The selected pane scrolls independently of the window's chrome. The window
