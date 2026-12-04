@@ -18,13 +18,6 @@ pub fn build() -> Pane {
             group(
                 otto_kit::t!("settings-group-lock"),
                 vec![
-                    // On by default: a suspend from anywhere wakes to the lock
-                    // screen.
-                    Row::new(
-                        otto_kit::t!("settings-lock-on-suspend"),
-                        Control::Toggle(true),
-                    )
-                    .id("lock.on_suspend"),
                     Row::new(
                         otto_kit::t!("settings-lock-screen"),
                         Control::Select("otto-lock".into()),

@@ -248,6 +248,11 @@ impl SettingsInterface {
         let request = settings::system_request(&parsed, &lock, &unlock)?;
 
         run_system_helper(&request.text).await?;
+        // The helper may have written systemd-sleep's drop-in: read it back
+        // before the reload announces what changed.
+        if values.contains_key("power_management.hibernate_delay") {
+            crate::power::read_hibernate_delay_now();
+        }
         info!(
             values = parsed.len(),
             lock = lock.len(),
@@ -594,6 +599,8 @@ pub async fn register_settings_interface(
     // Ask logind early which ways of sleeping are possible, so the first
     // describe already marks the ones that are not.
     crate::power::probe_sleeps();
+    // And read systemd-sleep's hibernate delay, which the schema serves.
+    crate::power::refresh_hibernate_delay();
     connection
         .object_server()
         .at("/org/otto/Settings", SettingsInterface { compositor_tx })

@@ -932,6 +932,18 @@ fn apply(id: &str, value: settings_client::Value) {
     report(id, settings_client::set(id, value));
 }
 
+/// A press or drag on a control. Applied at once, except a drag on a
+/// system-wide setting, which is only shown until release: one drag is one
+/// password prompt rather than one per stop crossed.
+fn apply_or_preview(id: &str, value: settings_client::Value, dragging: bool) {
+    if dragging && settings_client::is_system_only(id) {
+        settings_client::preview(id, value);
+        settings_client::request_redraw();
+    } else {
+        apply(id, value);
+    }
+}
+
 /// Drop the user's own value for `id`, so the system-wide one applies again.
 fn reset_to_system(id: &'static str) {
     let spawned = std::thread::Builder::new()
@@ -2967,7 +2979,7 @@ impl App for SettingsApp {
                                     .unwrap_or_else(|| toggle::knob_fraction_for(!on));
                                 flips.insert(hit.id, toggle::Flip::start(current, on));
                             }
-                            apply(hit.id, hit.value);
+                            apply_or_preview(hit.id, hit.value, hit.draggable);
                             *dragging.lock().unwrap() = hit.draggable.then(|| hit.id.to_string());
                             mark_pane_dirty(&pane_dirty);
                         }
@@ -2976,7 +2988,13 @@ impl App for SettingsApp {
                         if let Some(pane) = pane.borrow_mut().as_mut() {
                             pane.pointer_up();
                         }
-                        *dragging.lock().unwrap() = None;
+                        // A system-wide slider was only previewed while it
+                        // moved: it is sent now, once.
+                        if let Some(id) = dragging.lock().unwrap().take() {
+                            if let Some(value) = settings_client::previewed(&id) {
+                                apply(&id, value);
+                            }
+                        }
                         panes::startup::end_drag();
 
                         // A button acts here, not on the press — and only if
@@ -3100,7 +3118,7 @@ impl App for SettingsApp {
                                 &hovered_preview,
                             );
                             if let Some(value) = settings.drag_value(&id, x) {
-                                apply(&id, value);
+                                apply_or_preview(&id, value, true);
                                 mark_pane_dirty(&pane_dirty);
                             }
                         }

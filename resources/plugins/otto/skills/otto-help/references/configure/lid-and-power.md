@@ -6,7 +6,9 @@ idle daemon, because it knows things they do not: whether an external monitor
 is attached, whether someone is watching a remote session, and whether the
 machine is plugged in.
 
-All of these settings apply live.
+All of these settings apply live. All but one are the person's own and change
+without a password; `power_management.hibernate_delay` is machine-wide (see
+below).
 
 ## Exact commands
 
@@ -23,9 +25,13 @@ busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv
 # How the computer sleeps: "suspend", "suspend_then_hibernate" or "hibernate"
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.sleep s "suspend_then_hibernate"
 
-# Idle, per power source (ac / battery), in seconds; 0 is never
+# Idle, per power source (battery / ac), in seconds; 0 is never
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.ac.screen_off i 900
-busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.battery.suspend i 600
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.battery.sleep i 600
+
+# How long "suspend_then_hibernate" stays suspended, in seconds. System-wide
+# only: it asks for an administrator's password.
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings SetSystem 'a{sv}asas' 1 power_management.hibernate_delay i 3600 0 0
 ```
 
 ## The settings
@@ -35,21 +41,27 @@ busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv
 | `power_management.manage_lid_switch` | bool | live | `true` | `true`, `false` | `b false` | Let Otto act on the lid rather than leaving it to logind. |
 | `power_management.on_lid_close` | enum | live | `auto` | `auto`, `disable_internal_screen` | `s "disable_internal_screen"` | What happens when the laptop lid is closed. It sleeps the way Sleep mode says. |
 | `power_management.on_power_button` | enum | live | `lock` | `ignore`, `lock`, `suspend`, `shutdown` | `s "suspend"` | What happens when the hardware power button is pressed. Sleep follows Sleep mode. |
-| `power_management.sleep` | enum | live | `suspend` | `suspend`, `suspend_then_hibernate`, `hibernate` | `s "suspend_then_hibernate"` | How the computer sleeps: when the lid closes, from the power button and from the sleep buttons. |
-| `power_management.ac.lock` | int | live | `0` | 0 – 86400, step 60 | `i 600` | Seconds without input before the session locks on AC power. |
-| `power_management.ac.screen_off` | int | live | `600` | 0 – 86400, step 60 | `i 900` | Seconds without input before the displays power off on AC power. |
-| `power_management.ac.suspend` | int | live | `0` | 0 – 86400, step 60 | `i 1800` | Seconds without input before the computer suspends on AC power. |
-| `power_management.ac.hibernate` | int | live | `0` | 0 – 86400, step 60 | `i 3600` | Seconds without input before the computer hibernates on AC power. |
-| `power_management.battery.lock` | int | live | `0` | 0 – 86400, step 60 | `i 300` | The same, on battery. |
-| `power_management.battery.screen_off` | int | live | `300` | 0 – 86400, step 60 | `i 120` | The same, on battery. |
-| `power_management.battery.suspend` | int | live | `900` | 0 – 86400, step 60 | `i 600` | The same, on battery. |
-| `power_management.battery.hibernate` | int | live | `0` | 0 – 86400, step 60 | `i 1800` | The same, on battery. |
+| `power_management.sleep` | enum | live | `suspend` | `suspend`, `suspend_then_hibernate`, `hibernate` | `s "suspend_then_hibernate"` | How the computer sleeps: when it is idle, when the lid closes, from the power button and from the sleep buttons. |
+| `power_management.hibernate_delay` | int | live | `7200` | 600 – 43200, step 60 | `i 3600` | How long a `suspend_then_hibernate` sleep stays suspended before it hibernates. **System-wide only** (`SetSystem`, administrator's password). |
+| `lock.on_suspend` | bool | live | `true` | `true`, `false` | `b false` | Lock the session before every sleep. |
+| `power_management.battery.screen_off` | int | live | `300` | 0 – 86400, step 60 | `i 120` | Seconds without input before the displays power off on battery. |
+| `power_management.battery.lock` | int | live | `0` | 0 – 86400, step 60 | `i 300` | Seconds without input before the session locks on battery. |
+| `power_management.battery.sleep` | int | live | `900` | 0 – 86400, step 60 | `i 600` | Seconds without input before the computer sleeps on battery, the way `sleep` says. |
+| `power_management.ac.screen_off` | int | live | `600` | 0 – 86400, step 60 | `i 900` | The same, on AC power. |
+| `power_management.ac.lock` | int | live | `0` | 0 – 86400, step 60 | `i 600` | The same, on AC power. |
+| `power_management.ac.sleep` | int | live | `0` | 0 – 86400, step 60 | `i 1800` | The same, on AC power. |
 
-0 is never; anything else below 30 is read as 30. The idle count stops while
-the machine sleeps, so **hibernate only fires if it comes before suspend**. The
-idle `suspend` and `hibernate` stages do what they say, whatever `sleep` is. An
-app that keeps the screen awake (a playing video) holds every stage off. The
-full picture is in `docs/power-management.md`.
+0 is never; anything else below 30 is read as 30. Idle sleep follows `sleep`
+like the lid does; there is no separate idle hibernate, so to hibernate a while
+after sleeping pick `suspend_then_hibernate`. An app that keeps the screen
+awake (a playing video) holds every stage off. In Settings these are all on
+the Power pane: *On battery*, *Plugged in*, then *Sleep*. The full picture is
+in `docs/power-management.md`.
+
+`power_management.hibernate_delay` is systemd's `HibernateDelaySec`, one value
+for the whole machine. Saving it writes `/etc/otto/config.toml` and
+`/etc/systemd/sleep.conf.d/50-otto.conf`; reading it reports what systemd's
+files say. Do not edit `/etc/systemd/sleep.conf` for it.
 
 ## First: logind has to stay out of the way
 
@@ -119,19 +131,19 @@ the lock screen, a greeter. There is no state in which pressing it does nothing.
 | `sleep` | What happens |
 |---|---|
 | `suspend` | Suspend to RAM, the default. Instant wake, the battery keeps draining. |
-| `suspend_then_hibernate` | Suspend, then hibernate after `HibernateDelaySec` (`/etc/systemd/sleep.conf`) or on low battery. The right pick for a laptop left closed for long. |
+| `suspend_then_hibernate` | Suspend, then hibernate after `hibernate_delay` (systemd's `HibernateDelaySec`) or on low battery. The right pick for a laptop left closed for long. |
 | `hibernate` | Write memory to swap and power off. |
 
 Hibernating needs swap at least the size of memory and a resume device. When
 logind says the machine cannot (`busctl call org.freedesktop.login1
 /org/freedesktop/login1 org.freedesktop.login1.Manager CanSuspendThenHibernate`
-answers other than `yes`/`challenge`), Settings refuses the value. The lid and
-the power button take a hibernating mode only when logind answers `yes`, and
-suspend otherwise, with a log line.
+answers other than `yes`/`challenge`), Settings refuses the value. Idle, the
+lid and the power button take a hibernating mode only when logind answers
+`yes`, and suspend otherwise, with a log line.
 
 ## Two setups to copy
 
-A laptop that suspends and wakes locked:
+A laptop that sleeps and wakes locked:
 
 ```sh
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.manage_lid_switch b true
@@ -142,25 +154,24 @@ busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.ac.lock i 600
 ```
 
-A machine that must never suspend — a media box, an always-on machine with a
+A machine that must never sleep — a media box, an always-on machine with a
 display:
 
 ```sh
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.manage_lid_switch b true
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.on_lid_close s "disable_internal_screen"
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.on_power_button s "ignore"
-busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.ac.suspend i 0
-busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.battery.suspend i 0
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.ac.sleep i 0
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.battery.sleep i 0
 ```
 
 ## What Otto does not do
 
 Do not offer these — there is no setting for them:
 
-- **The screen does not blank on idle.** No DPMS timer; only auto-lock is
-  timer-driven, and it is in [lock-screen.md](lock-screen.md).
-- **No idle suspend.** Otto only suspends on lid close.
-- **No hybrid sleep**, and no idle hibernate.
+- **No dimming** before the screens go off.
+- **No hybrid sleep**, and no idle hibernate stage of its own (Sleep mode
+  covers it).
 - **No battery-level policy** — nothing like "suspend at 5%".
 - **The dock and top bar stay on the primary monitor** in clamshell mode; they
   do not move to the external screen.
@@ -177,4 +188,4 @@ runs. Fix `HandleLidSwitch=ignore` and restart logind.
 ## Read next
 
 - https://nongio.github.io/otto/power-management/
-- [lock-screen.md](lock-screen.md) — idle locking, and which locker runs
+- [lock-screen.md](lock-screen.md) — which locker runs

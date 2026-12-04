@@ -2053,6 +2053,14 @@ pub struct PowerManagementConfig {
     #[serde(default)]
     pub sleep: SleepAction,
 
+    /// Seconds a `suspend_then_hibernate` sleep stays suspended before it
+    /// hibernates (default: 7200). Machine-wide: logind reads it from
+    /// systemd-sleep's `HibernateDelaySec`, which `otto-system-config` writes
+    /// to a `sleep.conf.d` drop-in alongside this key. What is in force is
+    /// read back from systemd's files (`crate::power::hibernate_delay`).
+    #[serde(default = "default_hibernate_delay")]
+    pub hibernate_delay: u32,
+
     /// Idle timeouts on AC power, on a machine with no battery, and whenever
     /// the power source cannot be told.
     #[serde(default)]
@@ -2085,10 +2093,8 @@ pub struct IdleTimeouts {
     pub lock: u64,
     /// Power the displays off.
     pub screen_off: u64,
-    /// Ask logind to suspend.
-    pub suspend: u64,
-    /// Ask logind to hibernate.
-    pub hibernate: u64,
+    /// Sleep the way `power_management.sleep` says.
+    pub sleep: u64,
 }
 
 impl IdleTimeouts {
@@ -2098,8 +2104,7 @@ impl IdleTimeouts {
         Self {
             lock: clamp(self.lock),
             screen_off: clamp(self.screen_off),
-            suspend: clamp(self.suspend),
-            hibernate: clamp(self.hibernate),
+            sleep: clamp(self.sleep),
         }
     }
 }
@@ -2110,7 +2115,7 @@ impl IdleTimeouts {
 macro_rules! idle_table {
     ($(#[$doc:meta])* $name:ident {
         lock: $lock:expr, screen_off: $screen_off:expr,
-        suspend: $suspend:expr, hibernate: $hibernate:expr $(,)?
+        sleep: $sleep:expr $(,)?
     }) => {
         $(#[$doc])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -2120,12 +2125,9 @@ macro_rules! idle_table {
             pub lock: u64,
             /// Seconds without input before the displays power off; `0` never.
             pub screen_off: u64,
-            /// Seconds without input before the machine suspends; `0` never.
-            pub suspend: u64,
-            /// Seconds without input before the machine hibernates; `0` never.
-            /// Only fires when it comes before `suspend`: the idle count stops
-            /// while the machine sleeps.
-            pub hibernate: u64,
+            /// Seconds without input before the machine sleeps the way
+            /// `power_management.sleep` says; `0` never.
+            pub sleep: u64,
         }
 
         impl Default for $name {
@@ -2133,8 +2135,7 @@ macro_rules! idle_table {
                 Self {
                     lock: $lock,
                     screen_off: $screen_off,
-                    suspend: $suspend,
-                    hibernate: $hibernate,
+                    sleep: $sleep,
                 }
             }
         }
@@ -2144,8 +2145,7 @@ macro_rules! idle_table {
                 IdleTimeouts {
                     lock: t.lock,
                     screen_off: t.screen_off,
-                    suspend: t.suspend,
-                    hibernate: t.hibernate,
+                    sleep: t.sleep,
                 }
             }
         }
@@ -2157,8 +2157,7 @@ idle_table!(
     AcIdleTimeouts {
         lock: 0,
         screen_off: 600,
-        suspend: 0,
-        hibernate: 0
+        sleep: 0
     }
 );
 idle_table!(
@@ -2166,8 +2165,7 @@ idle_table!(
     BatteryIdleTimeouts {
         lock: 0,
         screen_off: 300,
-        suspend: 900,
-        hibernate: 0
+        sleep: 900
     }
 );
 
@@ -2260,10 +2258,19 @@ impl Default for PowerManagementConfig {
             on_lid_close: default_on_lid_close(),
             on_power_button: default_on_power_button(),
             sleep: SleepAction::default(),
+            hibernate_delay: default_hibernate_delay(),
             ac: AcIdleTimeouts::default(),
             battery: BatteryIdleTimeouts::default(),
         }
     }
+}
+
+/// Two hours: long enough that a laptop closed for a meeting wakes at once,
+/// short enough that one left in a bag overnight keeps its battery.
+pub const DEFAULT_HIBERNATE_DELAY: u32 = 7200;
+
+fn default_hibernate_delay() -> u32 {
+    DEFAULT_HIBERNATE_DELAY
 }
 
 fn default_on_power_button() -> PowerButtonAction {
@@ -2830,8 +2837,7 @@ mod tests {
             IdleTimeouts {
                 lock: 0,
                 screen_off: 600,
-                suspend: 0,
-                hibernate: 0
+                sleep: 0
             }
         );
         assert_eq!(
@@ -2839,8 +2845,7 @@ mod tests {
             IdleTimeouts {
                 lock: 0,
                 screen_off: 300,
-                suspend: 900,
-                hibernate: 0
+                sleep: 900
             }
         );
     }
@@ -2857,8 +2862,7 @@ mod tests {
             IdleTimeouts {
                 lock: 120,
                 screen_off: 300,
-                suspend: 900,
-                hibernate: 0
+                sleep: 900
             }
         );
         assert_eq!(config.power_management.ac, AcIdleTimeouts::default());

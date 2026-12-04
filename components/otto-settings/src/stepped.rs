@@ -1,18 +1,25 @@
 //! Stepped sliders: a setting stored as a number, offered as a short row of
 //! stops rather than a continuous range.
 //!
-//! The idle timeouts (`power_management.{ac,battery}.{lock,screen_off,
-//! suspend,hibernate}`) are seconds from 30 to a day, of which a handful are
-//! worth choosing. The slider's own value is the index of a stop, so a drag
-//! lands only on those; what is sent and stored is the stop's seconds. "Never"
-//! (`0`) is the stop at the far end, past the longest interval — the
-//! arrangement macOS's Energy Saver used.
+//! The idle timeouts (`power_management.{ac,battery}.{screen_off,lock,
+//! sleep}`) are seconds from 30 to a day, of which a handful are worth
+//! choosing. The slider's own value is the index of a stop, so a drag lands
+//! only on those; what is sent and stored is the stop's seconds. "Never" (`0`)
+//! is the stop at the far end, past the longest interval. The hibernate delay
+//! (`power_management.hibernate_delay`) is stepped the same way, over longer
+//! stops and with no Never.
 
-/// The stops, in seconds, in slider order. `0` is never.
+/// The idle timeouts' stops, in seconds, in slider order. `0` is never.
 const IDLE_STOPS: &[u32] = &[60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 0];
+
+/// The hibernate delay's stops, in seconds: from a short break to a night.
+const HIBERNATE_DELAY_STOPS: &[u32] = &[600, 1800, 3600, 7200, 10800, 21600, 43200];
 
 /// The stops `id` is offered as, if it is a stepped setting.
 pub fn stops(id: &str) -> Option<&'static [u32]> {
+    if id == "power_management.hibernate_delay" {
+        return Some(HIBERNATE_DELAY_STOPS);
+    }
     is_idle_timeout(id).then_some(IDLE_STOPS)
 }
 
@@ -24,7 +31,7 @@ fn is_idle_timeout(id: &str) -> bool {
     else {
         return false;
     };
-    matches!(rest, "lock" | "screen_off" | "suspend" | "hibernate")
+    matches!(rest, "lock" | "screen_off" | "sleep")
 }
 
 /// The stop for `seconds`: the one it is, or for a value written into the
@@ -87,9 +94,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_idle_timeouts_are_stepped() {
+    fn only_the_idle_timeouts_and_the_hibernate_delay_are_stepped() {
         assert!(stops("power_management.ac.lock").is_some());
-        assert!(stops("power_management.battery.hibernate").is_some());
+        assert!(stops("power_management.battery.sleep").is_some());
+        assert!(stops("power_management.battery.hibernate").is_none());
+        assert_eq!(
+            stops("power_management.hibernate_delay"),
+            Some(HIBERNATE_DELAY_STOPS)
+        );
         assert!(stops("power_management.sleep").is_none());
         assert!(stops("power_management.ac.nonsense").is_none());
         assert!(stops("cursor_size").is_none());
@@ -117,5 +129,18 @@ mod tests {
         assert_eq!(seconds_at(IDLE_STOPS, 3.4), 600);
         assert_eq!(seconds_at(IDLE_STOPS, -2.0), 60);
         assert_eq!(seconds_at(IDLE_STOPS, 42.0), 0);
+    }
+
+    #[test]
+    fn the_hibernate_delay_has_no_never() {
+        assert!(!HIBERNATE_DELAY_STOPS.contains(&0));
+        assert_eq!(
+            HIBERNATE_DELAY_STOPS[index_of(HIBERNATE_DELAY_STOPS, 7200)],
+            7200
+        );
+        assert_eq!(
+            HIBERNATE_DELAY_STOPS[index_of(HIBERNATE_DELAY_STOPS, 5000)],
+            3600
+        );
     }
 }

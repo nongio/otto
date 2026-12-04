@@ -173,7 +173,7 @@ user. Any other `ext-session-lock-v1` client works too.
 - Launching the locker is the only mechanism; anything else that wants to lock
   (a suspend hook, an external idle daemon) runs the same command.
 - The lock settings (`lock.locker_command`, `lock.locker_args`,
-  `lock.auto_lock_timeout`, `lock.on_suspend`) are the user's own, and change
+  `power_management.{ac,battery}.lock`, `lock.on_suspend`) are the user's own, and change
   without a password: they live in the user's file, which the user can edit
   anyway. An administrator who wants them fixed saves them system-wide and
   locks them (`locked` in `/etc/otto/config.toml`); a locked key in a user's

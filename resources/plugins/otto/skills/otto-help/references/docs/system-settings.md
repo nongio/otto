@@ -41,6 +41,11 @@ work system-wide: the greeter runs before anyone has logged in, so it never
 reads a user's file. Changing either asks for an administrator's password
 straight away.
 
+**Hibernate after** (in Power, shown when Sleep mode is *Suspend, then
+hibernate*) is the same: how long the computer sleeps before it hibernates is
+systemd's `HibernateDelaySec`, one value for the whole computer. Saving it
+also writes `/etc/systemd/sleep.conf.d/50-otto.conf`.
+
 ## Editing the file by hand
 
 `/etc/otto/config.toml` is an ordinary configuration file, the lowest layer of

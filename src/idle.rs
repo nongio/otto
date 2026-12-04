@@ -1,4 +1,4 @@
-//! The idle clock and its stages: lock, screen off, suspend, hibernate.
+//! The idle clock and its stages: lock, screen off, sleep.
 //!
 //! The session is idle from the last input event. Each stage has a timeout per
 //! power source (`[power_management.ac]`, `[power_management.battery]`) and
@@ -17,7 +17,7 @@ use crate::config::{Config, IdleTimeouts};
 use crate::state::{Backend, Otto};
 
 /// How long a stage that could not fire yet waits before it tries again: a
-/// suspend held off by a remote client watching the session.
+/// sleep held off by a remote client watching the session.
 const RETRY: Duration = Duration::from_secs(60);
 
 /// How often input is passed on to `ext-idle-notify-v1`. Each pass re-arms a
@@ -31,18 +31,12 @@ const NOTIFY_INTERVAL: Duration = Duration::from_millis(100);
 pub enum Stage {
     Lock,
     ScreenOff,
-    Suspend,
-    Hibernate,
+    Sleep,
 }
 
 impl Stage {
     /// Every stage, in the order a tie between two equal timeouts is broken.
-    pub const ALL: [Stage; 4] = [
-        Stage::Lock,
-        Stage::ScreenOff,
-        Stage::Suspend,
-        Stage::Hibernate,
-    ];
+    pub const ALL: [Stage; 3] = [Stage::Lock, Stage::ScreenOff, Stage::Sleep];
 
     fn bit(self) -> u8 {
         1 << self as u8
@@ -53,8 +47,7 @@ impl Stage {
         let secs = match self {
             Stage::Lock => timeouts.lock,
             Stage::ScreenOff => timeouts.screen_off,
-            Stage::Suspend => timeouts.suspend,
-            Stage::Hibernate => timeouts.hibernate,
+            Stage::Sleep => timeouts.sleep,
         };
         (secs > 0).then(|| Duration::from_secs(secs))
     }
@@ -231,8 +224,7 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         }
         if crate::login::is_login_mode() {
             timeouts.lock = 0;
-            timeouts.suspend = 0;
-            timeouts.hibernate = 0;
+            timeouts.sleep = 0;
         }
         timeouts
     }
@@ -379,18 +371,15 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                 info!(idle_secs, "turning idle screens off");
                 self.set_screens_powered(false);
             }
-            Stage::Suspend | Stage::Hibernate => {
+            Stage::Sleep => {
                 if self.remote_session_active() {
-                    info!(?stage, "idle sleep held off: a remote client is watching");
+                    info!("idle sleep held off: a remote client is watching");
                     return Outcome::Retry;
                 }
-                let kind = if stage == Stage::Suspend {
-                    crate::config::SleepAction::Suspend
-                } else {
-                    crate::config::SleepAction::Hibernate
-                };
-                info!(idle_secs, ?kind, "idle session going to sleep");
-                crate::power::sleep_as(kind);
+                // The way `power_management.sleep` says, as the lid and the
+                // power button sleep.
+                info!(idle_secs, "idle session going to sleep");
+                crate::power::sleep();
             }
         }
         Outcome::Done
@@ -518,12 +507,11 @@ fn listen_for_power_source(
 mod tests {
     use super::*;
 
-    fn timeouts(lock: u64, screen_off: u64, suspend: u64, hibernate: u64) -> IdleTimeouts {
+    fn timeouts(lock: u64, screen_off: u64, sleep: u64) -> IdleTimeouts {
         IdleTimeouts {
             lock,
             screen_off,
-            suspend,
-            hibernate,
+            sleep,
         }
     }
 
@@ -534,14 +522,14 @@ mod tests {
     #[test]
     fn nothing_is_next_when_every_stage_is_never() {
         assert_eq!(
-            next_stage(&timeouts(0, 0, 0, 0), secs(0), Fired::default()),
+            next_stage(&timeouts(0, 0, 0), secs(0), Fired::default()),
             None
         );
     }
 
     #[test]
     fn the_earliest_stage_comes_first_whatever_its_kind() {
-        let t = timeouts(300, 120, 900, 0);
+        let t = timeouts(300, 120, 900);
         assert_eq!(
             next_stage(&t, secs(0), Fired::default()),
             Some((Stage::ScreenOff, secs(120)))
@@ -554,7 +542,7 @@ mod tests {
 
     #[test]
     fn a_fired_stage_is_skipped_until_the_next_stretch() {
-        let t = timeouts(300, 330, 900, 0);
+        let t = timeouts(300, 330, 900);
         let mut fired = Fired::default();
         fired.insert(Stage::Lock);
         assert_eq!(
@@ -564,16 +552,16 @@ mod tests {
         fired.insert(Stage::ScreenOff);
         assert_eq!(
             next_stage(&t, secs(340), fired),
-            Some((Stage::Suspend, secs(560)))
+            Some((Stage::Sleep, secs(560)))
         );
-        fired.insert(Stage::Suspend);
+        fired.insert(Stage::Sleep);
         assert_eq!(next_stage(&t, secs(1000), fired), None);
     }
 
     #[test]
     fn an_overdue_stage_is_due_now() {
         // A power source switch can leave a stage behind the clock.
-        let t = timeouts(60, 0, 0, 0);
+        let t = timeouts(60, 0, 0);
         assert_eq!(
             next_stage(&t, secs(500), Fired::default()),
             Some((Stage::Lock, Duration::ZERO))
@@ -582,19 +570,10 @@ mod tests {
 
     #[test]
     fn equal_timeouts_fire_in_stage_order() {
-        let t = timeouts(300, 300, 0, 0);
+        let t = timeouts(300, 300, 0);
         assert_eq!(
             next_stage(&t, secs(300), Fired::default()),
             Some((Stage::Lock, Duration::ZERO))
-        );
-    }
-
-    #[test]
-    fn hibernate_before_suspend_comes_first() {
-        let t = timeouts(0, 0, 900, 600);
-        assert_eq!(
-            next_stage(&t, secs(0), Fired::default()),
-            Some((Stage::Hibernate, secs(600)))
         );
     }
 }

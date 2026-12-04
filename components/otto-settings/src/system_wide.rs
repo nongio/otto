@@ -231,6 +231,9 @@ pub fn apply_system_only(id: &str, value: settings_client::Value) {
             if let Err(refusal) = settings_client::set_system(&[(owned.clone(), value)], &[], &[]) {
                 eprintln!("{owned}: not saved ({refusal:?})");
             }
+            // Whatever a drag previewed is now either saved or refused;
+            // either way the store has the truth.
+            settings_client::take_preview(&owned);
             settings_client::request_redraw();
         });
     if let Err(err) = spawned {

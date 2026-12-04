@@ -145,6 +145,14 @@ fn note_pending(spec: &SettingSpec, value: &SettingValue, running: &SettingValue
 /// The value a client is told for `spec`: what the next start will use for a
 /// setting that is waiting on one, the running value otherwise.
 fn reported_in(config_toml: &toml::Value, spec: &SettingSpec) -> SettingValue {
+    // Machine-wide and systemd's: what is in force is what its files say,
+    // whoever wrote them. The configuration's value stands in until they
+    // have been read, or when they set none.
+    if spec.id == "power_management.hibernate_delay" {
+        if let Some(secs) = crate::power::hibernate_delay() {
+            return SettingValue::Int(i64::from(secs));
+        }
+    }
     if spec.apply == Apply::Restart {
         let pending = pending().lock().unwrap_or_else(|p| p.into_inner());
         if let Some(value) = pending.get(spec.id) {

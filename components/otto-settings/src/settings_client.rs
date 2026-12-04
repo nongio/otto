@@ -176,6 +176,10 @@ struct Store {
     schema: HashMap<String, Desc>,
     values: HashMap<String, Value>,
     overridden: HashSet<String>,
+    /// A value shown but not yet sent: a slider on a system-wide setting,
+    /// whose save asks for an administrator's password, follows the pointer
+    /// here and is sent once, on release.
+    previews: HashMap<String, Value>,
 }
 
 static STORE: OnceLock<RwLock<Store>> = OnceLock::new();
@@ -192,7 +196,29 @@ pub fn is_online() -> bool {
 
 /// The current value of a setting, if the compositor served one.
 pub fn value(id: &str) -> Option<Value> {
-    store().read().ok()?.values.get(id).cloned()
+    let store = store().read().ok()?;
+    store
+        .previews
+        .get(id)
+        .or_else(|| store.values.get(id))
+        .cloned()
+}
+
+/// Show `value` for `id` without sending it. See [`Store::previews`].
+pub fn preview(id: &str, value: Value) {
+    if let Ok(mut store) = store().write() {
+        store.previews.insert(id.to_string(), value);
+    }
+}
+
+/// The value previewed for `id`, if any.
+pub fn previewed(id: &str) -> Option<Value> {
+    store().read().ok()?.previews.get(id).cloned()
+}
+
+/// Take the value previewed for `id`, if any, so the stored one shows again.
+pub fn take_preview(id: &str) -> Option<Value> {
+    store().write().ok()?.previews.remove(id)
 }
 
 /// Whether this session has changed a setting that is waiting on a restart.

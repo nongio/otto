@@ -1002,9 +1002,9 @@ pub static SETTINGS: &[SettingSpec] = &[
     labelled_choice(
         "power_management.sleep",
         "Sleep mode",
-        "How the computer sleeps: when the lid closes, from the power button and \
-         from the sleep buttons. Holding Cmd on a sleep button hibernates instead, \
-         or suspends if this is Hibernate.",
+        "How the computer sleeps: when it is idle, when the lid closes, from the \
+         power button and from the sleep buttons. Holding Cmd on a sleep button \
+         hibernates instead, or suspends if this is Hibernate.",
         Live,
         &["suspend", "suspend_then_hibernate", "hibernate"],
         &[
@@ -1013,6 +1013,20 @@ pub static SETTINGS: &[SettingSpec] = &[
             "settings-choice-sleep-hibernate",
         ],
     ),
+    // Machine-wide: logind's SuspendThenHibernate reads systemd-sleep's
+    // `HibernateDelaySec`, which `otto-system-config` writes with it. The
+    // value served is the one in force, read back from systemd's files.
+    system_only(ranged(
+        "power_management.hibernate_delay",
+        Int,
+        "Hibernate after",
+        "How long the computer stays asleep before it hibernates, when Sleep mode \
+         is Suspend, then hibernate.",
+        Live,
+        600.0,
+        43200.0,
+        60.0,
+    )),
     ranged(
         "power_management.ac.lock",
         Int,
@@ -1034,20 +1048,10 @@ pub static SETTINGS: &[SettingSpec] = &[
         60.0,
     ),
     ranged(
-        "power_management.ac.suspend",
+        "power_management.ac.sleep",
         Int,
-        "Suspend after",
-        "Seconds without input before the computer suspends on AC power. 0 never.",
-        Live,
-        0.0,
-        86400.0,
-        60.0,
-    ),
-    ranged(
-        "power_management.ac.hibernate",
-        Int,
-        "Hibernate after",
-        "Seconds without input before the computer hibernates on AC power. Only fires before suspend. 0 never.",
+        "Sleep after",
+        "Seconds without input before the computer sleeps on AC power, the way Sleep mode says. 0 never.",
         Live,
         0.0,
         86400.0,
@@ -1074,20 +1078,10 @@ pub static SETTINGS: &[SettingSpec] = &[
         60.0,
     ),
     ranged(
-        "power_management.battery.suspend",
+        "power_management.battery.sleep",
         Int,
-        "Suspend after",
-        "Seconds without input before the computer suspends on battery. 0 never.",
-        Live,
-        0.0,
-        86400.0,
-        60.0,
-    ),
-    ranged(
-        "power_management.battery.hibernate",
-        Int,
-        "Hibernate after",
-        "Seconds without input before the computer hibernates on battery. Only fires before suspend. 0 never.",
+        "Sleep after",
+        "Seconds without input before the computer sleeps on battery, the way Sleep mode says. 0 never.",
         Live,
         0.0,
         86400.0,
@@ -1358,13 +1352,20 @@ mod tests {
     }
 
     #[test]
-    fn only_the_greeter_is_system_only() {
+    fn only_the_greeter_and_the_hibernate_delay_are_system_only() {
         let system: Vec<&str> = SETTINGS
             .iter()
             .filter(|spec| spec.scope == Scope::System)
             .map(|spec| spec.id)
             .collect();
-        assert_eq!(system, ["login.greeter_command", "login.greeter_args"]);
+        assert_eq!(
+            system,
+            [
+                "power_management.hibernate_delay",
+                "login.greeter_command",
+                "login.greeter_args"
+            ]
+        );
     }
 
     #[test]

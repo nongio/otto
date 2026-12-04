@@ -85,9 +85,9 @@ Otto hands the locker its own connection (`WAYLAND_SOCKET`) rather than the
 session's display. Lockers built on `libwayland` or `wayland-rs` pick that up
 without being told.
 
-You can also change the locker, its options and locking on suspend in
-**Settings › Lock & Login**, and the idle lock timeouts in **Settings ›
-Power**. They are your own settings and save without a password. An
+You can also change the locker and its options in **Settings › Lock &
+Login**, and locking when the computer sleeps (**Lock when sleeping**) and the
+idle lock timeouts in **Settings › Power**. They are your own settings and save without a password. An
 administrator can set them for everyone, or lock them, in
 `/etc/otto/config.toml`; see [System-wide settings](system-settings.md).
 
@@ -211,7 +211,8 @@ asks logind to wait for it (a "delay" inhibitor, listed by
 `systemd-inhibit --list` as "Otto: lock before sleep"), so the machine goes to
 sleep only once the screen is blank, or after four seconds at most.
 
-This is on by default. To wake to your desktop instead, set:
+This is on by default, as **Lock when sleeping** in **Settings › Power**. To
+wake to your desktop instead, set:
 
 ```toml
 [lock]

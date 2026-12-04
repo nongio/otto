@@ -213,7 +213,8 @@ Unknown keys must be ignored by clients, so the schema can grow without
 breaking them.
 
 A setting with `scope = "system"` (the greeter's command and arguments, which
-are read before anyone logs in) is saved with `SetSystem` only; `Set` and
+are read before anyone logs in, and `power_management.hibernate_delay`, which
+is systemd-sleep's machine-wide `HibernateDelaySec`) is saved with `SetSystem` only; `Set` and
 `Reset` refuse it with `SystemOnly`.
 
 `step` exists because a slider maps pixels to values: without it a drag lands
