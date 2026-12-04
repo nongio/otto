@@ -34,4 +34,4 @@ pub mod protocol;
 pub mod transport;
 pub mod view;
 
-pub use player::{Frame, Options, Playback, Player, State};
+pub use player::{capture_devices, Camera, Frame, Options, Playback, Player, State};

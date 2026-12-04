@@ -131,8 +131,10 @@ Underneath it is still `otto-preview` (the program, its app id and the
   the chat shows; the marks group: the markup button for a PDF that can be
   edited (see *Form and markup*), a toggle that stays down while the markup
   strip shows, the eye, a toggle that stays down while the marks are
-  hidden, and the pen, a toggle that stays down while it is on (see
-  *Marks*); undo and redo, once the file has more than one version (see
+  hidden, shown only while there are marks to show or hide, and the pen
+  (Point Out to Agent), a toggle that stays down while it is on, shown only
+  while the chat is open (see *Marks*). A group left with no buttons is
+  not drawn; undo and redo, once the file has more than one version (see
   *Versions*) or there are unsaved changes to take back; Save, while a PDF
   has unsaved changes; zoom out, the zoom level, zoom in, then zoom to fit;
   and for a document of more than one page, previous page, "N / M" showing
@@ -141,13 +143,34 @@ Underneath it is still `otto-preview` (the program, its app id and the
   Markdown, a playing video, and while the decode is in flight); zoom out
   and fit are disabled at fit, and zoom in at the maximum. Each page button
   is disabled at its end.
-- When the window is too narrow for every tool and an 80-point title, the
-  zoom group leaves first, then the page group. Both stay on their keys.
+- While the chat shows, the chat button sits on its own over the panel, at
+  the trailing edge, and a hairline seam runs down the header in line with
+  the panel's leading edge. The document's tools end 12 points short of
+  that edge, so they line up with the document's column, and the title
+  takes the room left of them. When the column is too narrow for its tools
+  and an 80-point title, the tools run along the whole row as with the
+  chat closed.
+- When the window, or the document's column while the chat shows, is too
+  narrow for every tool and an 80-point title, the zoom group leaves first,
+  then the page group. Both stay on their keys.
 - A button darkens under the pointer and more while held, and fires when
   the press and the release both land on it. A toggle that is down is
   tinted with the accent and its glyph drawn bold in the accent.
+- Resting the pointer on a button for 600 ms shows its tooltip under it (over
+  it when there is no room below): the command's name from the menus, and
+  its key in a quieter colour when it has one, written in the menus' glyphs
+  (`⌃⇧A`, from `otto_kit::app_menu::Shortcut::glyphs`, which the bar uses
+  for the menus too). Moving straight on to another
+  button shows its tooltip at once, and so does one reached within half a
+  second of the last hiding. A press or a key puts the tooltip away until the
+  pointer moves to another button. The markup strip's tools and its bin have
+  tooltips the same way. The timing and placement are `otto_kit`'s
+  `Tooltip`; Studio only names the control and its box.
 - The glyphs are Otto's own (the Solar set, see `otto_kit::icons::solar`),
-  whatever icon theme is in force.
+  whatever icon theme is in force. The pen for marks is Solar's pen with a
+  sparkle, so it doesn't read as the strip's Draw, and Highlight is a
+  chisel-tip highlighter; both are Otto's own drawings in the Solar style
+  (`resources/icons/own`).
   Without the set installed they fall back to glyphs drawn in code.
 - There is no button to open the file in another application: Preview is
   the viewer for the types it handles.
@@ -215,6 +238,9 @@ Underneath it is still `otto-preview` (the program, its app id and the
 - The pen turns marking on: a drag on a picture or a page draws a freehand
   mark, a drag with Shift a box, and the cursor is a pencil. Escape turns
   the pen off. Text, listings and video can't be marked.
+- Marks point things out to the agent, so the pen is there only while the
+  chat is open: hidden from the header and greyed out in the menu before,
+  Ctrl+Shift+A doing nothing. Closing the chat turns the pen off.
 - Marks are kept in the document's own units, a picture's pixels or a page's
   PDF points, so they stay on what they mark through zoom, scrolling, the
   chat opening and the file being reloaded.
@@ -261,13 +287,16 @@ no markup button.
   down its options as a menu from the field. A click on an empty signature
   field places the person's signature fitted to it. Read-only fields, push
   buttons and signed signature fields take no input.
-- **The markup strip.** The markup button (or Edit › Markup Tools,
+- **The markup strip.** The markup button (or Markup › Markup Tools,
   Ctrl+Shift+E) shows a 42-point strip under the header, a shade darker
   than it. It holds one capsule of tools in the header's style: Select,
   a seam, then Highlight, Underline, Strike Out, Draw, Text and Signature,
   the chosen one tinted with the accent; six colours, highlighter yellow
   first, the chosen one ringed in the accent; and a bin at the trailing
-  edge that deletes what is selected. Taking
+  edge that deletes what is selected. While the chat shows, the strip spans
+  only the document's column, its bin under the header's document tools,
+  unless the column is too narrow for the strip, which then spans the
+  window. Taking
   up the pen (see *Marks*) puts the strip away, and the strip puts the pen
   down: both want the press.
 - **Highlight, Underline, Strike Out** work on the PDF's own text: a drag
@@ -280,15 +309,58 @@ no markup button.
   as a text box (a FreeText annotation, 12 pt) on Return or a click
   elsewhere. Text in highlighter yellow is written in the darkest colour
   instead, to be readable.
-- **Signature**: the first use opens a pad over the window to draw the
-  signature on (Clear, Cancel, Done; Escape cancels). It is kept as strokes
-  in `$XDG_DATA_HOME/otto/signature.json` and placed after that with a
-  click, 150 pt wide and centred on it, as dark blue ink.
+- **Signature**: the strip's Signature button carries a small arrow and
+  opens a menu under it (the kit's `DropdownMenu::open_items`): every kept
+  signature drawn small, the one placed next ticked, then Draw New
+  Signature…, Take a Photo… and Manage Signatures…. Picking a signature
+  makes it the one placed and picks the tool. With none kept, the button
+  opens the pad at once, and so does placing.
+  - Signatures are kept under `$XDG_DATA_HOME/otto/signatures/`, one file
+    each (`<id>.json` strokes, `<id>.png` a picture), with `index.json`
+    holding their order and the one used last. The folder is the person's
+    only (0700) and so is every file (0600). A `signature.json` from before
+    is moved in as the first signature.
+  - The pad (Clear, Cancel, Done; Escape cancels) draws a signature as
+    strokes; Done keeps it as a new signature and makes it the current one.
+    A drawn signature is placed as dark blue ink, a picture as an image
+    annotation, both 150 pt wide and centred on the click.
+  - One click places one signature: the tool goes back to Select, and the
+    signature placed is selected, with its resize handles, once it is on
+    the page. So does a signature placed by a click on a signature field.
+  - Take a Photo… opens a card with the camera on the left and the
+    signature found in it on the right, a Contrast slider, Choose a
+    Picture…, Cancel and Use. The camera is asked for through the camera
+    portal (`AccessCamera`, then `OpenPipeWireRemote`), and the PipeWire
+    connection streamed by `otto-media-worker` (`pipewiresrc`). With no
+    camera portal or no camera behind it, Studio opens the first V4L2
+    capture device itself and hands it to the worker; a refusal is only
+    said, not worked around. "No camera found" shows when there is none.
+    Choose a Picture… opens a picture through the file portal instead.
+  - The signature is found by turning the picture grey, flattening uneven
+    light, stretching the levels, splitting ink from paper at Otsu's
+    threshold (the slider moves it), dropping specks away from the writing,
+    and cutting to the ink with a margin. The paper becomes transparent and
+    the ink a single dark blue. Use keeps the result as a PNG, up to 1600
+    pixels on its long side.
+  - Manage Signatures… lists the kept signatures with a Delete button each,
+    and Done.
+  - Every card sits on a solid ground (`Theme::solid_card`), not a
+    see-through material.
 - **Select** picks up what is on the page: a click on a highlight, drawing,
   text box, note or stamp selects it (an accent outline); a drag moves it
   (Shift keeps the move to one axis); a colour swatch recolours it; the bin,
   Backspace, Delete or Edit › Delete Selection deletes it; Escape lets it go.
   A double-click on a text box edits its text; emptying it deletes it.
+  Selected ink (a drawing, a drawn signature) or a stamp (a picture, a
+  signature from a photo) has a handle on each corner of its outline: white
+  squares edged in the accent, 8 points on screen at any zoom, with a
+  diagonal resize cursor over them. Dragging one resizes it from the
+  opposite corner, keeping its shape so a signature never stretches, with
+  the outline following the pointer; release makes it one change, undone
+  in one step. Nothing is made smaller than 12 points on its shortest side
+  (or than it was, if it was smaller). Ink's points and its line width scale
+  with it; a stamp's appearance is drawn fitted into its new rect. Marked
+  text, text boxes and notes have no handles.
   Annotations the agent added are selected, moved and deleted the same way;
   locked or read-only ones are not.
 - **One at a time, in order.** Every change, undo, redo and save of a
@@ -436,7 +508,8 @@ no markup button.
   changes; Ctrl+S saves them, Ctrl+Shift+S saves them as another file.
 - Ctrl+Z steps the file back a version and Ctrl+Y (or Ctrl+Shift+Z) forward.
 - From anywhere, the chat included: Ctrl+K shows or hides the chat,
-  Ctrl+Shift+A takes up or puts down the pen, Ctrl+Shift+H shows or hides
+  Ctrl+Shift+A takes up or puts down the pen while the chat is open,
+  Ctrl+Shift+H shows or hides
   the marks, Ctrl+Shift+E shows or hides the markup strip, and Ctrl+/ shows
   the keyboard shortcuts sheet.
 - While text is being typed on the page, every key goes to it, before any of
@@ -447,11 +520,20 @@ no markup button.
 
 - The window's menus show in the top bar while it has focus (served over
   `com.canonical.dbusmenu`, pointed at with `org_kde_kwin_appmenu`; see
-  `otto_kit::app_menu`): File (Save, Save As…, Close Window), Edit (Undo, Redo, Copy, Select
-  All, Markup Tools, Delete Selection), Marks (Pen, Show Marks, Delete Last Mark), View (zoom, pages, Show
-  Pages, Show Chat) and Help (Keyboard Shortcuts).
-- Each item shows its key, and is greyed out when it cannot run. Pen, Show
-  Marks, Show Pages and Show Chat are toggles and say whether they are on.
+  `otto_kit::app_menu`): File (Save, Save As…, Close Window), Edit (Undo,
+  Redo, Copy, Select All, Delete Selection), Markup (Markup Tools; Select,
+  Highlight, Underline, Strike Out, Draw, Text, Signature; Draw New
+  Signature…, Take a Photo…, Manage Signatures…), Marks (Point Out to Agent, Show Marks, Delete Last Mark), View (zoom, pages,
+  Show Pages, Show Chat) and Help (Keyboard Shortcuts).
+- Each item shows its key, and is greyed out when it cannot run (Point Out
+  to Agent while the chat is closed); a key does nothing then. Point Out
+  to Agent, Show
+  Marks, Markup Tools, Show Pages and Show Chat are toggles and say whether
+  they are on.
+- The Markup menu's tools are enabled for a PDF that can be edited, with a
+  tick on the one chosen while the strip shows. Picking one shows the strip
+  if it is hidden and chooses the tool exactly as a click on it in the strip
+  does.
 - One list of commands (`commands.rs`) feeds the menus, the keys and the
   sheet, so a key the menu shows is a key that works.
 - Help › Keyboard Shortcuts, or Ctrl+/, lays a card over the window listing

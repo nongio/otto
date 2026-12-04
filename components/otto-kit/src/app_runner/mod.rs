@@ -10,7 +10,7 @@ mod output_scale;
 pub(crate) mod surface_scale;
 mod wheel_steps;
 
-pub use context::{AppContext, CursorImage};
+pub use context::{AppContext, CursorImage, TimeoutId};
 pub use smithay_client_toolkit::seat::keyboard::Modifiers;
 
 use crate::protocols::{
@@ -798,6 +798,7 @@ impl<A: App + 'static> AppRunnerInitialized<A> {
             // 1. Drain any events already queued (no I/O).
             self.event_queue.dispatch_pending(&mut self.app_data)?;
             self.app_data.deliver_key_repeat();
+            AppContext::run_due_timeouts(std::time::Instant::now());
             self.conn.flush()?;
 
             let ctx = AppContext::new(&self.app_data.context_data);
@@ -849,15 +850,22 @@ impl<A: App + 'static> AppRunnerInitialized<A> {
             };
 
             let wl_fd = guard.connection_fd().as_raw_fd();
-            let repeat_timeout = self.app_data.key_repeat.timeout(std::time::Instant::now());
-            let timeout_ms = [self.app_data.app.idle_timeout(), repeat_timeout]
-                .into_iter()
-                .flatten()
-                .min()
-                // Rounded up: waking a millisecond early would find nothing due
-                // and spin until it is.
-                .map(|d| d.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32)
-                .unwrap_or(-1); // -1 = block forever
+            let now = std::time::Instant::now();
+            let repeat_timeout = self.app_data.key_repeat.timeout(now);
+            let next_timeout =
+                AppContext::next_timeout().map(|at| at.saturating_duration_since(now));
+            let timeout_ms = [
+                self.app_data.app.idle_timeout(),
+                repeat_timeout,
+                next_timeout,
+            ]
+            .into_iter()
+            .flatten()
+            .min()
+            // Rounded up: waking a millisecond early would find nothing due
+            // and spin until it is.
+            .map(|d| d.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32)
+            .unwrap_or(-1); // -1 = block forever
 
             let mut fds = vec![
                 libc::pollfd {
@@ -1484,6 +1492,11 @@ impl<A: App + 'static> PointerHandler for AppData<A> {
 
         // Track enter serial and lazily create cursor shape device.
         for event in events {
+            // A press's serial is what a popup's grab, a move or a resize
+            // asked for after it must name.
+            if let PointerEventKind::Press { serial, .. } = event.kind {
+                AppContext::note_input_serial(serial);
+            }
             if let PointerEventKind::Enter { serial, .. } = event.kind {
                 AppContext::set_last_pointer_enter_serial(serial);
 

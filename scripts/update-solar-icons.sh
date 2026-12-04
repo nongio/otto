@@ -18,6 +18,10 @@
 # resources/icons/solar/bold/zoom-in-symbolic.svg.
 #
 # Styles: linear, bold, outline, broken, line-duotone, bold-duotone.
+#
+# A Solar name starting with @ is one of Otto's own drawings in the same
+# style, for a glyph Solar doesn't have: @highlighter is copied from
+# resources/icons/own/<style>/highlighter.svg.
 set -euo pipefail
 
 VERSION=2.3.2
@@ -26,6 +30,7 @@ URL="https://registry.npmjs.org/@solar-icons/static/-/static-$VERSION.tgz"
 
 cd "$(dirname "$0")/.."
 dir=resources/icons/solar
+own=resources/icons/own
 list="$dir/icons.list"
 
 # The entries of icons.list as "otto solar style" lines, one per style.
@@ -61,6 +66,16 @@ if [ "${1:-}" = "--check" ]; then
         echo "$extra" | sed 's/^/  /' >&2
         status=1
     fi
+    while read -r name solar style; do
+        case "$solar" in
+        @*)
+            if ! cmp -s "$own/$style/${solar#@}.svg" "$dir/$style/$name.svg"; then
+                echo "$dir/$style/$name.svg isn't $own/$style/${solar#@}.svg (run scripts/update-solar-icons.sh)" >&2
+                status=1
+            fi
+            ;;
+        esac
+    done < <(entries)
     if [ "$(cat "$dir/VERSION" 2>/dev/null)" != "$VERSION" ]; then
         echo "$dir/VERSION isn't $VERSION (run scripts/update-solar-icons.sh)" >&2
         status=1
@@ -81,8 +96,16 @@ icons="$tmpdir/pkg/package/dist/icons"
 
 # Every entry must name a real icon before anything is replaced.
 status=0
+# The source of an entry: Solar's icon, or Otto's own drawing for an @ name.
+source_of() {
+    case "$1" in
+    @*) echo "$own/$2/${1#@}.svg" ;;
+    *) echo "$icons/$2/$1.svg" ;;
+    esac
+}
+
 while read -r name solar style; do
-    if [ ! -f "$icons/$style/$solar.svg" ]; then
+    if [ ! -f "$(source_of "$solar" "$style")" ]; then
         echo "icons.list: no Solar icon '$solar' in style '$style' (for $name)" >&2
         near=$(cd "$icons/linear" 2>/dev/null && ls | sed -n 's/\.svg$//p' \
             | grep -F -- "${solar%%-*}" | head -8 | tr '\n' ' ')
@@ -96,7 +119,7 @@ find "$dir" -mindepth 2 -name '*.svg' -delete
 find "$dir" -mindepth 1 -type d -empty -delete
 while read -r name solar style; do
     mkdir -p "$dir/$style"
-    cp "$icons/$style/$solar.svg" "$dir/$style/$name.svg"
+    cp "$(source_of "$solar" "$style")" "$dir/$style/$name.svg"
 done < <(entries)
 
 {
@@ -104,7 +127,9 @@ done < <(entries)
     echo "https://www.figma.com/community/file/1166831539721848736,"
     echo "licensed under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/."
     echo "Packaged as @solar-icons/static $VERSION (MIT), https://github.com/saoudi-h/solar-icons."
-    echo "Files are renamed to the icon names Otto asks for; their drawing is unchanged."
+    echo "Files are renamed to the icon names Otto asks for; their drawing is unchanged,"
+    echo "except for the entries icons.list marks with @: those are drawn for Otto in"
+    echo "the same style (from resources/icons/own), some adapting a Solar icon."
     echo
     echo "--- LICENSE-THIRD-PARTY ---"
     cat "$tmpdir/pkg/package/LICENSE-THIRD-PARTY"

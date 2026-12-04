@@ -17,6 +17,48 @@ pub enum MenuItemIcon {
     },
 }
 
+/// A picture a row shows in place of its label, such as a signature drawn
+/// small. The label stays the row's name for a screen reader and for
+/// matching rows when the menu's items are replaced.
+#[derive(Clone, Debug)]
+pub struct MenuPicture {
+    pub image: skia_safe::Image,
+    /// The size it is drawn at, in points. The image keeps its shape inside.
+    pub size: (f32, f32),
+    /// Drawn in the row's text colour, as a symbolic icon is, so it reads on
+    /// any material and follows the highlight.
+    pub template: bool,
+}
+
+impl MenuPicture {
+    /// `image` drawn `size` big, in its own colours.
+    pub fn new(image: skia_safe::Image, size: (f32, f32)) -> Self {
+        Self {
+            image,
+            size,
+            template: false,
+        }
+    }
+
+    /// The same picture drawn in the row's text colour.
+    #[must_use]
+    pub fn template(mut self) -> Self {
+        self.template = true;
+        self
+    }
+}
+
+impl PartialEq for MenuPicture {
+    fn eq(&self, other: &Self) -> bool {
+        self.image.unique_id() == other.image.unique_id()
+            && self.size == other.size
+            && self.template == other.template
+    }
+}
+
+/// Above and below a row's picture.
+pub const PICTURE_PADDING: f32 = 4.0;
+
 /// Type of menu item
 #[derive(Clone, PartialEq)]
 pub enum MenuItemKind {
@@ -152,6 +194,9 @@ pub struct MenuItem {
     /// Optional icon shown before the label
     pub icon: Option<MenuItemIcon>,
 
+    /// A picture drawn in the label's place. See [`MenuItem::with_picture`].
+    pub picture: Option<MenuPicture>,
+
     /// `Some` for a toggle: a check before the label when it is on.
     pub checked: Option<bool>,
 
@@ -220,6 +265,12 @@ impl Hash for MenuItem {
                 label.hash(state);
             }
         }
+        if let Some(picture) = &self.picture {
+            picture.image.unique_id().hash(state);
+            picture.size.0.to_bits().hash(state);
+            picture.size.1.to_bits().hash(state);
+            picture.template.hash(state);
+        }
         self.visual_state.hash(state);
         self.enabled.hash(state);
         self.checked.hash(state);
@@ -247,6 +298,7 @@ impl MenuItem {
             enabled: true,
             height,
             icon: None,
+            picture: None,
             checked: None,
             check_gutter: false,
             switch: None,
@@ -472,6 +524,14 @@ impl MenuItem {
         self
     }
 
+    /// Draw `picture` in the label's place; the row grows to fit it. The
+    /// label is still the row's name for a screen reader.
+    pub fn with_picture(mut self, picture: MenuPicture) -> Self {
+        self.height = self.height.max(picture.size.1 + 2.0 * PICTURE_PADDING);
+        self.picture = Some(picture);
+        self
+    }
+
     pub fn with_visual_state(mut self, state: VisualState) -> Self {
         self.visual_state = state;
         self
@@ -518,6 +578,7 @@ impl MenuItem {
         };
         std::mem::swap(&mut self.kind, &mut other.kind);
         std::mem::swap(&mut self.icon, &mut other.icon);
+        std::mem::swap(&mut self.picture, &mut other.picture);
         std::mem::swap(&mut self.enabled, &mut other.enabled);
         std::mem::swap(&mut self.checked, &mut other.checked);
         if !self.enabled {
@@ -584,6 +645,18 @@ mod tests {
         assert!(!item.has_submenu());
         assert!(item.is_enabled());
         assert_eq!(item.height, 23.0);
+    }
+
+    #[test]
+    fn a_picture_row_grows_to_fit_its_picture() {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((8, 4)).unwrap();
+        let image = surface.image_snapshot();
+        let item = MenuItem::action("Signature 1")
+            .with_picture(MenuPicture::new(image.clone(), (96.0, 32.0)).template());
+        assert_eq!(item.height, 32.0 + 2.0 * PICTURE_PADDING);
+        assert_eq!(item.label(), Some("Signature 1"));
+        let short = MenuItem::action("x").with_picture(MenuPicture::new(image, (40.0, 10.0)));
+        assert_eq!(short.height, 23.0);
     }
 
     #[test]

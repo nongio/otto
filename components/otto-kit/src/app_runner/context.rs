@@ -203,6 +203,25 @@ thread_local! {
     static MODIFIERS_CALLBACKS: RefCell<Vec<Box<dyn FnMut(super::Modifiers) -> bool>>> = const { RefCell::new(Vec::new()) };
 }
 
+// -- One-shot timeouts --
+
+/// A callback the run loop calls once, at or after its time.
+struct Timeout {
+    id: TimeoutId,
+    at: std::time::Instant,
+    callback: Box<dyn FnOnce()>,
+}
+
+thread_local! {
+    /// Waiting timeouts, in no particular order. See [`AppContext::add_timeout`].
+    static TIMEOUTS: RefCell<Vec<Timeout>> = const { RefCell::new(Vec::new()) };
+    static NEXT_TIMEOUT_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Names a timeout from [`AppContext::add_timeout`], to cancel it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TimeoutId(u64);
+
 // -- Cursor shape state --
 
 thread_local! {
@@ -1759,6 +1778,55 @@ impl<'a> AppContext<'a> {
         unsafe { libc::write(write_fd.as_raw_fd(), b"w".as_ptr() as *const _, 1) };
     }
 
+    /// Call `callback` once on the run loop at `at` or soon after.
+    ///
+    /// The loop wakes for it on its own: nothing has to be returned from
+    /// `App::idle_timeout`. A time already past runs on the loop's next pass,
+    /// outside whatever dispatch is going on now, which makes it the place to
+    /// create a surface asked for from inside a pointer or key handler.
+    pub fn add_timeout(at: std::time::Instant, callback: impl FnOnce() + 'static) -> TimeoutId {
+        let id = TimeoutId(NEXT_TIMEOUT_ID.with(|next| {
+            let id = next.get();
+            next.set(id.wrapping_add(1));
+            id
+        }));
+        TIMEOUTS.with(|timeouts| {
+            timeouts.borrow_mut().push(Timeout {
+                id,
+                at,
+                callback: Box::new(callback),
+            });
+        });
+        id
+    }
+
+    /// Drop a timeout before it runs. One that has run already is ignored.
+    pub fn cancel_timeout(id: TimeoutId) {
+        TIMEOUTS.with(|timeouts| timeouts.borrow_mut().retain(|timeout| timeout.id != id));
+    }
+
+    /// When the earliest waiting timeout is due.
+    pub(crate) fn next_timeout() -> Option<std::time::Instant> {
+        TIMEOUTS.with(|timeouts| timeouts.borrow().iter().map(|timeout| timeout.at).min())
+    }
+
+    /// Run every timeout due by `now`, earliest first. Taken out of the list
+    /// before any runs, so a callback may add or cancel others.
+    pub(crate) fn run_due_timeouts(now: std::time::Instant) {
+        let mut due: Vec<Timeout> = TIMEOUTS.with(|timeouts| {
+            let mut timeouts = timeouts.borrow_mut();
+            let (due, waiting) = std::mem::take(&mut *timeouts)
+                .into_iter()
+                .partition(|timeout| timeout.at <= now);
+            *timeouts = waiting;
+            due
+        });
+        due.sort_by_key(|timeout| timeout.at);
+        for timeout in due {
+            (timeout.callback)();
+        }
+    }
+
     /// Ask the run loop to stop.
     ///
     /// The loop finishes the current iteration and flushes first, so a request
@@ -2334,6 +2402,7 @@ impl<'a> AppContext<'a> {
         LAYER_SHELL_CONFIGURE_CALLBACKS.with(|c| c.borrow_mut().clear());
         LOCK_SURFACE_CONFIGURE_CALLBACKS.with(|c| c.borrow_mut().clear());
         TRANSACTION_COMPLETION_CALLBACKS.with(|c| c.borrow_mut().clear());
+        TIMEOUTS.with(|t| t.borrow_mut().clear());
 
         // Clean up EGL state
         let _ = EGL_DISPLAY.try_with(|d| *d.borrow_mut() = None);

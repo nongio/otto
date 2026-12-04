@@ -347,8 +347,9 @@ impl Request {
     }
 }
 
-/// The `Response` signals of the request at `path`.
-async fn responses_at(
+/// The `Response` signals of the request at `path`. Shared with the other
+/// frontend clients (`portal_camera`), whose requests answer the same way.
+pub(crate) async fn responses_at(
     connection: &Connection,
     path: &str,
 ) -> zbus::Result<zbus::proxy::SignalStream<'static>> {
@@ -380,7 +381,7 @@ async fn close_request(connection: &Connection, path: &str) {
 }
 
 /// A handle token no other request from this process has used.
-fn next_token() -> String {
+pub(crate) fn next_token() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     token(std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
@@ -393,7 +394,7 @@ fn token(pid: u32, serial: u64) -> String {
 
 /// The object path the frontend gives a request, from the caller's unique
 /// bus name (`:1.42`) and the request's handle token.
-fn request_path(unique_name: &str, token: &str) -> String {
+pub(crate) fn request_path(unique_name: &str, token: &str) -> String {
     let sender = unique_name.trim_start_matches(':').replace('.', "_");
     format!("/org/freedesktop/portal/desktop/request/{sender}/{token}")
 }

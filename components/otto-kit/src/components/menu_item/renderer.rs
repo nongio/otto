@@ -395,17 +395,27 @@ impl MenuItemRenderer {
                 data.height,
             );
         }
-        Self::draw_label(
-            canvas,
-            label,
-            &font,
-            text_color,
-            x,
-            y,
-            data.height,
-            style,
-            label_x_offset,
-        );
+        match &data.picture {
+            Some(picture) => Self::draw_picture(
+                canvas,
+                picture,
+                text_color,
+                x + style.horizontal_padding + label_x_offset,
+                y,
+                data.height,
+            ),
+            None => Self::draw_label(
+                canvas,
+                label,
+                &font,
+                text_color,
+                x,
+                y,
+                data.height,
+                style,
+                label_x_offset,
+            ),
+        }
 
         // Draw icon before label
         if let Some(icon) = &data.icon {
@@ -529,6 +539,45 @@ impl MenuItemRenderer {
             label,
             Point::new(x + style.horizontal_padding + extra_x_offset, baseline_y),
             font,
+            &paint,
+        );
+    }
+
+    /// A row's picture in its label's place, its box starting at `left` and
+    /// centred down a row `height` tall from `y`; the image keeps its shape
+    /// inside the box, centred in it.
+    fn draw_picture(
+        canvas: &Canvas,
+        picture: &super::MenuPicture,
+        tint: skia_safe::Color,
+        left: f32,
+        y: f32,
+        height: f32,
+    ) {
+        let (box_w, box_h) = picture.size;
+        let (image_w, image_h) = (
+            picture.image.width().max(1) as f32,
+            picture.image.height().max(1) as f32,
+        );
+        let scale = (box_w / image_w).min(box_h / image_h);
+        let (w, h) = (image_w * scale, image_h * scale);
+        let dst = Rect::from_xywh(left + (box_w - w) / 2.0, y + (height - h) / 2.0, w, h);
+        let mut paint = Paint::default();
+        paint.set_anti_alias(true);
+        if picture.template {
+            paint.set_color_filter(skia_safe::color_filters::blend(
+                tint,
+                skia_safe::BlendMode::SrcIn,
+            ));
+        }
+        canvas.draw_image_rect_with_sampling_options(
+            &picture.image,
+            None,
+            dst,
+            skia_safe::SamplingOptions::new(
+                skia_safe::FilterMode::Linear,
+                skia_safe::MipmapMode::Linear,
+            ),
             &paint,
         );
     }

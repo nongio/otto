@@ -32,6 +32,7 @@ The interfaces other software serves:
 | `login1` | `org.freedesktop.login1.Manager` | systemd-logind (system bus) | otto-kit `power` (login and lock screens, the Otto menu) |
 | `polkit` | `org.freedesktop.PolicyKit1.Authority` | polkitd (system bus) | compositor, protected settings; otto-network, showing a Wi-Fi password |
 | `portal_settings` | `org.freedesktop.portal.Settings` | xdg-desktop-portal | otto-kit, `portal_settings.rs` |
+| `portal_camera` | `org.freedesktop.portal.Camera` | xdg-desktop-portal | otto-kit, `portal_camera.rs` |
 | `portal_access` | `org.freedesktop.impl.portal.Access` | other desktops' portal backends | xdg-desktop-portal-otto, dialog fallback |
 | `status_notifier_item` | `org.kde.StatusNotifierItem` | tray apps | otto-bar, tray |
 | `dbusmenu` | `com.canonical.dbusmenu` | tray apps | otto-bar, tray menus |

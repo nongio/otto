@@ -7,6 +7,7 @@ use otto_kit::Modifiers;
 use smithay_client_toolkit::seat::keyboard::Keysym;
 
 use crate::chrome::Tool;
+use crate::editing::MarkupTool;
 use crate::viewer::Viewer;
 
 /// Something the window does, from a menu or a key.
@@ -23,6 +24,16 @@ pub enum Command {
     ShowMarks,
     DeleteMark,
     Markup,
+    MarkupSelect,
+    MarkupHighlight,
+    MarkupUnderline,
+    MarkupStrikeOut,
+    MarkupDraw,
+    MarkupText,
+    MarkupSignature,
+    NewSignature,
+    SignatureFromPhoto,
+    ManageSignatures,
     DeleteSelection,
     ZoomIn,
     ZoomOut,
@@ -34,7 +45,7 @@ pub enum Command {
     Shortcuts,
 }
 
-const ALL: [Command; 20] = [
+const ALL: [Command; 30] = [
     Command::Close,
     Command::Save,
     Command::SaveAs,
@@ -46,6 +57,16 @@ const ALL: [Command; 20] = [
     Command::ShowMarks,
     Command::DeleteMark,
     Command::Markup,
+    Command::MarkupSelect,
+    Command::MarkupHighlight,
+    Command::MarkupUnderline,
+    Command::MarkupStrikeOut,
+    Command::MarkupDraw,
+    Command::MarkupText,
+    Command::MarkupSignature,
+    Command::NewSignature,
+    Command::SignatureFromPhoto,
+    Command::ManageSignatures,
     Command::DeleteSelection,
     Command::ZoomIn,
     Command::ZoomOut,
@@ -72,6 +93,16 @@ impl Command {
             Self::ShowMarks => "show_marks",
             Self::DeleteMark => "delete_mark",
             Self::Markup => "markup",
+            Self::MarkupSelect => "markup_select",
+            Self::MarkupHighlight => "markup_highlight",
+            Self::MarkupUnderline => "markup_underline",
+            Self::MarkupStrikeOut => "markup_strike_out",
+            Self::MarkupDraw => "markup_draw",
+            Self::MarkupText => "markup_text",
+            Self::MarkupSignature => "markup_signature",
+            Self::NewSignature => "new_signature",
+            Self::SignatureFromPhoto => "signature_from_photo",
+            Self::ManageSignatures => "manage_signatures",
             Self::DeleteSelection => "delete_selection",
             Self::ZoomIn => "zoom_in",
             Self::ZoomOut => "zoom_out",
@@ -101,6 +132,16 @@ impl Command {
             Self::ShowMarks => otto_kit::t_owned!("studio-show-marks"),
             Self::DeleteMark => otto_kit::t_owned!("studio-delete-mark"),
             Self::Markup => otto_kit::t_owned!("studio-markup"),
+            Self::MarkupSelect => otto_kit::t_owned!("studio-markup-select"),
+            Self::MarkupHighlight => otto_kit::t_owned!("studio-markup-highlight"),
+            Self::MarkupUnderline => otto_kit::t_owned!("studio-markup-underline"),
+            Self::MarkupStrikeOut => otto_kit::t_owned!("studio-markup-strike-out"),
+            Self::MarkupDraw => otto_kit::t_owned!("studio-markup-draw"),
+            Self::MarkupText => otto_kit::t_owned!("studio-markup-text"),
+            Self::MarkupSignature => otto_kit::t_owned!("studio-markup-signature"),
+            Self::NewSignature => otto_kit::t_owned!("studio-new-signature"),
+            Self::SignatureFromPhoto => otto_kit::t_owned!("studio-signature-from-photo"),
+            Self::ManageSignatures => otto_kit::t_owned!("studio-manage-signatures"),
             Self::DeleteSelection => otto_kit::t_owned!("studio-delete-selection"),
             Self::ZoomIn => otto_kit::t_owned!("studio-zoom-in"),
             Self::ZoomOut => otto_kit::t_owned!("studio-zoom-out"),
@@ -134,7 +175,17 @@ impl Command {
             Self::ZoomFit => "Ctrl+0",
             Self::PreviousPage => "PageUp",
             Self::NextPage => "PageDown",
-            Self::Sidebar => return None,
+            Self::Sidebar
+            | Self::MarkupSelect
+            | Self::MarkupHighlight
+            | Self::MarkupUnderline
+            | Self::MarkupStrikeOut
+            | Self::MarkupDraw
+            | Self::MarkupText
+            | Self::MarkupSignature
+            | Self::NewSignature
+            | Self::SignatureFromPhoto
+            | Self::ManageSignatures => return None,
             Self::Chat => "Ctrl+K",
             Self::Shortcuts => "Ctrl+/",
         })
@@ -161,6 +212,58 @@ impl Command {
         })
     }
 
+    /// The command a toolbar button runs, for its tooltip.
+    pub fn for_tool(tool: Tool) -> Self {
+        match tool {
+            Tool::ZoomOut => Self::ZoomOut,
+            Tool::ZoomFit => Self::ZoomFit,
+            Tool::ZoomIn => Self::ZoomIn,
+            Tool::PreviousPage => Self::PreviousPage,
+            Tool::NextPage => Self::NextPage,
+            Tool::Sidebar => Self::Sidebar,
+            Tool::Chat => Self::Chat,
+            Tool::Mark => Self::Pen,
+            Tool::ShowMarks => Self::ShowMarks,
+            Tool::Undo => Self::Undo,
+            Tool::Redo => Self::Redo,
+            Tool::Markup => Self::Markup,
+            Tool::Save => Self::Save,
+        }
+    }
+
+    /// The markup strip's tool it picks, run through the strip's own path
+    /// so a menu and a click cannot differ.
+    pub fn markup_tool(self) -> Option<MarkupTool> {
+        Some(match self {
+            Self::MarkupSelect => MarkupTool::Select,
+            Self::MarkupHighlight => MarkupTool::Highlight,
+            Self::MarkupUnderline => MarkupTool::Underline,
+            Self::MarkupStrikeOut => MarkupTool::StrikeOut,
+            Self::MarkupDraw => MarkupTool::Draw,
+            Self::MarkupText => MarkupTool::Text,
+            Self::MarkupSignature => MarkupTool::Signature,
+            _ => return None,
+        })
+    }
+
+    /// The command that picks a markup tool, for its tooltip.
+    pub fn for_markup_tool(tool: MarkupTool) -> Self {
+        match tool {
+            MarkupTool::Select => Self::MarkupSelect,
+            MarkupTool::Highlight => Self::MarkupHighlight,
+            MarkupTool::Underline => Self::MarkupUnderline,
+            MarkupTool::StrikeOut => Self::MarkupStrikeOut,
+            MarkupTool::Draw => Self::MarkupDraw,
+            MarkupTool::Text => Self::MarkupText,
+            MarkupTool::Signature => Self::MarkupSignature,
+        }
+    }
+
+    /// What its tooltip says: its label, and its key when it has one.
+    pub fn tip(self, anchor: otto_kit::skia::Rect) -> otto_kit::components::tooltip::Tip {
+        otto_kit::components::tooltip::Tip::new(self.label(), anchor).with_shortcut(self.shortcut())
+    }
+
     /// Whether it can run on `viewer` now.
     fn enabled(self, viewer: &Viewer) -> bool {
         match self {
@@ -172,6 +275,10 @@ impl Command {
                 .is_some_and(|editing| editing.selected.is_some()),
             Self::Close | Self::SelectAll | Self::Shortcuts => true,
             Self::SaveAs => viewer.editable(),
+            Self::NewSignature | Self::SignatureFromPhoto | Self::ManageSignatures => {
+                viewer.tool_enabled(Tool::Markup)
+            }
+            command if command.markup_tool().is_some() => viewer.tool_enabled(Tool::Markup),
             command => command.tool().is_none_or(|tool| viewer.tool_enabled(tool)),
         }
     }
@@ -184,7 +291,9 @@ impl Command {
             Self::Markup => Some(viewer.markup.is_some()),
             Self::Sidebar => Some(viewer.sidebar_open()),
             Self::Chat => Some(viewer.chat_open),
-            _ => None,
+            command => command
+                .markup_tool()
+                .map(|tool| viewer.markup == Some(tool)),
         }
     }
 
@@ -230,7 +339,23 @@ fn sections() -> Vec<(String, Vec<Vec<Command>>)> {
             vec![
                 vec![Undo, Redo],
                 vec![Copy, SelectAll],
-                vec![Markup, DeleteSelection],
+                vec![DeleteSelection],
+            ],
+        ),
+        (
+            otto_kit::t_owned!("studio-menu-markup"),
+            vec![
+                vec![Markup],
+                vec![
+                    MarkupSelect,
+                    MarkupHighlight,
+                    MarkupUnderline,
+                    MarkupStrikeOut,
+                    MarkupDraw,
+                    MarkupText,
+                    MarkupSignature,
+                ],
+                vec![NewSignature, SignatureFromPhoto, ManageSignatures],
             ],
         ),
         (
@@ -371,6 +496,39 @@ mod tests {
     }
 
     #[test]
+    fn every_button_and_markup_tool_runs_its_own_command() {
+        for command in ALL {
+            if let Some(tool) = command.tool() {
+                assert_eq!(Command::for_tool(tool), command);
+            }
+            if let Some(tool) = command.markup_tool() {
+                assert_eq!(Command::for_markup_tool(tool), command);
+            }
+        }
+        for tool in MarkupTool::ALL {
+            assert_eq!(Command::for_markup_tool(tool).markup_tool(), Some(tool));
+        }
+    }
+
+    #[test]
+    fn the_markup_menu_lists_every_tool_and_the_signature_commands() {
+        let (_, groups) = sections()
+            .into_iter()
+            .find(|(_, groups)| groups.iter().flatten().any(|c| *c == Command::MarkupSelect))
+            .expect("a menu with the markup tools");
+        let listed: Vec<Command> = groups.into_iter().flatten().collect();
+        assert_eq!(listed.first(), Some(&Command::Markup));
+        assert!(listed.ends_with(&[
+            Command::NewSignature,
+            Command::SignatureFromPhoto,
+            Command::ManageSignatures
+        ]));
+        for tool in MarkupTool::ALL {
+            assert!(listed.contains(&Command::for_markup_tool(tool)), "{tool:?}");
+        }
+    }
+
+    #[test]
     fn undo_and_redo_answer_ctrl_and_cmd() {
         for (ctrl, logo) in [(true, false), (false, true)] {
             assert_eq!(
@@ -404,6 +562,19 @@ mod tests {
         );
         // Ctrl+A without Shift is the document's select all.
         assert_eq!(global_key(Keysym::a, mods(true, false, false)), None);
+    }
+
+    #[test]
+    fn the_pen_is_offered_only_with_the_chat_open() {
+        let mut viewer = Viewer::new(std::path::PathBuf::from("/tmp/a.png"), (960.0, 720.0));
+        assert!(!Command::Pen.enabled(&viewer));
+        viewer.toggle_chat();
+        // Open, it waits only for something on screen to point at.
+        assert_eq!(
+            Command::Pen.enabled(&viewer),
+            viewer.marking || !viewer.frames().is_empty()
+        );
+        assert_eq!(Command::for_tool(Tool::Mark), Command::Pen);
     }
 
     #[test]

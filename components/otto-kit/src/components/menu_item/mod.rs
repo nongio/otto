@@ -5,8 +5,8 @@ mod renderer;
 mod style;
 
 pub use data::{
-    MenuItem, MenuItemIcon, MenuItemKind, MenuSlider, SliderChange, SliderPicker, SliderToggle,
-    VisualState, HEADER_HEIGHT, SLIDER_HEIGHT,
+    MenuItem, MenuItemIcon, MenuItemKind, MenuPicture, MenuSlider, SliderChange, SliderPicker,
+    SliderToggle, VisualState, HEADER_HEIGHT, PICTURE_PADDING, SLIDER_HEIGHT,
 };
 pub use group::MenuItemGroup;
 pub use renderer::{

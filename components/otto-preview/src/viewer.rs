@@ -141,8 +141,16 @@ pub struct Viewer {
     /// The colour markup is made in, an index into
     /// [`crate::editing::COLORS`].
     pub ink: usize,
-    /// The pad the person's signature is being drawn on.
-    pub signature_pad: Option<crate::signature::Pad>,
+    /// A signature card over the window: the pad, the photo, the list.
+    pub signature_card: Option<crate::signature::Card>,
+    /// The person's signatures.
+    pub signatures: crate::signature::Store,
+    /// The signature button's place, when its menu should open.
+    pub signature_menu: Option<Rect>,
+    /// The photo card wants the camera asked for.
+    pub wants_camera: bool,
+    /// The photo card wants a picture chosen.
+    pub wants_picture: bool,
     /// A field's list of choices, waiting for the app to show as a menu.
     pub choices: Option<crate::editing::Choices>,
     /// The question over the window, waiting for an answer: "save
@@ -264,7 +272,11 @@ impl Viewer {
             editing: None,
             markup: None,
             ink: 0,
-            signature_pad: None,
+            signature_card: None,
+            signatures: crate::signature::Store::default(),
+            signature_menu: None,
+            wants_camera: false,
+            wants_picture: false,
             choices: None,
             last_press: None,
             question: None,
@@ -511,6 +523,10 @@ impl Viewer {
     pub fn toggle_chat(&mut self) -> Option<(f32, f32)> {
         let place = self.place();
         self.chat_open = !self.chat_open;
+        // No agent to point things out to: the pen goes with the chat.
+        if !self.chat_open {
+            self.marking = false;
+        }
         let (width, height) = self.size;
         let resized = if self.chat_open {
             let fits = self
@@ -799,7 +815,8 @@ impl Viewer {
             Tool::NextPage => self.page_status().is_some_and(|(page, pages)| page < pages),
             Tool::Sidebar => self.has_pages(),
             Tool::Chat => true,
-            Tool::Mark => self.marking || !self.frames().is_empty(),
+            // Marks are for the agent, so the pen waits for the chat.
+            Tool::Mark => self.chat_open && (self.marking || !self.frames().is_empty()),
             Tool::ShowMarks => self.marks_hidden || !self.marks.list.is_empty(),
             // Unsaved edits first, then the file's versions.
             Tool::Undo => {
@@ -832,7 +849,10 @@ impl Viewer {
                     || self.can_redo_edit(),
                 markup: self.editable(),
                 unsaved: self.unsaved(),
+                pen: self.chat_open,
+                show_marks: self.tool_enabled(Tool::ShowMarks),
             },
+            self.chat_rect().map(|panel| panel.left),
         )
     }
 
@@ -1276,6 +1296,9 @@ impl Viewer {
         if self.sidebar_open() && self.sidebar_scroll.is_animating() {
             moved |= self.sidebar_scroll.tick();
         }
+        if let Some(card) = &mut self.signature_card {
+            moved |= card.tick();
+        }
         let video = self.session.video_key();
         if video != self.video_key {
             self.video_key = video;
@@ -1292,6 +1315,10 @@ impl Viewer {
             || self.session.frames_running()
             || self.session.recognising_since.is_some()
             || (self.sidebar_open() && self.sidebar_scroll.is_animating())
+            || self
+                .signature_card
+                .as_ref()
+                .is_some_and(|card| card.waiting())
     }
 }
 
@@ -1348,6 +1375,31 @@ mod tests {
         assert_eq!(viewer.content().right, wide.right - crate::chat::WIDTH);
         assert_eq!(panel.top, wide.top);
         assert_eq!(viewer.toggle_chat(), None, "nothing to shrink back");
+    }
+
+    #[test]
+    fn the_pen_comes_and_goes_with_the_chat() {
+        let mut viewer = Viewer::new(PathBuf::from("/tmp/a.png"), (960.0, 720.0));
+        assert!(!viewer.tool_enabled(Tool::Mark));
+        assert!(!viewer
+            .toolbar()
+            .buttons
+            .iter()
+            .any(|(tool, _)| *tool == Tool::Mark));
+        viewer.toggle_chat();
+        assert!(viewer
+            .toolbar()
+            .buttons
+            .iter()
+            .any(|(tool, _)| *tool == Tool::Mark));
+        viewer.marking = true;
+        viewer.toggle_chat();
+        assert!(!viewer.marking, "closing the chat puts the pen down");
+        assert!(!viewer
+            .toolbar()
+            .buttons
+            .iter()
+            .any(|(tool, _)| *tool == Tool::Mark));
     }
 
     #[test]

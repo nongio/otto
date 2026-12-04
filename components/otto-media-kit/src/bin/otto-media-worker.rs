@@ -4,7 +4,9 @@
 //! and a frame ring on descriptor 4, commands on stdin and events on stdout.
 //! It runs one GStreamer pipeline, hands every decoded frame to the host
 //! through the ring, plays audio itself, and exits when told to or when the
-//! host goes away.
+//! host goes away. With `--camera` descriptor 3 is a camera instead: a
+//! PipeWire connection from the camera portal, or a V4L2 device the host
+//! opened, shown live with no sound.
 //!
 //! It is the only part of a host application that ever links GStreamer or
 //! parses a media container, and it is contained accordingly: no network, no
@@ -20,7 +22,7 @@ use gst::prelude::*;
 use gstreamer as gst;
 use gstreamer_app as gst_app;
 
-use otto_media_kit::protocol::{self, Command, Event, FILE_FD, FRAMES_FD};
+use otto_media_kit::protocol::{self, Command, Event, Source, FILE_FD, FRAMES_FD};
 
 /// The events pipe, shared by the streaming thread and the bus loop.
 struct Events(Mutex<io::Stdout>);
@@ -72,6 +74,7 @@ fn main() {
     let mut max_width = 1920u32;
     let mut max_height = 1080u32;
     let mut video = true;
+    let mut source = Source::File;
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
@@ -88,6 +91,12 @@ fn main() {
                     .unwrap_or(max_height)
             }
             "--no-video" => video = false,
+            Source::FLAG => {
+                source = arguments
+                    .next()
+                    .and_then(|value| Source::parse(&value))
+                    .unwrap_or(source)
+            }
             _ => {}
         }
     }
@@ -118,20 +127,35 @@ fn main() {
     // The file is opened by GStreamer through its descriptor rather than a
     // path: the worker never learns where the file is, and nothing can be
     // swapped under it.
-    let pipeline = match build(
-        max_width,
-        max_height,
-        video,
-        Arc::clone(&events),
-        Arc::clone(&ring),
-    ) {
+    let built = if source.is_camera() {
+        build_camera(
+            source,
+            max_width,
+            max_height,
+            Arc::clone(&events),
+            Arc::clone(&ring),
+        )
+    } else {
+        build(
+            max_width,
+            max_height,
+            video,
+            Arc::clone(&events),
+            Arc::clone(&ring),
+        )
+    };
+    let pipeline = match built {
         Ok(pipeline) => pipeline,
         Err(err) => fail(&events, err),
     };
 
     // Preroll now, so the first frame and the duration are known before the
-    // host asks for anything.
-    if pipeline.set_state(gst::State::Paused).is_err() {
+    // host asks for anything. A camera has nothing to preroll: it goes live.
+    if source.is_camera() {
+        if pipeline.set_state(gst::State::Playing).is_err() {
+            fail(&events, "the camera could not be started".into());
+        }
+    } else if pipeline.set_state(gst::State::Paused).is_err() {
         fail(&events, "the file could not be opened for playback".into());
     }
 
@@ -211,35 +235,18 @@ fn duration_of(pipeline: &gst::Element) -> Option<Duration> {
         .map(|d| Duration::from_nanos(d.nseconds()))
 }
 
-/// `playbin3` with our own video sink: convert and scale into RGBx no larger
-/// than the host asked for, then hand each frame to the ring. Without
-/// `video` only the sound is played, and the ring is never written.
-fn build(
-    max_width: u32,
-    max_height: u32,
-    video: bool,
-    events: Arc<Events>,
-    ring: Arc<Mutex<Ring>>,
-) -> Result<gst::Element, String> {
-    let playbin = gst::ElementFactory::make("playbin3")
-        .build()
-        .or_else(|_| gst::ElementFactory::make("playbin").build())
-        .map_err(|_| "no playbin element: is gst-plugins-base installed?".to_string())?;
-
-    let sink = gst::parse::bin_from_description(
-        &format!(
-            "videoconvert ! videoscale ! \
-             video/x-raw,format=RGBx,width=(int)[1,{max_width}],height=(int)[1,{max_height}],pixel-aspect-ratio=(fraction)1/1 ! \
-             appsink name=frames sync=true max-buffers=2 drop=true"
-        ),
-        true,
+/// The frames' format and size ceiling, then the appsink that hands them to
+/// the ring.
+fn frames_sink(max_width: u32, max_height: u32, sync: bool) -> String {
+    format!(
+        "videoconvert ! videoscale ! \
+         video/x-raw,format=RGBx,width=(int)[1,{max_width}],height=(int)[1,{max_height}],pixel-aspect-ratio=(fraction)1/1 ! \
+         appsink name=frames sync={sync} max-buffers=2 drop=true"
     )
-    .map_err(|err| format!("cannot build the video sink: {err}"))?;
-    let appsink = sink
-        .by_name("frames")
-        .and_then(|element| element.downcast::<gst_app::AppSink>().ok())
-        .ok_or("the video sink has no appsink")?;
+}
 
+/// Hand every sample `appsink` takes, prerolled or playing, to the ring.
+fn deliver_from(appsink: &gst_app::AppSink, events: Arc<Events>, ring: Arc<Mutex<Ring>>) {
     // A preroll frame arrives while the pipeline is only PAUSED — which is
     // how a preview starts when the host does not autoplay. Delivering it too
     // is what lets a paused player show its first frame rather than black.
@@ -259,6 +266,67 @@ fn build(
             })
             .build(),
     );
+}
+
+/// A camera, live: the PipeWire connection or the device on [`FILE_FD`],
+/// decoded (a webcam often sends JPEG) and converted as a video's frames
+/// are, taken as they come rather than on a clock.
+fn build_camera(
+    source: Source,
+    max_width: u32,
+    max_height: u32,
+    events: Arc<Events>,
+    ring: Arc<Mutex<Ring>>,
+) -> Result<gst::Element, String> {
+    // The device is opened again through its descriptor, so the worker never
+    // looks through `/dev` itself.
+    let camera = match source {
+        Source::PipeWire => format!("pipewiresrc fd={FILE_FD}"),
+        Source::Device => format!("v4l2src device=/proc/self/fd/{FILE_FD}"),
+        Source::File => return Err("a file is no camera".into()),
+    };
+    let description = format!(
+        "{camera} ! decodebin ! {}",
+        frames_sink(max_width, max_height, false)
+    );
+    let pipeline = gst::parse::launch(&description).map_err(|err| match source {
+        Source::PipeWire => {
+            format!("cannot build the camera pipeline (is gst-plugin-pipewire installed?): {err}")
+        }
+        _ => format!("cannot build the camera pipeline: {err}"),
+    })?;
+    let appsink = pipeline
+        .downcast_ref::<gst::Bin>()
+        .and_then(|bin| bin.by_name("frames"))
+        .and_then(|element| element.downcast::<gst_app::AppSink>().ok())
+        .ok_or("the camera pipeline has no appsink")?;
+    deliver_from(&appsink, events, ring);
+    Ok(pipeline)
+}
+
+/// `playbin3` with our own video sink: convert and scale into RGBx no larger
+/// than the host asked for, then hand each frame to the ring. Without
+/// `video` only the sound is played, and the ring is never written.
+fn build(
+    max_width: u32,
+    max_height: u32,
+    video: bool,
+    events: Arc<Events>,
+    ring: Arc<Mutex<Ring>>,
+) -> Result<gst::Element, String> {
+    let playbin = gst::ElementFactory::make("playbin3")
+        .build()
+        .or_else(|_| gst::ElementFactory::make("playbin").build())
+        .map_err(|_| "no playbin element: is gst-plugins-base installed?".to_string())?;
+
+    let sink = gst::parse::bin_from_description(&frames_sink(max_width, max_height, true), true)
+        .map_err(|err| format!("cannot build the video sink: {err}"))?;
+    let appsink = sink
+        .by_name("frames")
+        .and_then(|element| element.downcast::<gst_app::AppSink>().ok())
+        .ok_or("the video sink has no appsink")?;
+
+    deliver_from(&appsink, events, ring);
 
     playbin.set_property("video-sink", &sink);
     if !video {

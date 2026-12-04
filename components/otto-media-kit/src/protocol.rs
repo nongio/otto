@@ -17,7 +17,8 @@
 
 use std::time::Duration;
 
-/// The media file, read-only, on this descriptor in the worker.
+/// The media file, read-only, on this descriptor in the worker. For a
+/// camera, what streams it: see [`Source`].
 pub const FILE_FD: i32 = 3;
 /// The frame ring, read-write, on this descriptor in the worker.
 pub const FRAMES_FD: i32 = 4;
@@ -47,6 +48,46 @@ pub fn slot_offset(slot: u32, width: u32, height: u32) -> u64 {
 /// The ring's total size for a frame size.
 pub fn ring_bytes(width: u32, height: u32) -> u64 {
     HEADER_BYTES + SLOTS as u64 * slot_bytes(width, height)
+}
+
+/// What the worker plays, named on its command line: a file (no argument)
+/// or a camera (`--camera pipewire`, `--camera device`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The media file on [`FILE_FD`].
+    File,
+    /// A PipeWire connection on [`FILE_FD`], from the camera portal.
+    PipeWire,
+    /// A V4L2 capture device opened by the host, on [`FILE_FD`].
+    Device,
+}
+
+impl Source {
+    /// The flag that names a camera source.
+    pub const FLAG: &'static str = "--camera";
+
+    /// The flag's value, or `None` for a file, which takes no flag.
+    pub fn arg(self) -> Option<&'static str> {
+        match self {
+            Self::File => None,
+            Self::PipeWire => Some("pipewire"),
+            Self::Device => Some("device"),
+        }
+    }
+
+    /// The source a `--camera` value names.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "pipewire" => Some(Self::PipeWire),
+            "device" => Some(Self::Device),
+            _ => None,
+        }
+    }
+
+    /// Whether it is a live camera rather than a file.
+    pub fn is_camera(self) -> bool {
+        self != Self::File
+    }
 }
 
 /// Host → worker.
@@ -183,6 +224,16 @@ impl Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_sources_round_trip_and_a_file_takes_no_flag() {
+        assert_eq!(Source::File.arg(), None);
+        for source in [Source::PipeWire, Source::Device] {
+            assert!(source.is_camera());
+            assert_eq!(Source::parse(source.arg().unwrap()), Some(source));
+        }
+        assert_eq!(Source::parse("file"), None);
+    }
 
     #[test]
     fn commands_round_trip() {

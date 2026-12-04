@@ -4,7 +4,7 @@
 //! and to write back what the person did with them: the form's fields and
 //! the page's annotations, read out in the page's own coordinates, and the
 //! edits that change them — a field's value, an annotation added, moved,
-//! recoloured or taken away — saved over the file.
+//! resized, recoloured or taken away — saved over the file.
 //!
 //! The work is PDFium's, loaded from `libpdfium.so` when first asked for (see
 //! [`library`]). A field is filled through PDFium's form-fill environment,
@@ -207,6 +207,15 @@ pub struct Annotation {
     pub editable: bool,
 }
 
+impl Annotation {
+    /// Whether [`Edit::Resize`] takes it: ink and stamps the person may
+    /// change. Marked text follows its words and a text box its text, so
+    /// neither is resized.
+    pub fn resizable(&self) -> bool {
+        self.editable && matches!(self.kind, AnnotKind::Ink { .. } | AnnotKind::Stamp)
+    }
+}
+
 /// What the document is now: its pages, every field's widget and every
 /// other annotation, in page order.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -317,6 +326,12 @@ pub enum Edit {
         dx: f32,
         dy: f32,
     },
+    /// Fit ink or a stamp into `rect`, scaling what it shows: ink's points
+    /// and line width, a stamp's appearance. See [`Annotation::resizable`].
+    Resize {
+        annotation: AnnotId,
+        rect: Rect,
+    },
     /// Change a text box's or a note's text.
     SetContents {
         annotation: AnnotId,
@@ -362,6 +377,17 @@ impl Edit {
             Self::Move { dx, dy, .. } => {
                 check_coord("a move", *dx)?;
                 check_coord("a move", *dy)
+            }
+            Self::Resize { rect, .. } => {
+                check_point("a resize", (rect.left, rect.top))?;
+                check_point("a resize", (rect.right, rect.bottom))?;
+                if rect.width() > 0.0 && rect.height() > 0.0 {
+                    Ok(())
+                } else {
+                    Err(Error::Invalid(format!(
+                        "a resize needs a rect with an area, not {rect:?}"
+                    )))
+                }
             }
             Self::SetColor { color, .. } => check_color(*color),
             Self::Add { annotation, .. } => annotation.check(),

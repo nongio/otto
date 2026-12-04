@@ -30,4 +30,5 @@ pub mod text_input;
 pub mod titlebar;
 pub mod toggle;
 pub mod toolbar;
+pub mod tooltip;
 pub mod window;

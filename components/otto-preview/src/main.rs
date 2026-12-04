@@ -29,6 +29,8 @@ mod mcp;
 mod pdf_tools;
 mod picking;
 mod shortcuts;
+#[cfg(test)]
+mod shots;
 mod sidebar;
 mod signature;
 mod versions;
