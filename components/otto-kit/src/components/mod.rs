@@ -2,6 +2,7 @@ pub mod attachments;
 pub mod avatar;
 pub mod button;
 pub mod color_picker;
+pub mod command_palette;
 pub mod container;
 pub mod context_menu;
 pub mod control_edge;

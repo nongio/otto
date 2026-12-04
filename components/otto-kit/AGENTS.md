@@ -12,6 +12,7 @@ How it works: [otto-kit](../../docs/developer/otto-kit.md).
 
 ## Develop
 - `cargo build -p otto-kit`; `cargo run -p otto-kit --example simple_app`. `examples/` (one per component or surface pattern) is the practical reference.
+- `cargo run -p otto-kit --example command_palette_gallery -- /tmp/palette` renders the in-app command palette (`components/command_palette.rs`) offscreen in light and dark.
 - `examples/kitchen_sink.rs` puts every control in one live window in the file browser's chrome (sidebar, header, menus, a Ctrl+P palette), for judging contrast, alignment and depth in light and dark.
 - Against a dev compositor: `cargo run -- --winit &`, then `WAYLAND_DISPLAY=wayland-1 cargo run -p otto-kit --example kitchen_sink`. `form_controls_gallery` renders the form controls offscreen to a PNG instead.
 - `RUST_LOG` through `logging::init` (otto-foundations' setup: stderr, else the app's default filter). `OTTO_COLOR_SCHEME` (light/dark fallback), `OTTO_SOLAR_ICONS` (the glyph set) and `OTTO_KIT_BACKDROP=effect|none` change what an app draws.
