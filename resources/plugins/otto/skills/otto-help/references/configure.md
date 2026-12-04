@@ -36,7 +36,7 @@ them.**
 | Tiled layouts, gaps, tiled window chrome | [configure/tiling.md](configure/tiling.md) |
 | Locking, idle lock, fingerprint, which locker runs | [configure/lock-screen.md](configure/lock-screen.md) |
 | The login screen, greetd, which greeter runs | [configure/greeter.md](configure/greeter.md) |
-| The laptop lid, clamshell, the power button, suspend | [configure/lid-and-power.md](configure/lid-and-power.md) |
+| The laptop lid, clamshell, the power button, suspend, idle timeouts on AC and battery, screens turning off | [configure/lid-and-power.md](configure/lid-and-power.md) |
 | Starting a program with the session, the top bar or islands missing | [configure/autostart-commands.md](configure/autostart-commands.md) |
 | `.desktop` autostart entries an application installed | [configure/autostart-xdg.md](configure/autostart-xdg.md) |
 | Interface sounds, the app switcher, workspaces, accessibility | [configure/system.md](configure/system.md) |
@@ -118,7 +118,7 @@ good first questions; skip any the person has already answered.
 | How the dock behaves | "How should the dock behave?" | Always visible, icons grow on hover; hides until the pointer reaches the edge; always visible, no growing; keep it as it is. |
 | Locking | "When should the screen lock?" | After 5 minutes; after 15 minutes; only when I ask; keep it as it is. |
 | Lid and power button | "What would you like to set up?" | Closing the lid; the power button; using it with the lid shut; just show me the options. |
-| Closing the lid | "What should closing the lid do?" | Suspend, and lock first; suspend; keep running with the screen off; leave it to the system. |
+| Closing the lid | "What should closing the lid do?" | Sleep (it locks first while "Lock when the computer sleeps" is on); keep running with the screen off; leave it to the system. |
 | The power button | "What should the power button do?" | Lock the screen; suspend; shut down; leave it to the system. |
 
 Two of these need care. **Lid and power** only work if Otto is allowed to
@@ -230,8 +230,9 @@ busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv
 # Reverse the scroll direction
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv input.touchpad_natural_scroll_enabled b false
 
-# Lock the screen after 5 minutes idle (seconds; 0 never locks)
-busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv lock.auto_lock_timeout i 300
+# Lock the screen after 5 minutes idle, plugged in and on battery (seconds; 0 never locks)
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.ac.lock i 300
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.battery.lock i 300
 
 # Turn off interface sounds
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv audio.sound_enabled b false

@@ -23,7 +23,12 @@ const CHECKED_SLEEPS: [(SleepAction, &str); 2] = [
 /// Sleep the way `power_management.sleep` says, falling back to a suspend
 /// where the machine cannot (see `otto_kit::power::sleep_unattended`).
 pub fn sleep() {
-    let preferred = Config::with(|c| c.power_management.sleep);
+    sleep_as(Config::with(|c| c.power_management.sleep));
+}
+
+/// Sleep `preferred`'s way, falling back to a suspend where the machine
+/// cannot. The idle stages name their own kind of sleep.
+pub fn sleep_as(preferred: SleepAction) {
     in_background("sleep", move || {
         otto_kit::power::sleep_unattended(preferred.into()).map(|_| ())
     });

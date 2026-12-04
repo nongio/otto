@@ -1623,7 +1623,7 @@ impl Settings {
             Control::Slider {
                 min, max, readout, ..
             } => {
-                let readout_w = widgets::CONTROL_TEXT.font().measure_str(readout, None).0;
+                let readout_w = slider_readout_w(row.id, readout);
                 let track_x = select_right(row, right) - readout_w - 12.0 - widgets::SLIDER_W;
                 // Generous vertically: the track is 4pt tall, which is not a
                 // realistic click target.
@@ -2137,7 +2137,7 @@ impl Settings {
             Control::Slider {
                 min, max, readout, ..
             } => {
-                let readout_w = widgets::CONTROL_TEXT.font().measure_str(readout, None).0;
+                let readout_w = slider_readout_w(row.id, readout);
                 let track_x =
                     select_right(row, rect.right - 14.0) - readout_w - 12.0 - widgets::SLIDER_W;
                 let t = ((local_x - track_x) / widgets::SLIDER_W).clamp(0.0, 1.0);
@@ -2888,7 +2888,7 @@ impl Settings {
         match &row.control {
             Control::Toggle(_) => select_right(row, right) - widgets::TOGGLE_W,
             Control::Slider { readout, .. } => {
-                let readout_w = widgets::CONTROL_TEXT.font().measure_str(readout, None).0;
+                let readout_w = slider_readout_w(row.id, readout);
                 select_right(row, right) - readout_w - 12.0 - widgets::SLIDER_W
             }
             Control::Select(_) => select_rect(select_right(row, right), cy).left,
@@ -3036,8 +3036,11 @@ impl Settings {
                 if row.removable {
                     self.render_remove(canvas, row, right, cy);
                 }
-                let readout_w = widgets::CONTROL_TEXT.font().measure_str(readout, None).0;
+                let readout_w = slider_readout_w(row.id, readout);
                 let x = select_right(row, right) - readout_w - 12.0 - widgets::SLIDER_W;
+                if let Some(stops) = row.id.and_then(crate::stepped::stops) {
+                    widgets::slider_ticks(canvas, x, cy, stops.len(), &self.theme);
+                }
                 widgets::slider(canvas, x, cy, *value, *min, *max, readout, &self.theme);
             }
             Control::Select(value) => {
@@ -3529,6 +3532,17 @@ pub fn render_on_desktop(canvas: &Canvas, settings: &Settings, x: f32, y: f32) {
     edge.set_stroke_width(1.0);
     edge.set_color(Color::from_argb(0x2E, 0xFF, 0xFF, 0xFF));
     canvas.draw_rrect(rrect, &edge);
+}
+
+/// How wide a slider's readout is taken to be. A stepped slider reserves its
+/// widest stop's name, so the track stays put while the knob moves from
+/// "Never" to "30 minutes"; any other slider measures what it shows.
+fn slider_readout_w(id: Option<&str>, readout: &str) -> f32 {
+    let measure = |text: &str| widgets::CONTROL_TEXT.font().measure_str(text, None).0;
+    match id.and_then(crate::stepped::stops) {
+        Some(stops) => crate::stepped::readout_width(stops, measure),
+        None => measure(readout),
+    }
 }
 
 #[cfg(test)]

@@ -36,6 +36,8 @@ mod sandboxed_globals_tests {
         "ext_data_control_manager_v1",
         "zwlr_foreign_toplevel_manager_v1",
         "wp_security_context_manager_v1",
+        "ext_idle_notifier_v1",
+        "zwlr_output_power_manager_v1",
     ];
 
     /// Not for sandboxed clients: an input method is sent every key,

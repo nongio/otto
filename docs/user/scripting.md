@@ -40,6 +40,7 @@ string, separated by `;`.
 | `expose [show\|hide\|toggle]` | the window overview, as `Ctrl+Up` opens it |
 | `gaps inner\|outer <n> [current\|all]` | set the gaps |
 | `output <name>\|* bg <file> [<mode>] [<#colour>]` | a display's wallpaper, or with `*` everyone's; see below |
+| `output <name>\|* power on\|off\|toggle` | power a display off or on, as sway does; it stays off until powered on again. See [Power Management](power-management.md#using-your-own-idle-daemon) |
 | `background <file> [<mode>] [<#colour>]` | the focused workspace's own wallpaper |
 
 `rename workspace` is the exception to the numbering: the name is the rest of

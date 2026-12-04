@@ -126,6 +126,20 @@ pub fn slider(
     );
 }
 
+/// The marks under a stepped slider's track, one per stop, so it reads as a
+/// choice of a few values rather than a range. Drawn before the slider, so
+/// the knob sits over them.
+pub fn slider_ticks(canvas: &Canvas, x: f32, cy: f32, stops: usize, theme: &Theme) {
+    if stops < 2 {
+        return;
+    }
+    let paint = stroke(theme.text_tertiary, 1.0);
+    for i in 0..stops {
+        let tx = x + SLIDER_W * i as f32 / (stops - 1) as f32;
+        canvas.draw_line(Point::new(tx, cy + 6.0), Point::new(tx, cy + 10.0), &paint);
+    }
+}
+
 /// A text row's field width. The rect itself comes from `view::text_rect`.
 pub const TEXT_W: f32 = 220.0;
 

@@ -24,6 +24,7 @@ mod pulse;
 mod settings_client;
 mod sheet;
 mod sidebar_search;
+mod stepped;
 mod system_wide;
 mod theme_preview;
 mod view;
@@ -1904,11 +1905,17 @@ impl SettingsApp {
                 // 0.05 s. A setting served without a step falls back to a
                 // twentieth of the range: fine enough to land on a value,
                 // coarse enough to cross the track without holding the key.
-                let increment = settings_client::describe(id)
-                    .and_then(|desc| desc.step)
-                    .filter(|step| *step > 0.0)
-                    .map(|step| step as f32)
-                    .unwrap_or((max - min) / 20.0);
+                // A stepped slider's value is a stop's index: one press, one
+                // stop.
+                let increment = if stepped::stops(id).is_some() {
+                    1.0
+                } else {
+                    settings_client::describe(id)
+                        .and_then(|desc| desc.step)
+                        .filter(|step| *step > 0.0)
+                        .map(|step| step as f32)
+                        .unwrap_or((max - min) / 20.0)
+                };
                 let moved = settings_client::snap(id, value + step * increment).clamp(min, max);
                 if moved == value {
                     return false;

@@ -175,7 +175,8 @@ setting. Today these are reconciled with a changed configuration:
 - `keyboard_repeat_delay` and `keyboard_repeat_rate`, pushed to the seat's
   keyboard, and from there to every client — otto-kit applications repeat a
   held key themselves at the delay and rate the compositor last sent;
-- `lock.auto_lock_timeout`, by re-arming the idle timer against the new value.
+- the idle timeouts (`power_management.ac.*`, `power_management.battery.*`),
+  by re-arming the idle stages against the new values.
 - `search.folders`, `search.skip_code_repositories` and
   `search.index_removable_drives`, by pushing them to LocalSearch (see
   [Search](#search)).
@@ -183,8 +184,8 @@ setting. Today these are reconciled with a changed configuration:
 A second group applies live with no reconciliation at all, because the code
 acting on them reads the live configuration at the moment it acts: the sound
 settings (`audio.*`, read as each interface sound is played), the power
-settings (`power_management.*`, read as the lid closes or the power button is
-pressed) and the locker command and its arguments (`lock.locker_command`,
+settings other than the idle timeouts (`power_management.*`, read as the lid
+closes or the power button is pressed) and the locker command and its arguments (`lock.locker_command`,
 `lock.locker_args`, read when something asks for the session to be locked).
 These are `live` too. Reporting them as needing a restart would be as wrong as
 the opposite mistake: it puts a badge on a change that is already in force, and
@@ -601,18 +602,33 @@ search is scrolled into view. The panes are:
   interface-sound rows.
 - **Power** — one group: *Handle the lid switch*, *When the lid closes*,
   *When the power button is pressed* and *Sleep mode*, in that order, so the
-  rows that sleep sit next to the row that says how. Sleep mode
-  (`power_management.sleep`) offers *Suspend*, *Suspend, then hibernate* and
-  *Hibernate*, and is how the computer sleeps everywhere: on lid close, from
-  the power button's *Sleep* and from the sleep buttons (see
+  rows that sleep sit next to the row that says how. *When the lid closes*
+  offers *Sleep* and *Keep running* (`auto`, `disable_internal_screen`), with
+  a hint that it sleeps the way Sleep mode says and that the machine stays
+  awake with an external display or a remote viewer; whether the sleep locks
+  first is *Lock when the computer sleeps*, on Lock & Login, as for any sleep.
+  Sleep mode (`power_management.sleep`) offers *Suspend*, *Suspend, then
+  hibernate* and *Hibernate*, and is how the computer sleeps everywhere: on
+  lid close, from the power button's *Sleep* and from the sleep buttons (see
   [lid-power](./lid-power.md#sleep-mode)). The compositor asks logind once,
   off its event loop, whether it can hibernate and suspend-then-hibernate,
   and lists the ways it cannot in `unavailable_choices`; the menu leaves them
   out and the compositor refuses them, as it does an unavailable renderer.
   Until logind has answered, nothing is listed.
-- **Lock & Login** — automatic lock timeout, which locker runs the lock screen,
-  which greeter runs the login screen. The lock settings are the user's own;
-  the greeter's are saved system-wide only. *Start at login* edits `[[exec_once]]`
+- Below it, the idle timeouts in two groups, *Plugged in* and *On battery*:
+  *Lock after*, *Turn screen off after*, *Suspend after* and *Hibernate
+  after*, each a stepped slider with ticks: 1, 2, 5, 10, 15 and 30 minutes,
+  1, 2 and 3 hours, then *Never* at the far end. The readout beside it names
+  the stop, and keeps one width so the track does not move. A value written by
+  hand shows at the nearest stop; the arrow keys move one stop. The
+  *Hibernate* rows say that they only fire when they come before *Suspend*,
+  because the idle count stops while the machine sleeps. They are user
+  settings like any other: a row overriding the system-wide value says so,
+  naming the system value as its stop ("10 minutes"), with Reset beside the
+  slider; a locked one shows its value read-only.
+- **Lock & Login** — whether a suspend locks first, which locker runs the lock
+  screen, which greeter runs the login screen. The lock settings are the
+  user's own; the greeter's are saved system-wide only. *Start at login* edits `[[exec_once]]`
   in the writable configuration directly, keeping the rest of the file. A
   *Startup apps* pop-up writes `xdg_autostart` (Otto only, or Otto + XDG).
   Under it a list box (`Control::ListBox`, the users list's card) shows every

@@ -689,6 +689,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 last_vblank: None,
                 frame_period_us: 0.0,
                 frame_scheduled: false,
+                powered_off: false,
                 seen_redraw_gen: 0,
                 continuous_frames: false,
                 has_rendered_once: false,
@@ -754,6 +755,12 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             device.surfaces.insert(crtc, surface_data);
 
             self.schedule_initial_render(node, crtc, self.handle.clone());
+        }
+
+        // A display plugged in while the screens are off for idle stays dark
+        // with the rest until input.
+        if !self.output_lit(&output) {
+            self.apply_output_power(&output);
         }
 
         // A restored output brings its lock surface back with it, and the mode
@@ -905,6 +912,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 .cloned();
 
             if let Some(output) = output {
+                self.output_power_manager.output_removed(&output);
                 self.workspaces.unmap_output(&output);
                 // Re-pack the remaining outputs and shrink the scene root /
                 // fallback composite back to their union.
@@ -1065,32 +1073,17 @@ impl<A: RendererApi> Otto<UdevData<A>> {
         // sleep. Edge-triggered on the panel teardown so a repeated call (or a
         // wake-up with the lid still closed) doesn't immediately re-act.
         if suspended_any_panel && self.is_lid_closed && !has_external_monitor {
-            let screenshare_active = !self.screenshare_sessions.is_empty();
-            let remote_streaming = self
-                .virtual_outputs
-                .iter()
-                .any(|v| v.pipewire_stream.is_streaming());
-
-            if screenshare_active || remote_streaming {
-                tracing::info!(
-                    screenshare_active,
-                    remote_streaming,
-                    "Lid closed - NOT acting, remote session active"
-                );
+            if self.remote_session_active() {
+                tracing::info!("Lid closed - NOT acting, remote session active");
                 return;
             }
 
-            // Lock first, so the blank is what the session comes back to. Same
-            // path as the power button's `lock`; the suspend below waits for
-            // the blank on logind's delay inhibitor. See `src/lock.rs`.
-            if matches!(lid_action, LidCloseAction::Lock) && !self.is_session_locked() {
-                tracing::info!("Lid closed - locking session");
-                self.lock_session();
-            }
-
-            // Otto owns the sleep decision — logind's lid handling is
-            // expected to be `ignore` so we can gate it. It sleeps the way
-            // `power_management.sleep` says.
+            // Otto owns the suspend decision — logind's lid handling is
+            // expected to be `ignore` so we can gate it. Whether the session
+            // locks first is `lock.on_suspend`, as for any suspend: logind
+            // announces it and `src/lock.rs` holds it for the blank. (`Lock`
+            // is read as `Auto` when the configuration loads.) It sleeps the
+            // way `power_management.sleep` says.
             if matches!(lid_action, LidCloseAction::Auto | LidCloseAction::Lock) {
                 tracing::info!("Lid closed - sleeping via logind");
                 crate::power::sleep();

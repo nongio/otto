@@ -128,7 +128,7 @@ $EDITOR ~/.config/otto/config.toml
 | [Dock](dock.md) | Dock appearance, bookmarks, autohide, magnification |
 | [Top Bar](topbar.md) | Clock format, tray, global menus (`topbar.toml`) |
 | [Audio](audio.md) | Sound effects and sound themes |
-| [Power Management](power-management.md) | Lid switch, power button, suspend, clamshell |
+| [Power Management](power-management.md) | Lid switch, power button, idle timeouts on AC and battery, suspend, clamshell |
 | [Lock Screen](lock-screen.md) | Locker command, idle auto-lock, PAM setup |
 | [Login Greeter](login-greeter.md) | `--login` mode and the greeter command |
 | [Night Shift](night-shift.md) | Color temperature and brightness control |

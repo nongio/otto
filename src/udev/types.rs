@@ -136,6 +136,10 @@ pub struct SurfaceData {
     pub(super) render_node: DrmNode,
     pub(super) global: Option<GlobalId>,
     pub(super) compositor: GbmDrmCompositor,
+    /// The display is powered off — the idle `screen_off` stage, or a client
+    /// through `wlr-output-power-management-v1`. Nothing is drawn: a commit
+    /// would light the CRTC back up.
+    pub(super) powered_off: bool,
     #[cfg(feature = "ticker")]
     pub(super) fps: fps_ticker::Fps,
     #[cfg(feature = "ticker")]

@@ -7,8 +7,10 @@ a password.
 ## Exact commands
 
 ```sh
-# Lock after 5 minutes of no input. 0 never locks
-busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv lock.auto_lock_timeout i 300
+# Lock after 5 minutes of no input, plugged in and on battery. 0 never locks.
+# These are idle timeouts; the rest of them are in lid-and-power.md
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.ac.lock i 300
+busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.battery.lock i 300
 
 # Which locker runs. Any ext-session-lock-v1 client
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv lock.locker_command s "otto-lock"
@@ -28,7 +30,11 @@ leaves the session unlockable.
 |---|---|---|---|---|---|---|
 | `lock.locker_command` | string | live | `otto-lock` | free text | `s "hyprlock"` | The locker launched to lock the session. |
 | `lock.locker_args` | string-list | live | `[]` | list of strings | `as 0` | Arguments passed to the locker. |
-| `lock.auto_lock_timeout` | int | live | `0` | 0 – 86400, step 60 | `i 300` | Seconds of inactivity before locking. 0 never locks. |
+| `power_management.ac.lock` | int | live | `0` | 0 – 86400, step 60 | `i 300` | Seconds without input before the session locks on AC power. 0 never locks. |
+| `power_management.battery.lock` | int | live | `0` | 0 – 86400, step 60 | `i 300` | Seconds without input before the session locks on battery. 0 never locks. |
+
+`lock.auto_lock_timeout` is gone from the bus; in the file it is still read
+as both while neither is set.
 
 ## In the file
 
@@ -36,7 +42,12 @@ leaves the session unlockable.
 [lock]
 locker_command = "otto-lock"
 locker_args = []
-auto_lock_timeout = 300   # seconds of no input; 0 never locks
+
+[power_management.ac]
+lock = 300   # seconds of no input; 0 never locks
+
+[power_management.battery]
+lock = 300
 
 [keyboard_shortcuts]
 "Logo+L" = "LockSession"

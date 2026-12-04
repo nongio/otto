@@ -375,6 +375,7 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                     LogindEvent::PrepareForSleep(false) => {
                         info!("resumed from sleep");
                         state.sleep_pending_since = None;
+                        state.idle_resumed();
                     }
                     LogindEvent::SleepInhibitor(fd) => {
                         debug!("holding logind's sleep delay inhibitor");
@@ -437,93 +438,13 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         }
     }
 
-    /// Note that the user did something. Auto-lock measures from the last such
-    /// moment, so every input path has to call this — a session that only ever
-    /// sees mouse motion is not idle.
-    pub fn note_input_activity(&mut self) {
-        self.lock_last_activity = std::time::Instant::now();
-    }
-
-    /// Start the timer that locks the session after
-    /// [`crate::config::LockConfig::auto_lock_timeout`] seconds without input.
-    ///
-    /// Nothing is scheduled when the setting is off, and each tick is scheduled
-    /// from the time left rather than at a fixed rate, so an idle session wakes
-    /// once per timeout instead of once a second.
-    ///
-    /// The returned token is the timer's event source. It is what makes the
-    /// setting live: the interval is captured when the timer is armed, so
-    /// following a changed timeout means dropping this source and arming a new
-    /// one — see [`Otto::rearm_auto_lock_timer`].
-    pub fn start_auto_lock_timer(
-        handle: &smithay::reexports::calloop::LoopHandle<'static, Self>,
-    ) -> Option<smithay::reexports::calloop::RegistrationToken> {
-        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-
-        let timeout = crate::config::Config::with(|c| c.lock.auto_lock_timeout);
-        if timeout == 0 {
-            return None;
-        }
-        // In login mode the greeter *is* the screen: there is no session behind
-        // it to hide, and the locker would authenticate a user who has not
-        // logged in yet.
-        if crate::login::is_login_mode() {
-            return None;
-        }
-        let timeout = std::time::Duration::from_secs(timeout);
-
-        match handle.insert_source(Timer::from_duration(timeout), move |_, _, data| {
-            // A client asking not to be considered idle (a video playing)
-            // both holds the lock off and restarts the clock, so the
-            // countdown runs from when it stops, not from the last time
-            // the user touched anything.
-            if data.idle_inhibited() {
-                debug!("Auto-lock held off by an idle inhibitor");
-                data.note_input_activity();
-                return TimeoutAction::ToDuration(timeout);
-            }
-            let idle_for = data.lock_last_activity.elapsed();
-            let left = timeout.saturating_sub(idle_for);
-            if left.is_zero() {
-                data.auto_lock_now(timeout);
-                return TimeoutAction::ToDuration(timeout);
-            }
-            TimeoutAction::ToDuration(left)
-        }) {
-            Ok(token) => {
-                info!(idle_secs = timeout.as_secs(), "Auto-lock armed");
-                Some(token)
-            }
-            Err(_) => {
-                warn!("failed to schedule the auto-lock timer; auto-locking is off");
-                None
-            }
-        }
-    }
-
-    /// Re-arm the auto-lock timer against the current configuration.
-    ///
-    /// Called when `lock.auto_lock_timeout` changes. A running timer keeps the
-    /// interval it was armed with and would go on locking at the old one, so
-    /// the old source is removed before a new one is armed — including when the
-    /// new value is 0, which arms nothing and leaves auto-locking off. The
-    /// idle clock is restarted too: the countdown a user has just changed
-    /// should run from now rather than expire the moment they save it.
-    pub fn rearm_auto_lock_timer(&mut self) {
-        if let Some(token) = self.auto_lock_timer.take() {
-            self.handle.remove(token);
-        }
-        self.note_input_activity();
-        self.auto_lock_timer = Self::start_auto_lock_timer(&self.handle);
-    }
-
     /// Whether a client is asking for the session not to be considered idle
     /// (`idle-inhibit-unstable-v1`) — a video playing, a presentation.
     ///
     /// An inhibitor only counts while its surface is on screen. The protocol
     /// leaves that to the compositor precisely because clients forget to drop
-    /// them: a dead or minimized window holding one would block auto-lock for
-    /// the rest of the session.
+    /// them: a dead or minimized window holding one would hold the idle stages
+    /// off for the rest of the session.
     ///
     /// On screen means a window that is not minimized, on the workspace an
     /// output is showing, or a mapped layer surface. A surface that is
@@ -556,19 +477,6 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                 .layer_for_surface(&root, smithay::desktop::WindowSurfaceType::TOPLEVEL)
                 .is_some()
         })
-    }
-
-    /// Lock the session because it has been idle for `timeout`.
-    fn auto_lock_now(&mut self, timeout: std::time::Duration) {
-        if self.is_session_locked() {
-            return;
-        }
-        info!(idle_secs = timeout.as_secs(), "Auto-locking idle session");
-        // Same path as the `lock` action.
-        self.lock_session();
-        // The idle clock restarts, so the countdown after an unlock runs from
-        // the unlock rather than expiring at once.
-        self.note_input_activity();
     }
 
     /// Whether the session is locked, or locking.
@@ -654,11 +562,24 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         // short of a VT switch. Nothing of the session is visible on one
         // either way: its blank goes up with all the others below, and a
         // stream that starts later finds it there.
+        //
+        // A display powered off (the idle `screen_off` stage, or a client)
+        // shows nothing either, and presents no frame until it is lit again:
+        // its blank is put at rest below, so the first frame it shows when it
+        // comes back is the blank, not the session with a shade on its way
+        // down.
+        let dark: HashSet<String> = self
+            .workspaces
+            .outputs()
+            .filter(|output| !self.output_lit(output))
+            .map(|output| output.name())
+            .collect();
         let pending: HashSet<String> = self
             .workspaces
             .outputs()
             .filter(|output| !crate::virtual_output::is_virtual_output(output))
             .map(|output| output.name())
+            .filter(|name| !dark.contains(name))
             .filter(|name| self.workspaces.output_workspaces.contains_key(name))
             .collect();
 
@@ -704,6 +625,13 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             let margin = height_px * SLIDE_OVERSHOOT;
             ows.lock_plane
                 .set_size(Size::points(width_px, height_px + margin), None);
+            if dark.contains(&name) {
+                // Nobody sees it fall: at rest straight away.
+                ows.lock_plane
+                    .set_position(Point { x: 0.0, y: -margin }, None);
+                ows.lock_plane.set_hidden(false);
+                continue;
+            }
             // Fully above the screen, then down to rest with only the slack
             // off-screen.
             ows.lock_plane.set_position(
@@ -1312,7 +1240,7 @@ fn lock_before_sleep() -> bool {
 }
 
 fn locks_before_sleep(c: &crate::config::Config) -> bool {
-    c.lock.on_suspend || c.power_management.on_lid_close == crate::config::LidCloseAction::Lock
+    c.lock.on_suspend
 }
 
 const LOGIND: &str = "org.freedesktop.login1";
@@ -1439,17 +1367,13 @@ fn listen_for_sleep(
 mod tests {
     use super::*;
 
-    /// A suspend locks by default, and turning `lock.on_suspend` off leaves
-    /// the lid's `lock` action still locking.
+    /// A suspend locks by default, and `lock.on_suspend` is the one switch.
     #[test]
     fn a_suspend_locks_by_default() {
-        use crate::config::{Config, LidCloseAction};
+        use crate::config::Config;
         let mut config = Config::default();
-        assert_ne!(config.power_management.on_lid_close, LidCloseAction::Lock);
         assert!(locks_before_sleep(&config));
         config.lock.on_suspend = false;
         assert!(!locks_before_sleep(&config));
-        config.power_management.on_lid_close = LidCloseAction::Lock;
-        assert!(locks_before_sleep(&config));
     }
 }

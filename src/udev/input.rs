@@ -24,8 +24,8 @@ impl<A: RendererApi> Otto<UdevData<A>> {
         dh: &DisplayHandle,
         event: InputEvent<B>,
     ) {
-        // Every event, whatever it turns into: auto-lock measures idleness
-        // from the last one (`lock.auto_lock_timeout`).
+        // Every event, whatever it turns into: the idle stages measure from
+        // the last one (see `crate::idle`).
         self.note_input_activity();
         self.note_press(&event);
         match event {

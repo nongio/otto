@@ -18,13 +18,6 @@ pub fn build() -> Pane {
             group(
                 otto_kit::t!("settings-group-lock"),
                 vec![
-                    // A pop-up of intervals. The menu keeps the current value
-                    // even when it is not one of the offered intervals.
-                    Row::new(
-                        otto_kit::t!("settings-lock-after"),
-                        Control::Select("600".into()),
-                    )
-                    .id("lock.auto_lock_timeout"),
                     // On by default: a suspend from anywhere wakes to the lock
                     // screen.
                     Row::new(

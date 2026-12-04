@@ -211,6 +211,10 @@ pub fn is_pending_restart(id: &str) -> bool {
 /// and a detent at the default lets the value land exactly back on it — the
 /// one position a user is most likely to be aiming for.
 pub fn snap(id: &str, raw: f32) -> f32 {
+    // A stepped slider's value is the index of a stop.
+    if let Some(stops) = crate::stepped::stops(id) {
+        return raw.round().clamp(0.0, (stops.len() - 1) as f32);
+    }
     let store = STORE.get_or_init(Default::default).read().unwrap();
     let Some(desc) = store.schema.get(id) else {
         return raw;
@@ -241,18 +245,10 @@ pub fn snap(id: &str, raw: f32) -> f32 {
 /// holding the configuration token, so hit-testing and `Set` are unaffected.
 pub fn display_choice(id: &str, value: &str) -> String {
     let store = STORE.get_or_init(Default::default).read().unwrap();
-    let shown = match store.schema.get(id) {
+    match store.schema.get(id) {
         Some(desc) => desc.display(value),
         None => value.to_string(),
-    };
-    // A value the schema has no name for, which this app can name — an
-    // interval in seconds, shown as minutes.
-    if shown == value {
-        if let Some(label) = crate::discovery::label_for(id, value) {
-            return label;
-        }
     }
-    shown
 }
 
 /// Whether `id` is saved system-wide only. See [`Desc::system_only`].
@@ -280,6 +276,10 @@ pub fn display_value(id: &str, value: &Value) -> String {
     match value {
         Value::Bool(true) => otto_kit::t_owned!("settings-value-on"),
         Value::Bool(false) => otto_kit::t_owned!("settings-value-off"),
+        // A stepped setting's seconds read as its slider does: "10 minutes".
+        Value::Int(number) if crate::stepped::stops(id).is_some() => {
+            crate::stepped::label((*number).max(0) as u32)
+        }
         Value::Int(number) => display_choice(id, &number.to_string()),
         Value::Double(number) => {
             let step = describe(id).and_then(|desc| desc.step);
@@ -495,6 +495,11 @@ fn number_field(value: &OwnedValue) -> Option<f64> {
 /// Wrap a number as the schema declares it, so a slider bound to an `int`
 /// setting does not send a double and get refused.
 pub fn number_for(id: &str, value: f32) -> Value {
+    // A stepped slider's value is the index of a stop; the setting holds the
+    // stop's seconds.
+    if let Some(stops) = crate::stepped::stops(id) {
+        return Value::Int(crate::stepped::seconds_at(stops, value) as i32);
+    }
     match describe(id).map(|d| d.kind) {
         Some(Kind::Int) => Value::Int(value.round() as i32),
         _ => Value::Double(value as f64),

@@ -151,11 +151,15 @@ impl Row {
         let desc = settings_client::describe(id);
         let step = desc.as_ref().and_then(|d| d.step);
 
+        // A stepped slider runs over its stops, not the schema's range: its
+        // value is the index of the stop the stored seconds fall on.
+        let stepped = crate::stepped::stops(id);
+
         // The schema owns the range. A pane's min/max is a placeholder written
         // before the contract existed, and where the two disagree the pane is
         // simply wrong — a slider that stops at 1000 ms cannot reach a value
         // the compositor will happily accept up to 2000.
-        if let Some(desc) = desc.as_ref() {
+        if let (Some(desc), None) = (desc.as_ref(), stepped) {
             if let Control::Slider {
                 value,
                 min,
@@ -173,7 +177,12 @@ impl Row {
         }
 
         if let Some(value) = settings_client::value(id) {
-            self.control = self.control.with_value(&value, step);
+            self.control = match (stepped, &value, &self.control) {
+                (Some(stops), Value::Int(seconds), Control::Slider { .. }) => {
+                    crate::stepped::control(stops, (*seconds).max(0) as u32)
+                }
+                _ => self.control.with_value(&value, step),
+            };
         }
         // Only badge a setting that has actually been changed and is waiting
         // on a restart. Badging from the schema alone would put a pill on

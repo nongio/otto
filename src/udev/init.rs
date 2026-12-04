@@ -326,6 +326,7 @@ pub fn run_udev<A: RendererApi>() {
             SessionEvent::PauseSession => {
                 libinput_context.suspend();
                 info!("pausing session");
+                data.idle_session_paused();
 
                 // Keys held while we leave for another VT never report their
                 // release here, so xkb would keep them latched for the rest of
@@ -355,34 +356,8 @@ pub fn run_udev<A: RendererApi>() {
                 // and nothing moved while we were away, so it would hand back
                 // an empty frame over an empty plane. Damage the whole scene so
                 // the first frame after the switch is a complete one.
-                let extent = data
-                    .workspaces
-                    .outputs()
-                    .filter_map(|output| data.workspaces.output_geometry(output))
-                    .fold(
-                        None::<smithay::utils::Rectangle<i32, smithay::utils::Logical>>,
-                        |acc, geo| {
-                            Some(match acc {
-                                Some(acc) => acc.merge(geo),
-                                None => geo,
-                            })
-                        },
-                    );
-                if let Some(extent) = extent {
-                    // Scene space is physical pixels; a scale of 1 would
-                    // under-damage a HiDPI screen, so take the largest.
-                    let scale = data
-                        .workspaces
-                        .outputs()
-                        .map(|o| o.current_scale().fractional_scale() as f32)
-                        .fold(1.0f32, f32::max);
-                    data.layers_engine.add_damage(layers::skia::Rect::from_xywh(
-                        extent.loc.x as f32 * scale,
-                        extent.loc.y as f32 * scale,
-                        extent.size.w as f32 * scale,
-                        extent.size.h as f32 * scale,
-                    ));
-                }
+                data.damage_whole_scene();
+                data.idle_session_activated();
                 for (node, backend) in data
                     .backend_data
                     .backends
@@ -864,14 +839,18 @@ pub fn run_udev<A: RendererApi>() {
                 smithay::backend::drm::DrmNode,
                 smithay::reexports::drm::control::crtc::Handle,
             )> = Vec::new();
+            // A powered-off display draws nothing, whatever clients commit,
+            // and is not kicked: powering it on asks for a redraw.
             for (node, device) in state.backend_data.backends.iter_mut() {
                 for (crtc, surface) in device.surfaces.iter_mut() {
-                    if super::schedule::wake_idle_surface(
-                        surface.frame_scheduled,
-                        redraw_gen,
-                        surface.seen_redraw_gen,
-                        animations_pending,
-                    ) {
+                    if !surface.powered_off
+                        && super::schedule::wake_idle_surface(
+                            surface.frame_scheduled,
+                            redraw_gen,
+                            surface.seen_redraw_gen,
+                            animations_pending,
+                        )
+                    {
                         kick.push((*node, *crtc));
                     }
                 }

@@ -447,6 +447,20 @@ impl<A: RendererApi> Otto<UdevData<A>> {
     pub(super) fn render_surface(&mut self, node: DrmNode, crtc: crtc::Handle) {
         profiling::scope!("render_surface", &format!("{crtc:?}"));
 
+        // The display is powered off (`SurfaceData::powered_off`): a commit
+        // would light the CRTC back up. Left idle, so the redraw that powers
+        // it on kicks it.
+        if let Some(surface) = self
+            .backend_data
+            .backends
+            .get_mut(&node)
+            .and_then(|d| d.surfaces.get_mut(&crtc))
+            .filter(|s| s.powered_off)
+        {
+            surface.frame_scheduled = false;
+            return;
+        }
+
         // Tick gamma transitions before rendering
         self.tick_gamma_transitions();
 

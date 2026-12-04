@@ -120,7 +120,43 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             Command::WorkspaceBackground(background) => {
                 self.command_workspace_background(background)
             }
+            Command::OutputPower { output, power } => {
+                self.command_output_power(output.as_deref(), power)
+            }
         }
+    }
+
+    /// `output <name>|* power on|off|toggle`: what a client asks for through
+    /// `wlr-output-power-management-v1`, from the command line. `toggle`
+    /// turns a lit display off and a dark one on, each on its own.
+    fn command_output_power(
+        &mut self,
+        output: Option<&str>,
+        power: crate::workspaces::tiling::command::PowerArg,
+    ) -> Result<(), String> {
+        use crate::workspaces::tiling::command::PowerArg;
+        let targets: Vec<_> = self
+            .workspaces
+            .outputs()
+            .filter(|o| output.is_none_or(|name| o.name() == name))
+            .filter(|o| self.backend_data.can_power_output(o))
+            .cloned()
+            .collect();
+        if targets.is_empty() {
+            return Err(match output {
+                Some(name) => format!("no display named {name} that can be powered"),
+                None => "no display that can be powered".to_string(),
+            });
+        }
+        for target in &targets {
+            let on = match power {
+                PowerArg::On => true,
+                PowerArg::Off => false,
+                PowerArg::Toggle => !self.output_lit(target),
+            };
+            self.request_output_power(target, on);
+        }
+        Ok(())
     }
 
     /// `output <name>|* bg …`: an output's wallpaper, or with `*` the global
