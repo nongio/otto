@@ -2615,6 +2615,33 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                     model.w,
                     model.h,
                 );
+                if let (Some(root_layer), Some(root_view)) = (
+                    self.surface_layers.get(&id),
+                    render_elements.iter().find(|e| e.id == id),
+                ) {
+                    // The window box's origin, seen from the root layer: the
+                    // root sits where `place_surface_layer` put it inside
+                    // `content_layer`, which itself starts a titlebar down.
+                    let origin = (
+                        -(root_view.phy_dst_x + root_view.log_offset_x).round(),
+                        -(root_view.phy_dst_y + root_view.log_offset_y).round()
+                            - decoration_offset_px,
+                    );
+                    let children: Vec<(layers::prelude::Layer, bool)> = children_order
+                        .get(&id)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|child| {
+                            let layer = self.surface_layers.get(child)?.clone();
+                            let floats = self
+                                .surfaces_style
+                                .get(child)
+                                .is_some_and(|styles| styles.iter().any(|s| s.casts_shadow));
+                            Some((layer, floats))
+                        })
+                        .collect();
+                    window_view.stack_lit_edge(&self.layers_engine, root_layer, origin, &children);
+                }
                 if window.is_decorated() {
                     let model = self.decoration_model_for(
                         window,

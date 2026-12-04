@@ -103,8 +103,10 @@ Underneath it is still `otto-preview` (the program, its app id and the
 ### Header
 
 - One 62-point header on the titlebar's
-  own ground with a hairline under it. It replaces the titlebar under every
-  decoration variant.
+  own ground with a hairline under it, casting a soft shadow onto the
+  document. It replaces the titlebar under every decoration variant.
+- Pages scroll right up to the header and pass under its shadow. The padding
+  around the strip only spaces the first and last page; it does not clip.
 - The traffic lights are the kit's: close and minimise, and zoom only when
   the desktop shows the zoom dot (`show_maximize_button`). They sit in the
   corner every sidebar window gives them, as in Files and Settings, at the
