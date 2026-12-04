@@ -2977,6 +2977,7 @@ settings-sleep = Tryb uśpienia
 settings-sleep-detail = Dotyczy bezczynności, pokrywy, przycisku zasilania i poleceń uśpienia w menu
 settings-sleep-detail-hibernate = Dotyczy bezczynności, pokrywy, przycisku zasilania i poleceń uśpienia w menu. Po { $duration } uśpienia hibernuje
 settings-sleep-detail-hibernate-unknown = Dotyczy bezczynności, pokrywy, przycisku zasilania i poleceń uśpienia w menu. Po pewnym czasie uśpienia, ustalonym przez system, hibernuje
+settings-sleep-detail-no-hibernate = Ten komputer nie obsługuje hibernacji, więc przechodzi we wstrzymanie
 settings-group-plugged-in = Na zasilaczu
 settings-group-on-battery = Na baterii
 settings-group-sleep = Uśpienie

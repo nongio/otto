@@ -2891,6 +2891,7 @@ settings-sleep = Modalità stop
 settings-sleep-detail = Vale quando il computer è inattivo, per il coperchio, il pulsante di accensione e le voci di stop dei menu
 settings-sleep-detail-hibernate = Vale quando il computer è inattivo, per il coperchio, il pulsante di accensione e le voci di stop dei menu. Iberna dopo { $duration } in stop
 settings-sleep-detail-hibernate-unknown = Vale quando il computer è inattivo, per il coperchio, il pulsante di accensione e le voci di stop dei menu. Iberna dopo un po’ in stop, come stabilisce il sistema
+settings-sleep-detail-no-hibernate = Questo computer non può andare in ibernazione, quindi va in sospensione
 settings-group-plugged-in = Con alimentatore
 settings-group-on-battery = A batteria
 settings-group-sleep = Stop

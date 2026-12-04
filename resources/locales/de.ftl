@@ -2869,6 +2869,7 @@ settings-sleep = Schlafmodus
 settings-sleep-detail = Gilt im Leerlauf, für den Deckel, die Einschalttaste und die Menüpunkte zum Schlafen
 settings-sleep-detail-hibernate = Gilt im Leerlauf, für den Deckel, die Einschalttaste und die Menüpunkte zum Schlafen. Nach { $duration } Schlaf folgt der Tiefschlaf
 settings-sleep-detail-hibernate-unknown = Gilt im Leerlauf, für den Deckel, die Einschalttaste und die Menüpunkte zum Schlafen. Nach einer vom System festgelegten Zeit folgt der Tiefschlaf
+settings-sleep-detail-no-hibernate = Dieser Computer kann nicht in den Tiefschlaf, daher geht er in den Ruhezustand
 settings-group-plugged-in = Am Netzteil
 settings-group-on-battery = Im Akkubetrieb
 settings-group-sleep = Schlafen

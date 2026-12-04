@@ -1897,8 +1897,8 @@ pub struct LockConfig {
     pub locker_args: Vec<String>,
     /// Deprecated: the single idle lock timeout Otto had before the idle
     /// stages moved to `[power_management.ac]` and `[power_management.battery]`.
-    /// Still read, as the `lock` of both tables when neither sets one — see
-    /// [`PowerManagementConfig::idle_timeouts`].
+    /// Still read, as the `lock` of both tables when neither sets one of its
+    /// own — see [`PowerManagementConfig::legacy_lock_timeout`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_lock_timeout: Option<u64>,
     /// Lock the session before the computer suspends, however the suspend
@@ -2043,7 +2043,8 @@ pub struct PowerManagementConfig {
     #[serde(default = "default_on_power_button")]
     pub on_power_button: PowerButtonAction,
 
-    /// How the computer sleeps (default: "suspend"): on lid close, from the
+    /// How the computer sleeps (default: "suspend_then_hibernate"): when
+    /// idle, on lid close, from the
     /// power button's `suspend`, and from the sleep buttons (the login and
     /// lock screens' and the Otto menu's). Holding Cmd on a sleep button
     /// hibernates at once, or suspends when hibernating is the preference.
@@ -2155,7 +2156,7 @@ macro_rules! idle_table {
 idle_table!(
     /// `[power_management.ac]`.
     AcIdleTimeouts {
-        lock: 0,
+        lock: 600,
         screen_off: 600,
         sleep: 0
     }
@@ -2163,7 +2164,7 @@ idle_table!(
 idle_table!(
     /// `[power_management.battery]`.
     BatteryIdleTimeouts {
-        lock: 0,
+        lock: 300,
         screen_off: 300,
         sleep: 900
     }
@@ -2172,7 +2173,7 @@ idle_table!(
 impl PowerManagementConfig {
     /// The idle timeouts in force on `source`, clamped, with the deprecated
     /// `lock.auto_lock_timeout` standing in for `lock` when neither table
-    /// locks.
+    /// sets a lock of its own.
     pub fn idle_timeouts(&self, source: PowerSource, lock: &LockConfig) -> IdleTimeouts {
         let mut timeouts: IdleTimeouts = match source {
             PowerSource::Ac => self.ac.into(),
@@ -2186,9 +2187,17 @@ impl PowerManagementConfig {
 
     /// The deprecated `lock.auto_lock_timeout`, when it is what applies: set
     /// to lock, and neither table locking of its own.
+    ///
+    /// A table locks of its own when its `lock` is neither `0` nor that
+    /// source's default. The default locks too, but a configuration written
+    /// before the tables existed carries the default, and its
+    /// `auto_lock_timeout` is what it asked for.
     pub fn legacy_lock_timeout(&self, lock: &LockConfig) -> Option<u64> {
+        let own = |lock: u64, default: u64| lock != 0 && lock != default;
+        let ac_locks = own(self.ac.lock, AcIdleTimeouts::default().lock);
+        let battery_locks = own(self.battery.lock, BatteryIdleTimeouts::default().lock);
         lock.auto_lock_timeout
-            .filter(|&t| t > 0 && self.ac.lock == 0 && self.battery.lock == 0)
+            .filter(|&t| t > 0 && !ac_locks && !battery_locks)
     }
 }
 
@@ -2197,10 +2206,11 @@ impl PowerManagementConfig {
 #[serde(rename_all = "snake_case")]
 pub enum SleepAction {
     /// Suspend to RAM.
-    #[default]
     Suspend,
     /// Suspend to RAM, then hibernate after systemd-sleep's
-    /// `HibernateDelaySec`, or sooner when the battery runs low.
+    /// `HibernateDelaySec`, or sooner when the battery runs low. The default:
+    /// where logind cannot hibernate, every caller suspends instead.
+    #[default]
     SuspendThenHibernate,
     /// Write memory to disk and power off.
     Hibernate,
@@ -2835,7 +2845,7 @@ mod tests {
         assert_eq!(
             ac,
             IdleTimeouts {
-                lock: 0,
+                lock: 600,
                 screen_off: 600,
                 sleep: 0
             }
@@ -2843,7 +2853,7 @@ mod tests {
         assert_eq!(
             battery,
             IdleTimeouts {
-                lock: 0,
+                lock: 300,
                 screen_off: 300,
                 sleep: 900
             }
@@ -2896,10 +2906,21 @@ mod tests {
         .expect("parses");
         let pm = &config.power_management;
         assert_eq!(pm.legacy_lock_timeout(&config.lock), None);
-        assert_eq!(pm.idle_timeouts(PowerSource::Ac, &config.lock).lock, 0);
+        assert_eq!(pm.idle_timeouts(PowerSource::Ac, &config.lock).lock, 600);
         assert_eq!(
             pm.idle_timeouts(PowerSource::Battery, &config.lock).lock,
             60
+        );
+
+        // A table set to its default or to never does not lock of its own.
+        let config: Config = toml::from_str(
+            "[lock]\nauto_lock_timeout = 400\n[power_management.ac]\nlock = 600\n\
+             [power_management.battery]\nlock = 0\n",
+        )
+        .expect("parses");
+        assert_eq!(
+            config.power_management.legacy_lock_timeout(&config.lock),
+            Some(400)
         );
 
         let config: Config = toml::from_str("[lock]\nauto_lock_timeout = 0\n").expect("parses");

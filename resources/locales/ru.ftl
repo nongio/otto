@@ -2970,6 +2970,7 @@ settings-sleep = Режим сна
 settings-sleep-detail = При бездействии, для крышки, кнопки питания и пунктов сна в меню
 settings-sleep-detail-hibernate = При бездействии, для крышки, кнопки питания и пунктов сна в меню. Через { $duration } сна переходит в гибернацию
 settings-sleep-detail-hibernate-unknown = При бездействии, для крышки, кнопки питания и пунктов сна в меню. Через заданное системой время сна переходит в гибернацию
+settings-sleep-detail-no-hibernate = Этот компьютер не поддерживает гибернацию, поэтому переходит в ждущий режим
 settings-group-plugged-in = От сети
 settings-group-on-battery = От батареи
 settings-group-sleep = Сон

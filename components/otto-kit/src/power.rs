@@ -78,7 +78,7 @@ impl PowerAction {
 /// takes instead.
 ///
 /// The preferred one is `[power_management] sleep` in Otto's config:
-/// `"suspend"` (the default), `"suspend_then_hibernate"` or `"hibernate"`.
+/// `"suspend"`, `"suspend_then_hibernate"` (the default) or `"hibernate"`.
 /// Holding Cmd hibernates at once, or, when hibernating is the preferred
 /// sleep, suspends. A preference the machine cannot honour is a suspend, and
 /// where it cannot hibernate at all there is no alternative.
@@ -224,7 +224,7 @@ fn unattended_sleep(preferred: PowerAction, abilities: Abilities) -> PowerAction
 /// person's own overrides it; a greeter, running as a user with no config of
 /// its own, sees only the system's.
 fn preferred_sleep() -> PowerAction {
-    let mut preferred = PowerAction::Suspend;
+    let mut preferred = PowerAction::SuspendThenHibernate;
     for path in otto_foundations::xdg::otto_config_paths("config.toml") {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;

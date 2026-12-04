@@ -469,6 +469,7 @@ settings-sleep = Sleep mode
 settings-sleep-detail = For idle, the lid, the power button and the Sleep menu items
 settings-sleep-detail-hibernate = For idle, the lid, the power button and the Sleep menu items. Hibernates after { $duration } asleep
 settings-sleep-detail-hibernate-unknown = For idle, the lid, the power button and the Sleep menu items. Hibernates after a while asleep, set by the system
+settings-sleep-detail-no-hibernate = This computer can't hibernate, so it suspends
 settings-group-plugged-in = Plugged in
 settings-group-on-battery = On battery
 settings-group-sleep = Sleep

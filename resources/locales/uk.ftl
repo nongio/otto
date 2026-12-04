@@ -2965,6 +2965,7 @@ settings-sleep = Режим сну
 settings-sleep-detail = Під час бездіяльності, для кришки, кнопки живлення та пунктів сну в меню
 settings-sleep-detail-hibernate = Під час бездіяльності, для кришки, кнопки живлення та пунктів сну в меню. Після { $duration } сну переходить у гібернацію
 settings-sleep-detail-hibernate-unknown = Під час бездіяльності, для кришки, кнопки живлення та пунктів сну в меню. Після заданого системою часу сну переходить у гібернацію
+settings-sleep-detail-no-hibernate = Цей комп’ютер не підтримує гібернацію, тому переходить у режим очікування
 settings-group-plugged-in = Від мережі
 settings-group-on-battery = Від батареї
 settings-group-sleep = Сон

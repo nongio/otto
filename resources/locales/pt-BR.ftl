@@ -2895,6 +2895,7 @@ settings-sleep = Modo de repouso
 settings-sleep-detail = Vale para a inatividade, a tampa, o botão de energia e os itens de repouso dos menus
 settings-sleep-detail-hibernate = Vale para a inatividade, a tampa, o botão de energia e os itens de repouso dos menus. Hiberna após { $duration } em repouso
 settings-sleep-detail-hibernate-unknown = Vale para a inatividade, a tampa, o botão de energia e os itens de repouso dos menus. Hiberna após um tempo em repouso, definido pelo sistema
+settings-sleep-detail-no-hibernate = Este computador não pode hibernar, então ele suspende
 settings-group-plugged-in = Na tomada
 settings-group-on-battery = Na bateria
 settings-group-sleep = Repouso

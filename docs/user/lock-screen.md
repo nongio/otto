@@ -134,18 +134,22 @@ computer is plugged in and when it runs on battery:
 
 ```toml
 [power_management.ac]
-lock = 600   # seconds; 0 (the default) never auto-locks
+lock = 600   # seconds; 0 never auto-locks
 
 [power_management.battery]
 lock = 300
 ```
+
+These are the defaults: the session locks as the screens go off, after 10
+minutes plugged in and 5 on battery.
 
 Or pick them under **Settings › Power**. The countdown measures the absence of
 keyboard, pointer, touch and tablet input. Any input event resets it,
 regardless of what the compositor does with it afterwards.
 
 `[lock] auto_lock_timeout`, the setting Otto used before, still works while
-neither table sets `lock`, and logs a reminder to move it.
+neither table sets a `lock` of its own (one other than `0` or the default),
+and logs a reminder to move it.
 
 ### Idle inhibitors
 
@@ -253,8 +257,9 @@ with `Ctrl+Alt+F2`, log in, and check the logs.
 `/etc/pam.d/otto-lock` and that you have enrolled a finger
 (`fprintd-list $USER`).
 
-**The session never auto-locks.** `lock` under `[power_management.ac]` and
-`[power_management.battery]` defaults to `0`, which means never. If it is set and still does not fire, a client is probably holding
+**The session never auto-locks.** Check `lock` under `[power_management.ac]`
+and `[power_management.battery]`: `0` means never. If it is set and still does
+not fire, a client is probably holding
 an idle inhibitor; check for a paused-but-not-closed video.
 
 ## See also

@@ -624,7 +624,12 @@ search is scrolled into view. The panes are:
   suspend-then-hibernate, and lists the ways it cannot in
   `unavailable_choices`; the menu leaves them out and the compositor refuses
   them, as it does an unavailable renderer. Until logind has answered,
-  nothing is listed. With *Suspend, then hibernate* picked, Sleep mode's row
+  nothing is listed. The default is *Suspend, then hibernate*; where it is
+  unavailable the machine suspends instead, so the row reads *Suspend*, ticked
+  as such in the menu, with the detail "This computer can't hibernate, so it
+  suspends", and the compositor still accepts the default in a system-wide
+  save. The idle defaults are 5 minutes to screen off and lock and 15 to sleep
+  on battery, 10 minutes to screen off and lock and never sleep plugged in. With *Suspend, then hibernate* picked, Sleep mode's row
   adds after how long it hibernates, and a *Hibernate after* row appears
   under it (`power_management.hibernate_delay`): a stepped slider over 10 and
   30 minutes, 1, 2, 3, 6 and 12 hours, with no Never. It is system-only, so

@@ -7,7 +7,8 @@ a password.
 ## Exact commands
 
 ```sh
-# Lock after 5 minutes of no input, plugged in and on battery. 0 never locks.
+# Lock after 5 minutes of no input, plugged in and on battery (the defaults are
+# 10 and 5). 0 never locks.
 # These are idle timeouts; the rest of them are in lid-and-power.md
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.ac.lock i 300
 busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings Set sv power_management.battery.lock i 300
@@ -30,11 +31,12 @@ leaves the session unlockable.
 |---|---|---|---|---|---|---|
 | `lock.locker_command` | string | live | `otto-lock` | free text | `s "hyprlock"` | The locker launched to lock the session. |
 | `lock.locker_args` | string-list | live | `[]` | list of strings | `as 0` | Arguments passed to the locker. |
-| `power_management.ac.lock` | int | live | `0` | 0 – 86400, step 60 | `i 300` | Seconds without input before the session locks on AC power. 0 never locks. |
-| `power_management.battery.lock` | int | live | `0` | 0 – 86400, step 60 | `i 300` | Seconds without input before the session locks on battery. 0 never locks. |
+| `power_management.ac.lock` | int | live | `600` | 0 – 86400, step 60 | `i 300` | Seconds without input before the session locks on AC power. 0 never locks. |
+| `power_management.battery.lock` | int | live | `300` | 0 – 86400, step 60 | `i 300` | Seconds without input before the session locks on battery. 0 never locks. |
 
 `lock.auto_lock_timeout` is gone from the bus; in the file it is still read
-as both while neither is set.
+as both while neither sets a lock of its own (one other than 0 or the
+default).
 
 ## In the file
 

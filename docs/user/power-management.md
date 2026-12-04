@@ -107,13 +107,13 @@ set to sleep, and the sleep buttons.
 
 | Sleep mode | `sleep =` | What happens |
 |---|---|---|
-| **Suspend** (the default) | `"suspend"` | Memory stays powered. Waking is instant, but the battery keeps draining. |
-| **Suspend, then hibernate** | `"suspend_then_hibernate"` | Suspends, then hibernates after a while (see below), or sooner when the battery runs low. A laptop left closed for a day still has its battery. |
+| **Suspend** | `"suspend"` | Memory stays powered. Waking is instant, but the battery keeps draining. |
+| **Suspend, then hibernate** (the default) | `"suspend_then_hibernate"` | Suspends, then hibernates after a while (see below), or sooner when the battery runs low. A laptop left closed for a day still has its battery. |
 | **Hibernate** | `"hibernate"` | Writes memory to disk and powers off. Waking takes longer. |
 
 ```toml
 [power_management]
-sleep = "suspend_then_hibernate"
+sleep = "suspend"
 ```
 
 With **Suspend, then hibernate** picked, a **Hibernate after** slider appears
@@ -137,7 +137,9 @@ suspends instead.
 Hibernating needs swap at least as large as your memory and a resume device
 the kernel knows about. When logind says the machine cannot hibernate (or
 suspend then hibernate), Settings doesn't offer that choice, the sleep buttons
-suspend, and Cmd does nothing. Closing the lid and the power button are
+suspend, and Cmd does nothing. On such a machine the default suspends, and
+**Sleep mode** reads **Suspend** with a note that the computer can't
+hibernate. Closing the lid and the power button are
 stricter: they hibernate only when logind allows it without asking for a
 password, since nobody is there to type one, and suspend otherwise. The login
 screen reads only `/etc/otto/config.toml`, so set it there too if you want it
@@ -152,19 +154,19 @@ timeouts for when you are on battery and another for when you are plugged in:
 ```toml
 [power_management.battery]
 screen_off = 300   # seconds; 0 is never
-lock = 0
+lock = 300
 sleep = 900
 
 [power_management.ac]
 screen_off = 600
-lock = 0
+lock = 600
 sleep = 0
 ```
 
-These are the defaults: the screens go off after 5 minutes on battery and 10
-plugged in, and on battery the computer sleeps after 15 minutes. Nothing locks
-on a timer unless you ask for it, though a sleep still wakes to the lock
-screen (`[lock] on_suspend`). Any value other than `0` that is below 30
+These are the defaults: the screens go off and the session locks after 5
+minutes on battery and 10 plugged in, and on battery the computer sleeps after
+15 minutes. Plugged in, it never sleeps on its own. A sleep also wakes to the
+lock screen (`[lock] on_suspend`). Any value other than `0` that is below 30
 seconds is read as 30.
 
 The same settings are at the top of **Settings › Power**, in the *On battery*
@@ -201,8 +203,8 @@ plugged-in set. Under `--winit` or `--x11`, `screen_off` does nothing: the
 host owns the screens.
 
 `[lock] auto_lock_timeout`, the single timeout Otto had before, is still read
-as `lock` for both sets while neither sets `lock`. Otto logs a reminder to move
-it.
+as `lock` for both sets while neither sets a `lock` of its own (one other than
+`0` or the default). Otto logs a reminder to move it.
 
 ## What is not implemented
 

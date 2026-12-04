@@ -140,7 +140,8 @@ args = []
 # Locking after a stretch without input is the `lock` idle timeout, set per
 # power source under [power_management.ac] and [power_management.battery]
 # below. auto_lock_timeout, the single timeout it replaces, is deprecated: it
-# is still read, as `lock` for both, while neither table sets one.
+# is still read, as `lock` for both, while neither table sets one other than 0
+# or its default.
 
 # The desk: the files in your Desktop folder, shown behind the windows. Otto
 # runs it as `otto-files --desk`, restarts it if it crashes and stops it when
@@ -344,7 +345,7 @@ on_lid_close = "auto"
 # holds the keyboard.
 on_power_button = "lock"
 
-# How the computer sleeps (default: "suspend"): when idle (the `sleep`
+# How the computer sleeps (default: "suspend_then_hibernate"): when idle (the `sleep`
 # timeouts below), on lid close, from the power button's "suspend", and from
 # the sleep buttons (the login screen's, the lock screen's and Sleep in the
 # Otto menu).
@@ -355,12 +356,12 @@ on_power_button = "lock"
 #   "hibernate"              - Write memory to swap and power off
 # Hibernating needs swap and a resume device (logind's CanHibernate /
 # CanSuspendThenHibernate). A way the machine cannot sleep falls back to a
-# suspend; the lid and the power button take it only when logind allows it
+# suspend, the default included; the lid and the power button take it only when logind allows it
 # without a password prompt.
 # Holding Cmd on a sleep button hibernates instead, or suspends when this is
 # "hibernate".
 # The login screen reads only /etc/otto/config.toml.
-sleep = "suspend"
+sleep = "suspend_then_hibernate"
 
 # How long a "suspend_then_hibernate" sleep stays suspended before it
 # hibernates, in seconds (default: 7200). Machine-wide: logind reads it as
@@ -381,15 +382,16 @@ sleep = "suspend"
 # [power_management.ac] applies on mains power, on a machine with no battery
 # and when UPower is not running; [power_management.battery] when UPower says
 # the machine runs on battery. Plugging in or out switches table at once,
-# without restarting the count.
+# without restarting the count. The defaults lock as the screens go off, and
+# sleep on their own only on battery.
 [power_management.ac]
 screen_off = 600
-lock = 0
+lock = 600
 sleep = 0
 
 [power_management.battery]
 screen_off = 300
-lock = 0
+lock = 300
 sleep = 900
 
 # Accessibility

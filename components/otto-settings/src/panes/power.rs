@@ -3,6 +3,10 @@
 //! The idle timeouts first, on battery then plugged in, then how the computer
 //! sleeps and what sends it to sleep. Rows carrying an `id` are bound to
 //! `org.otto.Settings`.
+//!
+//! A sleep mode the machine cannot take (logind cannot hibernate) is a
+//! suspend everywhere, so the row shows Suspend and says why rather than a
+//! mode that never happens.
 
 // Rust guideline compliant 2026-02-21
 
@@ -16,6 +20,9 @@ const SLEEP_MODE: &str = "power_management.sleep";
 
 /// The sleep mode that hibernates after a delay.
 const SUSPEND_THEN_HIBERNATE: &str = "suspend_then_hibernate";
+
+/// The sleep mode every other one falls back to.
+const SUSPEND: &str = "suspend";
 
 /// How long a suspend-then-hibernate sleep stays suspended. Machine-wide.
 const HIBERNATE_DELAY: &str = "power_management.hibernate_delay";
@@ -36,7 +43,7 @@ pub fn build() -> Pane {
                     "power_management.battery.lock",
                     "power_management.battery.sleep",
                 ],
-                [300, 0, 900],
+                [300, 300, 900],
             ),
             idle_group(
                 otto_kit::t!("settings-group-plugged-in"),
@@ -45,7 +52,7 @@ pub fn build() -> Pane {
                     "power_management.ac.lock",
                     "power_management.ac.sleep",
                 ],
-                [600, 0, 0],
+                [600, 600, 0],
             ),
             sleep_group(),
         ],
@@ -55,17 +62,39 @@ pub fn build() -> Pane {
 /// How the computer sleeps, then what sends it to sleep, then whether it
 /// locks first. Handling the lid switch at all is the advanced one, last.
 fn sleep_group() -> Group {
-    let hibernates_later = matches!(
-        settings_client::value(SLEEP_MODE),
-        Some(Value::Text(mode)) if mode == SUSPEND_THEN_HIBERNATE
-    );
+    let mode = match settings_client::value(SLEEP_MODE) {
+        Some(Value::Text(mode)) => Some(mode),
+        _ => None,
+    };
+    let falls_back = mode.as_deref().is_some_and(|mode| {
+        settings_client::describe(SLEEP_MODE)
+            .is_some_and(|desc| desc.unavailable_choices.iter().any(|c| c == mode))
+    });
+    let hibernates_later = !falls_back && mode.as_deref() == Some(SUSPEND_THEN_HIBERNATE);
 
-    let mut rows = vec![Row::new(
+    let detail = if falls_back {
+        Cow::Borrowed(otto_kit::t!("settings-sleep-detail-no-hibernate"))
+    } else {
+        sleep_mode_detail(hibernates_later)
+    };
+    // The placeholder until the compositor answers is the default mode.
+    let mut sleep_mode = Row::new(
         otto_kit::t!("settings-sleep"),
-        Control::Select("Suspend".into()),
+        Control::Select(otto_kit::t!("settings-choice-sleep-suspend-then-hibernate").into()),
     )
-    .detail(sleep_mode_detail(hibernates_later))
-    .id(SLEEP_MODE)];
+    .detail(detail)
+    .id(SLEEP_MODE);
+    // What happens is a suspend: the row shows that, ticked in the menu too.
+    if falls_back {
+        sleep_mode.control = match sleep_mode.control {
+            Control::Select(_) => Control::Select(SUSPEND.into()),
+            Control::Value(_) => {
+                Control::Value(settings_client::display_choice(SLEEP_MODE, SUSPEND))
+            }
+            other => other,
+        };
+    }
+    let mut rows = vec![sleep_mode];
     // Only a suspend that turns into a hibernate has a delay to set.
     if hibernates_later {
         let stops = crate::stepped::stops(HIBERNATE_DELAY).expect("the delay is stepped");

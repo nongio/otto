@@ -41,14 +41,14 @@ busctl --user call org.otto.Settings /org/otto/Settings org.otto.Settings SetSys
 | `power_management.manage_lid_switch` | bool | live | `true` | `true`, `false` | `b false` | Let Otto act on the lid rather than leaving it to logind. |
 | `power_management.on_lid_close` | enum | live | `auto` | `auto`, `disable_internal_screen` | `s "disable_internal_screen"` | What happens when the laptop lid is closed. It sleeps the way Sleep mode says. |
 | `power_management.on_power_button` | enum | live | `lock` | `ignore`, `lock`, `suspend`, `shutdown` | `s "suspend"` | What happens when the hardware power button is pressed. Sleep follows Sleep mode. |
-| `power_management.sleep` | enum | live | `suspend` | `suspend`, `suspend_then_hibernate`, `hibernate` | `s "suspend_then_hibernate"` | How the computer sleeps: when it is idle, when the lid closes, from the power button and from the sleep buttons. |
+| `power_management.sleep` | enum | live | `suspend_then_hibernate` | `suspend`, `suspend_then_hibernate`, `hibernate` | `s "suspend"` | How the computer sleeps: when it is idle, when the lid closes, from the power button and from the sleep buttons. |
 | `power_management.hibernate_delay` | int | live | `7200` | 600 – 43200, step 60 | `i 3600` | How long a `suspend_then_hibernate` sleep stays suspended before it hibernates. **System-wide only** (`SetSystem`, administrator's password). |
 | `lock.on_suspend` | bool | live | `true` | `true`, `false` | `b false` | Lock the session before every sleep. |
 | `power_management.battery.screen_off` | int | live | `300` | 0 – 86400, step 60 | `i 120` | Seconds without input before the displays power off on battery. |
-| `power_management.battery.lock` | int | live | `0` | 0 – 86400, step 60 | `i 300` | Seconds without input before the session locks on battery. |
+| `power_management.battery.lock` | int | live | `300` | 0 – 86400, step 60 | `i 300` | Seconds without input before the session locks on battery. |
 | `power_management.battery.sleep` | int | live | `900` | 0 – 86400, step 60 | `i 600` | Seconds without input before the computer sleeps on battery, the way `sleep` says. |
 | `power_management.ac.screen_off` | int | live | `600` | 0 – 86400, step 60 | `i 900` | The same, on AC power. |
-| `power_management.ac.lock` | int | live | `0` | 0 – 86400, step 60 | `i 600` | The same, on AC power. |
+| `power_management.ac.lock` | int | live | `600` | 0 – 86400, step 60 | `i 900` | The same, on AC power. |
 | `power_management.ac.sleep` | int | live | `0` | 0 – 86400, step 60 | `i 1800` | The same, on AC power. |
 
 0 is never; anything else below 30 is read as 30. Idle sleep follows `sleep`
@@ -130,16 +130,18 @@ the lock screen, a greeter. There is no state in which pressing it does nothing.
 
 | `sleep` | What happens |
 |---|---|
-| `suspend` | Suspend to RAM, the default. Instant wake, the battery keeps draining. |
-| `suspend_then_hibernate` | Suspend, then hibernate after `hibernate_delay` (systemd's `HibernateDelaySec`) or on low battery. The right pick for a laptop left closed for long. |
+| `suspend` | Suspend to RAM. Instant wake, the battery keeps draining. |
+| `suspend_then_hibernate` | The default. Suspend, then hibernate after `hibernate_delay` (systemd's `HibernateDelaySec`) or on low battery. A laptop left closed for long keeps its battery. |
 | `hibernate` | Write memory to swap and power off. |
 
 Hibernating needs swap at least the size of memory and a resume device. When
 logind says the machine cannot (`busctl call org.freedesktop.login1
 /org/freedesktop/login1 org.freedesktop.login1.Manager CanSuspendThenHibernate`
-answers other than `yes`/`challenge`), Settings refuses the value. Idle, the
-lid and the power button take a hibernating mode only when logind answers
-`yes`, and suspend otherwise, with a log line.
+answers other than `yes`/`challenge`), Settings refuses the value, except the
+default, which there simply suspends: Settings shows it as *Suspend* with a
+note that the computer can't hibernate. Idle, the lid and the power button
+take a hibernating mode only when logind answers `yes`, and suspend otherwise,
+with a log line.
 
 ## Two setups to copy
 

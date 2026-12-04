@@ -2896,6 +2896,7 @@ settings-sleep = Mode veille
 settings-sleep-detail = Sert en cas d’inactivité, pour le capot, le bouton d’alimentation et les commandes de veille des menus
 settings-sleep-detail-hibernate = Sert en cas d’inactivité, pour le capot, le bouton d’alimentation et les commandes de veille des menus. Hiberne après { $duration } de veille
 settings-sleep-detail-hibernate-unknown = Sert en cas d’inactivité, pour le capot, le bouton d’alimentation et les commandes de veille des menus. Hiberne après un certain temps de veille, fixé par le système
+settings-sleep-detail-no-hibernate = Cet ordinateur ne peut pas hiberner, il se suspend donc
 settings-group-plugged-in = Sur secteur
 settings-group-on-battery = Sur batterie
 settings-group-sleep = Veille

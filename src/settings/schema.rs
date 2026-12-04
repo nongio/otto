@@ -111,6 +111,15 @@ impl SettingSpec {
         out
     }
 
+    /// Whether `value` is the default of a setting that falls back from it
+    /// rather than failing: the way of sleeping, which is a suspend where
+    /// logind cannot do what it says (see `otto_kit::power`). Such a default
+    /// stays storable even where it is unavailable, so a system-wide save
+    /// carrying the value in force is not refused.
+    fn default_that_falls_back(&self, value: &SettingValue) -> bool {
+        self.id == "power_management.sleep" && *value == crate::settings::default_of(self)
+    }
+
     /// The values the setting takes in this session: `choices`, plus the
     /// widgets a customised desktop widget theme adds.
     pub fn choices_now(&self) -> Vec<String> {
@@ -153,7 +162,7 @@ impl SettingSpec {
                     choices.join(", ")
                 )));
             }
-            if self.unavailable_now().contains(&text) {
+            if self.unavailable_now().contains(&text) && !self.default_that_falls_back(value) {
                 return Err(Invalid::Unavailable(format!(
                     "`{}` cannot be `{text}` here",
                     self.id
@@ -1349,6 +1358,22 @@ mod tests {
                 .is_ok(),
             cfg!(feature = "vulkan")
         );
+    }
+
+    /// The default way of sleeping stays storable where logind cannot take
+    /// it, so a system-wide save of the value in force goes through; another
+    /// unavailable one is still refused.
+    #[test]
+    fn the_sleep_default_is_storable_where_unavailable() {
+        let sleep = lookup("power_management.sleep").expect("sleep is in the schema");
+        let value = |token: &str| SettingValue::Str(token.to_string());
+        assert_eq!(
+            crate::settings::default_of(sleep),
+            value("suspend_then_hibernate")
+        );
+        assert!(sleep.default_that_falls_back(&value("suspend_then_hibernate")));
+        assert!(!sleep.default_that_falls_back(&value("hibernate")));
+        assert!(sleep.validate(&value("suspend_then_hibernate")).is_ok());
     }
 
     #[test]

@@ -2827,6 +2827,7 @@ settings-sleep = スリープの方法
 settings-sleep-detail = 無操作のとき、ふた、電源ボタン、メニューのスリープ項目で使われます
 settings-sleep-detail-hibernate = 無操作のとき、ふた、電源ボタン、メニューのスリープ項目で使われます。スリープして { $duration } たつとハイバネートします
 settings-sleep-detail-hibernate-unknown = 無操作のとき、ふた、電源ボタン、メニューのスリープ項目で使われます。スリープしてしばらくたつとハイバネートします（時間はシステムが決めます）
+settings-sleep-detail-no-hibernate = このコンピュータはハイバネートできないため、サスペンドします
 settings-group-plugged-in = 電源アダプタ接続時
 settings-group-on-battery = バッテリー使用時
 settings-group-sleep = スリープ

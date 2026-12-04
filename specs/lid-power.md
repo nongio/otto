@@ -67,7 +67,7 @@ Configuration (`[power_management]`):
 - `on_power_button` — `"lock"` (default), `"suspend"`, `"shutdown"` or
   `"ignore"`. `"suspend"` sleeps the way `sleep` says; Settings labels it
   *Sleep*.
-- `sleep` — `"suspend"` (default), `"suspend_then_hibernate"` or
+- `sleep` — `"suspend"`, `"suspend_then_hibernate"` (default) or
   `"hibernate"`: how the computer sleeps, when idle, on lid close, from the
   power button and from the sleep buttons (see [Sleep mode](#sleep-mode)). The clients read
   it from the config files themselves.
@@ -159,7 +159,11 @@ and off the clients' draw threads:
   polkit can ask them. Otherwise the button suspends.
 - Settings: the compositor lists the ways logind says no to (neither `yes` nor
   `challenge`) in the setting's `unavailable_choices`, so the menu does not
-  offer them and a write of one is refused.
+  offer them and a write of one is refused. The default,
+  `"suspend_then_hibernate"`, is the exception: it is a suspend on a machine
+  that cannot hibernate, so a write of it (a system-wide save carrying the
+  value in force) is accepted, and Settings shows the row as *Suspend* with a
+  note that the computer can't hibernate.
 
 logind emits `PrepareForSleep` for every one of these, so locking on sleep
 (`lock.on_suspend`) holds the same way for all three.
@@ -194,16 +198,17 @@ read as `30`:
 ```toml
 [power_management.battery]
 screen_off = 300
-lock = 0
+lock = 300
 sleep = 900
 
 [power_management.ac]
 screen_off = 600
-lock = 0
+lock = 600
 sleep = 0
 ```
 
-A key left out of a table takes the default above. The `ac` table applies on
+The session locks when the screens go off, and only on battery does the
+machine sleep on its own. A key left out of a table takes the default above. The `ac` table applies on
 AC power, on a machine with no battery, and whenever the power source cannot
 be told; `battery` applies when UPower reports `OnBattery`.
 
@@ -262,8 +267,8 @@ be told; `battery` applies when UPower reports `OnBattery`.
 
 `lock.auto_lock_timeout`, the single idle timeout Otto had before, is no
 longer documented or offered in Settings. A configuration that still sets it
-to a non-zero value, and leaves `lock` at never in both tables, has it used as
-`lock` in both, with a warning in the log naming the new keys.
+to a non-zero value, and sets no `lock` of its own in either table (one
+other than never or that table's default), has it used as `lock` in both, with a warning in the log naming the new keys.
 
 ## Protocols
 

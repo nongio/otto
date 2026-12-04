@@ -2885,6 +2885,7 @@ settings-sleep = Modo de reposo
 settings-sleep-detail = Se usa en inactividad, al cerrar la tapa, con el botón de encendido y con las opciones de reposo de los menús
 settings-sleep-detail-hibernate = Se usa en inactividad, al cerrar la tapa, con el botón de encendido y con las opciones de reposo de los menús. Hiberna tras { $duration } en reposo
 settings-sleep-detail-hibernate-unknown = Se usa en inactividad, al cerrar la tapa, con el botón de encendido y con las opciones de reposo de los menús. Hiberna tras un rato en reposo, según el sistema
+settings-sleep-detail-no-hibernate = Este ordenador no puede hibernar, así que se suspende
 settings-group-plugged-in = Conectado a la corriente
 settings-group-on-battery = Con batería
 settings-group-sleep = Reposo

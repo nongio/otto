@@ -2831,6 +2831,7 @@ settings-sleep = 睡眠方式
 settings-sleep-detail = 用于闲置时、合盖、电源键和菜单中的睡眠项
 settings-sleep-detail-hibernate = 用于闲置时、合盖、电源键和菜单中的睡眠项。睡眠 { $duration } 后休眠
 settings-sleep-detail-hibernate-unknown = 用于闲置时、合盖、电源键和菜单中的睡眠项。睡眠一段时间后休眠，时长由系统设定
+settings-sleep-detail-no-hibernate = 这台电脑无法休眠，因此会挂起
 settings-group-plugged-in = 使用电源适配器时
 settings-group-on-battery = 使用电池时
 settings-group-sleep = 睡眠
