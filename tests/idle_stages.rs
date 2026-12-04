@@ -133,6 +133,19 @@ mod idle_stages_tests {
         handle
     }
 
+    /// Set the idle lock on AC and on battery, in seconds.
+    fn set_lock(handle: &HeadlessHandle, ac: i64, battery: i64) {
+        for (id, seconds) in [
+            ("power_management.ac.lock", ac),
+            ("power_management.battery.lock", battery),
+        ] {
+            handle
+                .set_setting(id, otto::settings::value::SettingValue::Int(seconds))
+                .unwrap_or_else(|err| panic!("{id} was refused: {err}"));
+        }
+        handle.settle(5);
+    }
+
     fn screens_off(handle: &HeadlessHandle) -> bool {
         handle.query(|state| state.idle.screens_off())
     }
@@ -162,6 +175,9 @@ mod idle_stages_tests {
     #[serial]
     fn unplugging_fires_a_stage_the_idle_count_has_already_passed() {
         let handle = start();
+        // The stage under test is screen-off; with locking off, crossing the
+        // battery's lock timeout does not start a real locker.
+        set_lock(&handle, 0, 0);
         // Seven minutes idle: past the battery's screen-off (5 min), short of
         // AC's (10 min).
         handle.query(|state| {
@@ -181,6 +197,7 @@ mod idle_stages_tests {
             screens_off(&handle),
             "the battery table applies at once, counting from the last input"
         );
+        set_lock(&handle, 600, 300);
     }
 
     #[test]
