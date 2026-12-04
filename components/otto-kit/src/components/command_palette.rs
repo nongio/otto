@@ -30,6 +30,7 @@
 
 use skia_safe::{Canvas, Color, Contains, Paint, PaintStyle, PathBuilder, Point, RRect, Rect};
 
+use crate::components::control_edge;
 use crate::components::floating_card::{self, Frost};
 use crate::components::label::Label;
 use crate::components::text_input::TextInputStyle;
@@ -324,7 +325,7 @@ pub fn draw_card(
 ) {
     let radius = card_radius();
     floating_card::draw(canvas, layout.card, radius, frost, theme);
-    draw_outline(canvas, layout.card, radius, theme);
+    control_edge::draw_outline(canvas, layout.card, radius, Theme::HAIRLINE_WIDTH, theme);
 
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
@@ -497,33 +498,8 @@ impl RowColors {
     }
 }
 
-/// The outline around the card, outside its lit edge: what keeps a light card
-/// distinct from a light window under it without leaning on the shadow.
-fn draw_outline(canvas: &Canvas, card: Rect, radius: f32, theme: &Theme) {
-    let mut paint = Paint::default();
-    paint.set_anti_alias(true);
-    paint.set_style(PaintStyle::Stroke);
-    paint.set_stroke_width(Theme::HAIRLINE_WIDTH);
-    paint.set_color(outline_color(theme));
-    let half = Theme::HAIRLINE_WIDTH / 2.0;
-    canvas.draw_rrect(
-        RRect::new_rect_xy(card.with_inset((half, half)), radius - half, radius - half),
-        &paint,
-    );
-}
-
 fn is_dark(theme: &Theme) -> bool {
-    theme.text_primary.r() > 0x80
-}
-
-/// The card's outline: a grey hairline in light, a dark one in dark — where a
-/// light line would read as a glow rather than an edge.
-fn outline_color(theme: &Theme) -> Color {
-    if is_dark(theme) {
-        Color::from_argb(0x99, 0x00, 0x00, 0x00)
-    } else {
-        Color::from_argb(0x47, 0x00, 0x00, 0x00)
-    }
+    theme.is_dark()
 }
 
 /// The field's well: a shade off the card, enough to say "type here".
