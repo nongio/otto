@@ -322,9 +322,9 @@ settings-sound-no-cards = Нет звуковых карт
 ## Settings — Power
 
 settings-manage-lid-switch = Обрабатывать закрытие крышки
-settings-manage-lid-switch-detail = Otto переводит систему в спящий режим при закрытии крышки вместо logind
+settings-manage-lid-switch-detail = Otto переводит компьютер в сон при закрытии крышки вместо logind
 settings-on-lid-close = При закрытии крышки
-settings-on-lid-close-detail = Засыпает так, как задано в «Режиме сна». С внешним дисплеем или удалённым подключением компьютер не засыпает
+settings-on-lid-close-detail = Засыпает, как задано в «Режиме сна». Не засыпает при внешнем дисплее или удалённом подключении
 settings-on-power-button = Кнопка питания
 
 
@@ -367,19 +367,18 @@ settings-value-on = Вкл.
 settings-value-off = Выкл.
 settings-value-empty = Нет
 settings-locked-by-admin = Задано администратором
-settings-saved-for-everyone = Сохраняется для всех на этом компьютере, после пароля администратора
+settings-saved-for-everyone = Сохраняется для всех на этом компьютере, после ввода пароля администратора
 settings-overrides-system = Заменяет общесистемную настройку: { $value }
 settings-use-system-setting = Сбросить
 settings-system-wide-row = Для всех на этом компьютере
 settings-system-wide-detail = Сделать эти настройки начальными для всех пользователей
 settings-system-wide-button = Сохранить для всей системы…
 settings-system-wide-title = Сохранить настройки «{ $pane }» для всех
-settings-system-wide-body = Все на этом компьютере начинают с этих настроек. Каждый может изменить их для себя, если вы их не заблокируете.
+settings-system-wide-body = Все на этом компьютере начинают с этих настроек. Каждый может изменить их для себя, если ты их не заблокируешь.
 settings-system-wide-lock = Не давать другим пользователям их менять
 settings-system-wide-save = Сохранить для всех
 settings-system-wide-waiting = Ожидание пароля администратора…
 settings-system-wide-cancelled = Ничего не сохранено.
-# Under each Lock & Login row: the compositor asks for the password before it applies a change.
 settings-login-background-failed = Не удалось изменить фон экрана входа
 settings-login-background-not-image = Это не изображение PNG, JPEG или WebP
 settings-login-background-too-large = Больше 20 МБ
@@ -1298,7 +1297,7 @@ schema-audio-sound-theme-description = Название звуковой тем�
 schema-power-management-manage-lid-switch-label = Обрабатывать закрытие крышки
 schema-power-management-manage-lid-switch-description = Позволить Otto реагировать на крышку вместо того, чтобы оставлять это logind.
 schema-power-management-on-lid-close-label = При закрытии крышки
-schema-power-management-on-lid-close-description = Что происходит при закрытии крышки ноутбука. Засыпает так, как задано в «Режиме сна».
+schema-power-management-on-lid-close-description = Что происходит при закрытии крышки ноутбука. Засыпает, как задано в «Режиме сна».
 schema-power-management-on-power-button-label = При нажатии кнопки питания
 schema-power-management-on-power-button-description = Что происходит при нажатии аппаратной кнопки питания. Сон следует «Режиму сна».
 
@@ -2967,9 +2966,9 @@ audio-engine-low-latency = Низкая задержка
 ## Sleep, hibernate, restart and shut down
 
 settings-sleep = Режим сна
-settings-sleep-detail = При бездействии, для крышки, кнопки питания и пунктов сна в меню
-settings-sleep-detail-hibernate = При бездействии, для крышки, кнопки питания и пунктов сна в меню. Через { $duration } сна переходит в гибернацию
-settings-sleep-detail-hibernate-unknown = При бездействии, для крышки, кнопки питания и пунктов сна в меню. Через заданное системой время сна переходит в гибернацию
+settings-sleep-detail = Для бездействия, крышки, кнопки питания и пунктов «Сон» в меню
+settings-sleep-detail-hibernate = Для бездействия, крышки, кнопки питания и пунктов «Сон» в меню. Через { $duration } сна переходит в гибернацию
+settings-sleep-detail-hibernate-unknown = Для бездействия, крышки, кнопки питания и пунктов «Сон» в меню. Через заданное системой время сна переходит в гибернацию
 settings-sleep-detail-no-hibernate = Этот компьютер не поддерживает гибернацию, поэтому переходит в ждущий режим
 settings-group-plugged-in = От сети
 settings-group-on-battery = От батареи
@@ -2999,13 +2998,13 @@ schema-power-management-ac-lock-description = Секунды бездейств�
 schema-power-management-ac-screen-off-label = Выключать экраны через
 schema-power-management-ac-screen-off-description = Секунды бездействия до выключения дисплеев при питании от сети. 0 — никогда.
 schema-power-management-ac-sleep-label = Сон через
-schema-power-management-ac-sleep-description = Секунды бездействия до перехода компьютера в сон при питании от сети, так, как задано в «Режиме сна». 0 — никогда.
+schema-power-management-ac-sleep-description = Секунды бездействия до перехода компьютера в сон при питании от сети, как задано в «Режиме сна». 0 — никогда.
 schema-power-management-battery-lock-label = Блокировать через
 schema-power-management-battery-lock-description = Секунды бездействия до блокировки сеанса при питании от батареи. 0 отключает блокировку.
 schema-power-management-battery-screen-off-label = Выключать экраны через
 schema-power-management-battery-screen-off-description = Секунды бездействия до выключения дисплеев при питании от батареи. 0 — никогда.
 schema-power-management-battery-sleep-label = Сон через
-schema-power-management-battery-sleep-description = Секунды бездействия до перехода компьютера в сон при питании от батареи, так, как задано в «Режиме сна». 0 — никогда.
+schema-power-management-battery-sleep-description = Секунды бездействия до перехода компьютера в сон при питании от батареи, как задано в «Режиме сна». 0 — никогда.
 greeter-power-hibernate-denied = Гибернация не разрешена
 greeter-power-hibernate-failed = Не удалось перейти в гибернацию
 lock-power-hibernate-denied = Гибернация не разрешена

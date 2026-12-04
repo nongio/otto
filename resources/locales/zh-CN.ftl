@@ -332,7 +332,7 @@ settings-lock-after = 多久后锁定
 settings-lock-screen = 锁屏程序
 settings-lock-screen-detail = 下次锁定屏幕时生效
 settings-lock-screen-arguments = 锁屏程序参数
-settings-lock-on-suspend = 电脑睡眠时锁定
+settings-lock-on-suspend = 睡眠时锁定
 settings-group-login = 登录
 settings-greeter = 登录界面
 settings-greeter-detail = 下次登录时生效
@@ -376,7 +376,6 @@ settings-system-wide-lock = 不允许其他用户更改
 settings-system-wide-save = 为所有人保存
 settings-system-wide-waiting = 正在等待管理员密码…
 settings-system-wide-cancelled = 没有保存任何内容。
-# Under each Lock & Login row: the compositor asks for the password before it applies a change.
 settings-login-background-failed = 无法更改登录界面背景
 settings-login-background-not-image = 不是 PNG、JPEG 或 WebP 图片
 settings-login-background-too-large = 大于 20 MB
