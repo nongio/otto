@@ -522,7 +522,7 @@ fn outline_color(theme: &Theme) -> Color {
     if is_dark(theme) {
         Color::from_argb(0x99, 0x00, 0x00, 0x00)
     } else {
-        Color::from_argb(0x2E, 0x00, 0x00, 0x00)
+        Color::from_argb(0x47, 0x00, 0x00, 0x00)
     }
 }
 
