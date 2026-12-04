@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use otto_kit::components::titlebar::WindowControl;
+use otto_kit::components::tooltip::Tooltip;
 use otto_kit::components::window::resize;
 use otto_kit::prelude::*;
 use otto_kit::preview::Preview;
@@ -94,8 +95,15 @@ struct Doc {
     choices: otto_kit::components::dropdown::DropdownMenu,
     /// The choice made from that menu, waiting for the loop.
     chosen: Rc<std::cell::Cell<Option<(otto_pdf::AnnotId, usize)>>>,
+    /// The menu under the markup strip's signature button: the kept
+    /// signatures, and new ones. Built with the window, as a menu must be.
+    signature_menu: otto_kit::components::dropdown::DropdownMenu,
+    /// The row picked from it, waiting for the loop.
+    signature_picked: Rc<RefCell<Option<String>>>,
     /// "Save changes?", built with the window for the same reason.
     confirm: crate::confirm::ConfirmPopup,
+    /// The tips of the header's buttons and the markup strip's tools.
+    tooltip: Rc<Tooltip>,
     /// The answer to it, waiting for the loop.
     answered: Rc<std::cell::Cell<Option<crate::confirm::Answer>>>,
     /// Whether the first configure has been answered, which is when the
@@ -226,7 +234,8 @@ impl Doc {
     /// A window on `path`, sized for `shape`.
     fn open(path: PathBuf, key: PathBuf, shape: Shape) -> Result<Self, Box<dyn std::error::Error>> {
         let chat = Rc::new(RefCell::new(Chat::new(path.clone(), dark())));
-        let viewer = Viewer::new(path, shape.opening_size(None));
+        let mut viewer = Viewer::new(path, shape.opening_size(None));
+        viewer.signatures = crate::signature::Store::load();
         let (name, (width, height)) = (viewer.name.clone(), viewer.size);
         let viewer = Arc::new(Mutex::new(viewer));
         let mut window = Window::new(&name, width as i32, height as i32)?;
@@ -257,16 +266,18 @@ impl Doc {
             }
             chrome::draw(canvas, &viewer, &theme);
             crate::shortcuts::draw(canvas, &viewer, &theme);
-            if let Some(pad) = &viewer.signature_pad {
-                pad.draw(canvas, viewer.size, &theme);
+            if let Some(card) = &viewer.signature_card {
+                card.draw(canvas, viewer.size, &theme, &viewer.signatures);
             }
         });
 
+        let tooltip = Rc::new(Tooltip::new());
         let pointed = Arc::clone(&viewer);
         let pointed_chat = Rc::clone(&chat);
+        let pointed_tip = Rc::clone(&tooltip);
         let handle = window.clone();
         window.on_pointer_event(move |events| {
-            handle_pointer(&pointed, &pointed_chat, &handle, events)
+            handle_pointer(&pointed, &pointed_chat, &pointed_tip, &handle, events)
         });
 
         // The compositor's close (the dock's, a shortcut's) closes this
@@ -291,7 +302,10 @@ impl Doc {
             shape,
             choices: otto_kit::components::dropdown::DropdownMenu::new(),
             chosen: Rc::new(std::cell::Cell::new(None)),
+            signature_menu: otto_kit::components::dropdown::DropdownMenu::new(),
+            signature_picked: Rc::new(RefCell::new(None)),
             confirm: crate::confirm::ConfirmPopup::new(),
+            tooltip,
             answered: Rc::new(std::cell::Cell::new(None)),
             sized: false,
             chat_on_configure: false,
@@ -325,9 +339,19 @@ impl Doc {
             commands::Command::SelectAll => viewer.select_all(),
             commands::Command::DeleteMark => viewer.dirty |= viewer.marks.undo(),
             commands::Command::DeleteSelection => viewer.delete_selected(),
+            commands::Command::NewSignature => viewer.new_signature(),
+            commands::Command::SignatureFromPhoto => viewer.signature_from_photo(),
+            commands::Command::ManageSignatures => viewer.manage_signatures(),
             command => {
-                if let Some(tool) = command.tool() {
-                    viewer.run_tool(tool);
+                if let Some(tool) = command.markup_tool() {
+                    if viewer.tool_enabled(Tool::Markup) {
+                        viewer.pick_tool(tool);
+                    }
+                } else if let Some(tool) = command.tool() {
+                    // A key runs only what the menu and the header offer.
+                    if viewer.tool_enabled(tool) {
+                        viewer.run_tool(tool);
+                    }
                 }
             }
         }
@@ -610,6 +634,118 @@ fn ask_save_as(viewer: Arc<Mutex<Viewer>>, file: PathBuf) {
     }
 }
 
+/// The action id of a kept signature's row in the signature menu, before
+/// its id.
+const SIGNATURE_ROW: &str = "signature:";
+/// A kept signature's picture in that menu, in points.
+const SIGNATURE_THUMB: (f32, f32) = (132.0, 36.0);
+
+/// The signature button's menu: every kept signature drawn small (at the
+/// output's `scale`), the one placed next ticked, then the commands that
+/// make and manage them.
+pub fn signature_menu_items(
+    viewer: &Viewer,
+    scale: f32,
+) -> Vec<otto_kit::components::menu_item::MenuItem> {
+    use otto_kit::components::menu_item::{MenuItem, MenuPicture};
+    let current = viewer.signatures.current().map(|saved| saved.id.clone());
+    let mut items: Vec<MenuItem> = viewer
+        .signatures
+        .list()
+        .iter()
+        .enumerate()
+        .map(|(index, saved)| {
+            let name = otto_kit::t_owned!("studio-signature-row", number = index + 1);
+            let mut row = MenuItem::action(name)
+                .with_action_id(format!("{SIGNATURE_ROW}{}", saved.id))
+                .with_checked(current.as_deref() == Some(saved.id.as_str()));
+            if let Some(image) = saved.ink.thumbnail(SIGNATURE_THUMB, scale) {
+                row = row.with_picture(MenuPicture::new(image, SIGNATURE_THUMB).template());
+            }
+            row
+        })
+        .collect();
+    items.push(MenuItem::separator());
+    for command in [
+        commands::Command::NewSignature,
+        commands::Command::SignatureFromPhoto,
+        commands::Command::ManageSignatures,
+    ] {
+        items.push(
+            MenuItem::action(command.label())
+                .with_action_id(command.id())
+                .with_check_gutter(),
+        );
+    }
+    items
+}
+
+/// Ask the portal for the camera, and hand the answer to the photo card.
+fn ask_camera(viewer: Arc<Mutex<Viewer>>) {
+    let answered = Arc::clone(&viewer);
+    let spawned = otto_kit::portal_camera::spawn(move |access| {
+        let mut viewer = answered.lock().unwrap();
+        if let Some(crate::signature::Card::Photo(photo)) = &mut viewer.signature_card {
+            photo.start_camera(access);
+        }
+        viewer.dirty = true;
+    });
+    if let Err(err) = spawned {
+        tracing::warn!(%err, "no thread to ask for the camera");
+        let mut viewer = viewer.lock().unwrap();
+        if let Some(crate::signature::Card::Photo(photo)) = &mut viewer.signature_card {
+            photo.start_camera(otto_kit::portal_camera::CameraAccess::Failed(
+                err.to_string(),
+            ));
+        }
+    }
+}
+
+/// The largest picture of a signature read, in bytes.
+const PICTURE_LIMIT: u64 = 64 * 1024 * 1024;
+/// The longer side a picture of a signature is read at.
+const PICTURE_SIDE: u32 = 2400;
+
+/// Ask which picture to take a signature from, and show it on the photo
+/// card.
+fn ask_picture(viewer: Arc<Mutex<Viewer>>) {
+    use otto_kit::portal_file_chooser::Outcome;
+    use std::io::Read;
+
+    let title = otto_kit::t_owned!("studio-photo-open-title");
+    let answered = Arc::clone(&viewer);
+    let spawned = crate::file_dialog::picture(&title).spawn(move |outcome| {
+        let path = match outcome {
+            Outcome::Chosen(paths) => paths.into_iter().next(),
+            Outcome::Dismissed => None,
+            Outcome::Failed(why) => {
+                tracing::warn!(%why, "no picture dialog");
+                None
+            }
+        };
+        let Some(path) = path else {
+            return;
+        };
+        let mut bytes = Vec::new();
+        let read = std::fs::File::open(&path)
+            .and_then(|file| file.take(PICTURE_LIMIT).read_to_end(&mut bytes));
+        let pixels = read
+            .ok()
+            .and_then(|_| crate::signature::decode_rgba(&bytes, Some(PICTURE_SIDE)));
+        let mut viewer = answered.lock().unwrap();
+        if let Some(crate::signature::Card::Photo(photo)) = &mut viewer.signature_card {
+            match pixels {
+                Some(pixels) => photo.set_picture(&pixels),
+                None => photo.picture_failed(),
+            }
+        }
+        viewer.dirty = true;
+    });
+    if let Err(err) = spawned {
+        tracing::warn!(%err, "no thread for the picture dialog");
+    }
+}
+
 /// Whether the file at `path` is a PDF, by its first bytes.
 fn is_pdf(path: &Path) -> bool {
     use std::io::Read;
@@ -693,6 +829,7 @@ fn dark() -> bool {
 fn handle_pointer(
     viewer: &Mutex<Viewer>,
     chat: &RefCell<Chat>,
+    tooltip: &Tooltip,
     window: &Window,
     events: &[PointerEvent],
 ) {
@@ -710,9 +847,11 @@ fn handle_pointer(
         match &event.kind {
             PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
                 v.pointer = Some(at);
+                tooltip.hover(window, chrome::tip_at(&v, at));
                 let size = v.size;
-                if let Some(pad) = &mut v.signature_pad {
-                    v.dirty |= pad.motion(size, at);
+                if let Some(mut card) = v.signature_card.take() {
+                    v.dirty |= card.motion(size, at, &v.signatures);
+                    v.signature_card = Some(card);
                     redraw |= std::mem::take(&mut v.dirty);
                     continue;
                 }
@@ -778,6 +917,7 @@ fn handle_pointer(
                 serial,
                 time,
             } => {
+                tooltip.dismiss();
                 // A click anywhere puts the shortcuts sheet away.
                 if v.shortcuts_open {
                     v.shortcuts_open = false;
@@ -795,9 +935,10 @@ fn handle_pointer(
                     continue;
                 }
                 let size = v.size;
-                if let Some(pad) = &mut v.signature_pad {
-                    let action = pad.press(size, at);
-                    pad_action(&mut v, action);
+                if let Some(mut card) = v.signature_card.take() {
+                    let action = card.press(size, at, &v.signatures);
+                    v.signature_card = Some(card);
+                    v.card_action(action);
                     redraw = true;
                     continue;
                 }
@@ -900,9 +1041,10 @@ fn handle_pointer(
                 }
                 v.sidebar_release();
                 let size = v.size;
-                if let Some(pad) = &mut v.signature_pad {
-                    let action = pad.release(size, at);
-                    pad_action(&mut v, action);
+                if let Some(mut card) = v.signature_card.take() {
+                    let action = card.release(size, at, &v.signatures);
+                    v.signature_card = Some(card);
+                    v.card_action(action);
                     redraw = true;
                     continue;
                 }
@@ -921,6 +1063,7 @@ fn handle_pointer(
             }
             PointerEventKind::Leave { .. } => {
                 v.pointer = None;
+                tooltip.hover(window, None);
                 v.dirty |= v.controls.on_leave();
                 if v.hovered_tool.take().is_some() | v.pressed_tool.take().is_some() {
                     v.dirty = true;
@@ -965,32 +1108,6 @@ fn handle_pointer(
         paint_chat(&mut viewer.lock().unwrap(), &mut chat.borrow_mut());
         window.request_frame();
     }
-}
-
-/// Do what the signature pad asked: keep the signature, or put the pad away.
-fn pad_action(viewer: &mut Viewer, action: crate::signature::PadAction) {
-    match action {
-        crate::signature::PadAction::None => {}
-        crate::signature::PadAction::Cancel => {
-            viewer.signature_pad = None;
-            if crate::signature::load().is_none() {
-                viewer.markup = viewer.markup.map(|_| crate::editing::MarkupTool::Select);
-            }
-        }
-        crate::signature::PadAction::Done => {
-            let signature = viewer
-                .signature_pad
-                .as_ref()
-                .and_then(|pad| pad.signature());
-            if let Some(signature) = signature {
-                if let Err(err) = crate::signature::save(&signature) {
-                    tracing::warn!(%err, "could not keep the signature");
-                }
-            }
-            viewer.signature_pad = None;
-        }
-    }
-    viewer.dirty = true;
 }
 
 /// Attach the marks not yet sent to the message about to go, as files the
@@ -1117,6 +1234,7 @@ impl Doc {
         }
         self.follow_document();
         self.follow_edits();
+        self.follow_signatures();
         if self.viewer.lock().unwrap().tick() {
             self.window.request_frame();
         }
@@ -1162,6 +1280,61 @@ impl Doc {
             choices.selected,
             move |index| {
                 chosen.set(Some((field, index)));
+                AppContext::request_wakeup();
+            },
+            AppContext::request_wakeup,
+        );
+    }
+
+    /// Follow the signatures: open the signature button's menu when it was
+    /// pressed and run what was picked from it; ask for the camera and for
+    /// a picture when the photo card wants them.
+    fn follow_signatures(&self) {
+        if let Some(picked) = self.signature_picked.borrow_mut().take() {
+            match picked.strip_prefix(SIGNATURE_ROW) {
+                Some(id) => self.viewer.lock().unwrap().choose_signature(id),
+                None => {
+                    if let Some(command) = commands::Command::from_id(&picked) {
+                        self.run(command, AppContext::last_input_serial());
+                    }
+                }
+            }
+            self.redraw();
+        }
+        let (menu, camera, picture) = {
+            let mut viewer = self.viewer.lock().unwrap();
+            (
+                viewer.signature_menu.take(),
+                std::mem::take(&mut viewer.wants_camera),
+                std::mem::take(&mut viewer.wants_picture),
+            )
+        };
+        if camera {
+            ask_camera(Arc::clone(&self.viewer));
+        }
+        if picture {
+            ask_picture(Arc::clone(&self.viewer));
+        }
+        let Some(button) = menu else {
+            return;
+        };
+        let Some(parent) = self
+            .window
+            .surface()
+            .map(|surface| surface.xdg_window().xdg_surface().clone())
+        else {
+            return;
+        };
+        let scale = AppContext::scale_factor().max(1) as f32;
+        let items = signature_menu_items(&self.viewer.lock().unwrap(), scale);
+        let picked = Rc::clone(&self.signature_picked);
+        self.signature_menu.open_items(
+            &parent,
+            button,
+            AppContext::last_input_serial(),
+            items,
+            move |id| {
+                *picked.borrow_mut() = Some(id.to_owned());
                 AppContext::request_wakeup();
             },
             AppContext::request_wakeup,
@@ -1329,6 +1502,7 @@ impl App for PreviewApp {
         let Some(doc) = self.focused() else {
             return;
         };
+        doc.tooltip.dismiss();
         // Whether the chat's field has the keyboard: the file's undo and redo
         // are then not to be had, so Ctrl+Z typed there never steps the file
         // on disk back.
@@ -1351,10 +1525,10 @@ impl App for PreviewApp {
                 doc.redraw();
                 return;
             }
-            // The signature pad keeps every key; Escape puts it away.
-            if viewer.signature_pad.is_some() {
+            // A signature card keeps every key; Escape puts it away.
+            if viewer.signature_card.is_some() {
                 if event.keysym == Keysym::Escape {
-                    viewer.signature_pad = None;
+                    viewer.card_action(crate::signature::CardAction::Close);
                 }
                 drop(viewer);
                 doc.redraw();
@@ -1501,6 +1675,7 @@ impl App for PreviewApp {
             let closing = doc.viewer.lock().unwrap().closing;
             if closing {
                 documents.lock().unwrap().remove(&doc.key);
+                doc.tooltip.dismiss();
                 doc.window.close();
             }
             !closing

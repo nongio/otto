@@ -54,6 +54,14 @@ RGBx within the host's limits as *ranges*, so `videoscale` keeps the aspect
 ratio and never scales up. The file is opened as
 `file:///proc/self/fd/3`: the worker never learns a path.
 
+A camera (`Player::open_camera`) puts something else on 3 and passes
+`--camera pipewire` or `--camera device`. For PipeWire, 3 is the connection
+the camera portal's `OpenPipeWireRemote` hands back, and the pipeline is
+`pipewiresrc fd=3`; for a device, it is a V4L2 node the host opened, read as
+`v4l2src device=/proc/self/fd/3`. Either goes through `decodebin` into the
+same sink with `sync=false`, and straight to playing: a camera has no
+preroll and no end. `capture_devices` lists the nodes that capture video.
+
 ## Containment
 
 The worker contains itself after exec (`contain()` in the worker binary):

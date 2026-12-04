@@ -38,6 +38,7 @@ pub mod login1;
 pub mod networkmanager;
 pub mod polkit;
 pub mod portal_access;
+pub mod portal_camera;
 pub mod portal_settings;
 pub mod status_notifier_item;
 pub mod upower;

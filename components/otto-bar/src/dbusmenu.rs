@@ -343,42 +343,10 @@ fn prop_shortcut(props: &HashMap<String, OwnedValue>, key: &str) -> Option<Strin
     format_shortcut(&combo)
 }
 
-/// `["Control", "Shift", "t"]` → `⌃⇧T`, modifiers in the conventional
-/// ⌃⌥⇧⌘ order whatever order the app listed them in.
+/// `["Control", "Shift", "t"]` → `⌃⇧T`, in the glyphs Otto's own menus
+/// and tooltips use: see [`otto_kit::app_menu::Shortcut::glyphs`].
 fn format_shortcut(combo: &[String]) -> Option<String> {
-    let (key, modifiers) = combo.split_last()?;
-    let mut out = String::new();
-    for (name, glyph) in [
-        ("Control", "⌃"),
-        ("Alt", "⌥"),
-        ("Shift", "⇧"),
-        ("Super", "⌘"),
-    ] {
-        if modifiers.iter().any(|m| m == name) {
-            out.push_str(glyph);
-        }
-    }
-    let key = match key.as_str() {
-        "\u{1b}" | "Escape" => "⎋".to_string(),
-        "\u{7f}" | "Delete" => "⌦".to_string(),
-        "BackSpace" | "\u{8}" => "⌫".to_string(),
-        "Return" | "\r" => "↩".to_string(),
-        "Tab" | "\t" => "⇥".to_string(),
-        "space" | " " => "Space".to_string(),
-        "Left" => "←".to_string(),
-        "Right" => "→".to_string(),
-        "Up" => "↑".to_string(),
-        "Down" => "↓".to_string(),
-        "Page_Up" | "Prior" => "⇞".to_string(),
-        "Page_Down" | "Next" => "⇟".to_string(),
-        "plus" => "+".to_string(),
-        "minus" => "-".to_string(),
-        "slash" => "/".to_string(),
-        "" => return None,
-        other => other.to_uppercase(),
-    };
-    out.push_str(&key);
-    Some(out)
+    otto_kit::app_menu::Shortcut::from_dbusmenu(combo).map(|shortcut| shortcut.glyphs())
 }
 
 /// Parse `icon-data` property: `a(iiay)` — array of (width, height, ARGB32 bytes).

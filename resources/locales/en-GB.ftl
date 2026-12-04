@@ -2164,8 +2164,9 @@ studio-undo = Undo
 studio-redo = Redo
 studio-copy = Copy
 studio-select-all = Select All
-# The pen: a press on the document draws a mark.
-studio-pen = Pen
+# The pen for pointing things out to the agent: a press on the document
+# draws a mark the agent reads.
+studio-pen = Point Out to Agent
 # Toggle: whether the marks show over the document.
 studio-show-marks = Show Marks
 # Takes away the person's last mark not yet sent.
@@ -2240,6 +2241,44 @@ studio-signature-hint = Sign above the line
 studio-signature-clear = Clear
 studio-signature-cancel = Cancel
 studio-signature-done = Done
+# The Markup menu: the strip's tools, each picked as a click on it would.
+studio-menu-markup = Markup
+studio-markup-select = Select
+studio-markup-highlight = Highlight
+studio-markup-underline = Underline
+studio-markup-strike-out = Strike Out
+studio-markup-draw = Draw
+studio-markup-text = Text
+studio-markup-signature = Signature
+# The Markup menu's signature commands, also under the strip's signature button.
+studio-new-signature = Draw New Signature…
+studio-signature-from-photo = Take a Photo…
+studio-manage-signatures = Manage Signatures…
+# A kept signature in the signature button's menu, for a screen reader; the
+# menu draws the signature itself. $number counts from 1.
+studio-signature-row = Signature { $number }
+# The card that takes a signature from the camera or a picture.
+studio-photo-title = Signature from a photo
+studio-photo-hint = Sign on plain paper and hold it up to the camera.
+# Said where the camera shows, while there is no picture yet.
+studio-photo-asking = Asking for the camera…
+studio-photo-starting = Starting the camera…
+studio-photo-no-camera = No camera found
+studio-photo-refused = Studio isn't allowed to use the camera
+studio-photo-failed = The camera stopped working
+studio-photo-picture-failed = That picture couldn't be opened
+# Where the signature found in the picture shows, before there is one.
+studio-photo-result-empty = Your signature shows up here
+# The slider for how dark ink has to be to count as the signature.
+studio-photo-contrast = Contrast
+studio-photo-choose = Choose a Picture…
+studio-photo-use = Use
+# The title of the dialog that asks for a picture of a signature.
+studio-photo-open-title = Choose a Picture of Your Signature
+# The card listing the kept signatures, each with a button to delete it.
+studio-manage-title = Your signatures
+studio-manage-empty = No signatures yet
+studio-manage-delete = Delete
 
 ## Preview — chat
 

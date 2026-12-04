@@ -6,6 +6,7 @@
 # Names Otto asks the icon theme for come first, under the freedesktop name
 # so a lookup finds them unchanged; glyphs Otto draws itself use otto-*.
 # Bold is kept where a control shows a pressed or active state.
+# A Solar name starting with @ is Otto's own drawing, in resources/icons/own.
 
 # Studio toolbar
 zoom-out-symbolic           magnifier-zoom-out
@@ -23,7 +24,10 @@ otto-chat-symbolic          chat-round-dots         linear bold
 otto-mark-symbolic          cursor                  linear bold
 otto-show-marks-symbolic    eye                     linear bold
 otto-pen-symbolic           pen                     linear bold
-otto-highlight-symbolic     paint-brush             linear bold
+# The pen for marks the agent reads: Solar's pen with a sparkle.
+otto-agent-pen-symbolic     @pen-sparkle            linear bold
+# A chisel-tip highlighter; Solar has none.
+otto-highlight-symbolic     @highlighter            linear bold
 otto-markup-symbolic        pen-new-square          linear bold
 otto-underline-symbolic     text-underline          linear bold
 otto-strikeout-symbolic     text-cross              linear bold

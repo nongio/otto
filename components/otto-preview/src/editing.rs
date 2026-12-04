@@ -40,6 +40,7 @@ use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
 use crate::confirm::{Answer, Question};
 use crate::edit_queue::{Base, Failure, Job, Kind, Ledger, Outcome, Past, Queue};
 use crate::marks::Frame;
+use crate::signature::{Card, CardAction, Ink, Pad};
 use crate::viewer::{Stamp, Viewer};
 
 /// The markup strip's height, under the header.
@@ -61,11 +62,28 @@ const INK_WIDTH: f32 = 1.5;
 const TEXT_SIZE: f32 = 12.0;
 /// How wide a placed signature is, in PDF points.
 const SIGNATURE_W: f32 = 150.0;
+/// The room beside the signature tool's glyph for the arrow that says it
+/// opens a menu.
+const MENU_ARROW_W: f32 = 12.0;
 /// The tint over a field that can be filled, over the accent colour.
 const FIELD_ALPHA: u8 = 34;
 const FIELD_HOVER_ALPHA: u8 = 60;
 /// How far the pointer moves a press before it is a drag, in points.
 const DRAG_SLOP: f32 = 3.0;
+/// How far the selection outline stands off what it selects, in points on
+/// screen.
+const OUTLINE_GAP: f32 = 3.0;
+/// A resize handle's side, in points on screen whatever the zoom.
+const HANDLE: f32 = 8.0;
+/// How far from a handle's centre a press still takes it, in points on
+/// screen: a little past the handle, so it is easy to hit.
+const HANDLE_REACH: f32 = 7.0;
+/// The shortest side a resize leaves, in PDF points: still big enough to
+/// see and to take hold of again.
+const MIN_SIDE: f32 = 12.0;
+/// The longest side a resize makes, in PDF points: past any real page
+/// (the largest is 14 400 points), well inside [`otto_pdf::MAX_COORD`].
+const MAX_SIDE: f32 = 20_000.0;
 
 /// One line of marked text: its corners, as [`otto_pdf::AnnotKind::Markup`]
 /// orders them.
@@ -154,9 +172,17 @@ impl StripLayout {
         }
         self.delete.contains(at).then_some(StripHit::Delete)
     }
+
+    /// Whether the colours end clear of the bin.
+    fn fits(&self) -> bool {
+        self.colors
+            .last()
+            .is_none_or(|(_, swatch)| swatch.right < self.delete.left)
+    }
 }
 
-/// Lay the strip out under the header, `top` being the header's bottom.
+/// Lay the strip out under the header from the window's leading edge to
+/// `width`, `top` being the header's bottom.
 pub fn strip_layout(width: f32, top: f32) -> StripLayout {
     let rect = Rect::from_xywh(0.0, top, width, STRIP_H);
     let y = top + (STRIP_H - BUTTON) / 2.0;
@@ -168,8 +194,14 @@ pub fn strip_layout(width: f32, top: f32) -> StripLayout {
         if index == 1 {
             seams.push(x);
         }
-        tools.push((tool, Rect::from_xywh(x, y, BUTTON, BUTTON)));
-        x += BUTTON;
+        // The signature's button opens a menu, and has room for its arrow.
+        let width = if tool == MarkupTool::Signature {
+            BUTTON + MENU_ARROW_W
+        } else {
+            BUTTON
+        };
+        tools.push((tool, Rect::from_xywh(x, y, width, BUTTON)));
+        x += width;
     }
     let group = crate::chrome::Group {
         rect: Rect::from_ltrb(STRIP_EDGE, y, x, y + BUTTON),
@@ -227,6 +259,85 @@ pub struct Settling {
     pub text: String,
 }
 
+/// A corner of a selection, where a resize handle sits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Corner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl Corner {
+    const ALL: [Self; 4] = [
+        Self::TopLeft,
+        Self::TopRight,
+        Self::BottomLeft,
+        Self::BottomRight,
+    ];
+
+    fn right(self) -> bool {
+        matches!(self, Self::TopRight | Self::BottomRight)
+    }
+
+    fn bottom(self) -> bool {
+        matches!(self, Self::BottomLeft | Self::BottomRight)
+    }
+
+    /// Where it is on `rect`.
+    fn of(self, rect: otto_pdf::Rect) -> (f32, f32) {
+        (
+            if self.right() { rect.right } else { rect.left },
+            if self.bottom() { rect.bottom } else { rect.top },
+        )
+    }
+
+    /// The same corner of a screen rect.
+    fn on_screen(self, rect: Rect) -> Point {
+        Point::new(
+            if self.right() { rect.right } else { rect.left },
+            if self.bottom() { rect.bottom } else { rect.top },
+        )
+    }
+
+    /// The cursor over its handle: the diagonal it pulls along.
+    fn cursor(self) -> CursorShape {
+        match self {
+            Self::TopLeft | Self::BottomRight => CursorShape::NwseResize,
+            Self::TopRight | Self::BottomLeft => CursorShape::NeswResize,
+        }
+    }
+}
+
+/// `rect` resized by pulling its `corner` to `to`, the opposite corner
+/// staying put. It keeps its shape, so a signature never stretches, and its
+/// shortest side stays at least [`MIN_SIDE`] (or what it was, when smaller).
+fn resized(rect: otto_pdf::Rect, corner: Corner, to: (f32, f32)) -> otto_pdf::Rect {
+    let (w, h) = (rect.width().max(0.01), rect.height().max(0.01));
+    let anchor = Corner::of(
+        match corner {
+            Corner::TopLeft => Corner::BottomRight,
+            Corner::TopRight => Corner::BottomLeft,
+            Corner::BottomLeft => Corner::TopRight,
+            Corner::BottomRight => Corner::TopLeft,
+        },
+        rect,
+    );
+    let (sign_x, sign_y) = (
+        if corner.right() { 1.0 } else { -1.0 },
+        if corner.bottom() { 1.0 } else { -1.0 },
+    );
+    let (dx, dy) = ((to.0 - anchor.0) * sign_x, (to.1 - anchor.1) * sign_y);
+    // The pointer projected onto the diagonal: how far along it the corner
+    // is pulled.
+    let scale = (dx * w + dy * h) / (w * w + h * h);
+    let least = (MIN_SIDE / w.min(h)).min(1.0);
+    let most = MAX_SIDE / w.max(h);
+    let scale = scale.clamp(least, most.max(least));
+    let (x, y) = (anchor.0 + w * scale * sign_x, anchor.1 + h * scale * sign_y);
+    otto_pdf::Rect::new(anchor.0, anchor.1, x, y)
+}
+
 /// A press on the page being followed.
 #[derive(Debug, Clone)]
 enum Gesture {
@@ -244,6 +355,18 @@ enum Gesture {
         from: (f32, f32),
         to: (f32, f32),
         moved: bool,
+        base: Base,
+    },
+    /// An annotation's corner being pulled: `rect` is where it would go,
+    /// in the page's points; `grip` is from the pointer to the corner, so
+    /// the corner doesn't jump to the pointer.
+    Resize {
+        id: AnnotId,
+        frame: Frame,
+        corner: Corner,
+        grip: (f32, f32),
+        original: otto_pdf::Rect,
+        rect: otto_pdf::Rect,
         base: Base,
     },
 }
@@ -274,6 +397,13 @@ pub struct Editing {
     choosing: Option<Base>,
     /// Jobs sent and not yet finished.
     pub busy: usize,
+    /// How many jobs have been sent, and how many have finished: the
+    /// queue runs them in order, so the job sent `n`th is the `n`th done.
+    sent: u64,
+    done: u64,
+    /// A signature being placed, as the job that adds it and its page: once
+    /// that job is done, what it added is selected.
+    select_added: Option<(u64, usize)>,
     /// Of those, the ones that change the document: edits, undos, redos.
     changing: usize,
     /// How many edits Undo and Redo have to step through, as of the last
@@ -336,6 +466,9 @@ impl Editing {
             gesture: None,
             choosing: None,
             busy: 0,
+            sent: 0,
+            done: 0,
+            select_added: None,
             changing: 0,
             saved: stamp,
             undo: 0,
@@ -443,6 +576,11 @@ fn to_screen_rect(frame: &Frame, rect: otto_pdf::Rect) -> Rect {
     Rect::from_ltrb(a.x, a.y, b.x, b.y)
 }
 
+/// The selection outline around `rect`, on screen.
+fn outline_rect(frame: &Frame, rect: otto_pdf::Rect) -> Rect {
+    to_screen_rect(frame, rect).with_outset((OUTLINE_GAP, OUTLINE_GAP))
+}
+
 fn color_of(rgb: Rgb) -> Color {
     let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
     Color::from_rgb(channel(rgb.0), channel(rgb.1), channel(rgb.2))
@@ -501,11 +639,17 @@ impl Viewer {
         self.editing.is_some()
     }
 
-    /// The markup strip, when it shows.
+    /// The markup strip, when it shows: over the document's column, ending
+    /// where the header's document tools do, or across the whole window
+    /// while the chat is closed or the column is too narrow for it.
     pub fn strip(&self) -> Option<StripLayout> {
         self.markup?;
         let top = crate::chrome::HEADER_H;
-        Some(strip_layout(self.size.0, top))
+        let docked = self
+            .chat_rect()
+            .map(|panel| strip_layout(panel.left, top))
+            .filter(StripLayout::fits);
+        Some(docked.unwrap_or_else(|| strip_layout(self.size.0, top)))
     }
 
     /// Show or hide the markup strip.
@@ -533,8 +677,81 @@ impl Viewer {
         if tool.on_words() && self.session.selection.is_some() {
             self.markup_selection();
         }
-        if tool == MarkupTool::Signature && crate::signature::load().is_none() {
-            self.signature_pad = Some(crate::signature::Pad::default());
+        if tool == MarkupTool::Signature {
+            self.signatures.reload();
+            if self.signatures.is_empty() {
+                self.signature_card = Some(Card::Pad(Pad::default()));
+            }
+        }
+        self.dirty = true;
+    }
+
+    /// Put a signature card up over the window.
+    fn open_card(&mut self, card: Card) {
+        if !self.editable() {
+            return;
+        }
+        self.commit_editor();
+        self.signature_card = Some(card);
+        self.dirty = true;
+    }
+
+    /// Open the pad to draw a new signature, kept beside the others.
+    pub fn new_signature(&mut self) {
+        self.open_card(Card::Pad(Pad::default()));
+    }
+
+    /// Open the card that takes a signature from the camera, and ask for
+    /// the camera.
+    pub fn signature_from_photo(&mut self) {
+        self.open_card(Card::Photo(crate::signature::Photo::new()));
+        self.wants_camera = self.signature_card.is_some();
+    }
+
+    /// Open the list of kept signatures, to delete one.
+    pub fn manage_signatures(&mut self) {
+        self.signatures.reload();
+        self.open_card(Card::Manage(crate::signature::Manage::default()));
+    }
+
+    /// Make the kept signature `id` the one placed, and pick the tool.
+    pub fn choose_signature(&mut self, id: &str) {
+        if let Err(err) = self.signatures.choose(id) {
+            tracing::warn!(%err, "could not remember the signature chosen");
+        }
+        if self.markup.is_none() {
+            self.toggle_markup();
+        }
+        self.pick_tool(MarkupTool::Signature);
+    }
+
+    /// Do what a signature card asked: keep a new signature, delete one,
+    /// ask for a picture, or put the card away.
+    pub fn card_action(&mut self, action: CardAction) {
+        match action {
+            CardAction::None => {}
+            CardAction::Close => {
+                self.signature_card = None;
+                if self.signatures.is_empty() && self.markup == Some(MarkupTool::Signature) {
+                    self.markup = Some(MarkupTool::Select);
+                }
+            }
+            CardAction::Keep(ink) => {
+                if let Err(err) = self.signatures.add(ink) {
+                    tracing::warn!(%err, "could not keep the signature");
+                }
+                self.signature_card = None;
+                if self.markup.is_none() {
+                    self.toggle_markup();
+                }
+                self.markup = Some(MarkupTool::Signature);
+            }
+            CardAction::Delete(id) => {
+                if let Err(err) = self.signatures.remove(&id) {
+                    tracing::warn!(%err, "could not delete the signature");
+                }
+            }
+            CardAction::ChoosePicture => self.wants_picture = true,
         }
         self.dirty = true;
     }
@@ -545,6 +762,19 @@ impl Viewer {
             return false;
         };
         match strip.hit(at) {
+            // With signatures kept, the signature's button lists them.
+            Some(StripHit::Tool(MarkupTool::Signature)) => {
+                self.signatures.reload();
+                if self.signatures.is_empty() {
+                    self.pick_tool(MarkupTool::Signature);
+                } else {
+                    self.signature_menu = strip
+                        .tools
+                        .iter()
+                        .find(|(tool, _)| *tool == MarkupTool::Signature)
+                        .map(|(_, rect)| *rect);
+                }
+            }
             Some(StripHit::Tool(tool)) => self.pick_tool(tool),
             Some(StripHit::Color(index)) => {
                 self.ink = index;
@@ -604,6 +834,7 @@ impl Viewer {
             tracing::warn!(path = %self.path.display(), "the document's queue has stopped");
             return false;
         }
+        editing.sent += 1;
         editing.unsaved |= changes;
         self.dirty = true;
         true
@@ -740,6 +971,14 @@ impl Viewer {
             return;
         }
         editing.busy = editing.busy.saturating_sub(1);
+        editing.done += 1;
+        let placed = editing
+            .select_added
+            .filter(|(job, _)| *job == editing.done)
+            .map(|(_, page)| page);
+        if placed.is_some() {
+            editing.select_added = None;
+        }
         if outcome.kind.changes() {
             editing.changing = editing.changing.saturating_sub(1);
         }
@@ -766,6 +1005,18 @@ impl Viewer {
         });
         if renumbered {
             editing.hovered = None;
+        }
+        // A signature just placed: an annotation added goes at the end of
+        // its page's list.
+        if let (Some(page), Ok(())) = (placed, &outcome.result) {
+            if let Some(added) = editing
+                .snapshot
+                .annotations
+                .iter()
+                .rfind(|annotation| annotation.id.page == page && annotation.editable)
+            {
+                editing.selected = Some(added.id);
+            }
         }
         if let Err(err) = &outcome.result {
             editing.settling.clear();
@@ -945,6 +1196,22 @@ impl Viewer {
             }
             _ => {}
         }
+        // A handle of what is selected, ahead of anything under it.
+        if let Some((corner, annotation)) = self.handle_at(at) {
+            let editing = self.editing.as_mut().expect("checked above");
+            let at_corner = corner.of(annotation.rect);
+            editing.gesture = Some(Gesture::Resize {
+                id: annotation.id,
+                frame,
+                corner,
+                grip: (at_corner.0 - point.0, at_corner.1 - point.1),
+                original: annotation.rect,
+                rect: annotation.rect,
+                base: editing.base(),
+            });
+            self.dirty = true;
+            return true;
+        }
         // The form, whatever the tool: it is the document's own interface.
         let field = self
             .editing
@@ -999,6 +1266,29 @@ impl Viewer {
             }
         }
         false
+    }
+
+    /// The resize handle under a window point, with what it resizes: the
+    /// selected annotation, when the selection tool is in hand and it can be
+    /// resized.
+    fn handle_at(&self, at: Point) -> Option<(Corner, otto_pdf::Annotation)> {
+        if self.markup != Some(MarkupTool::Select) {
+            return None;
+        }
+        let editing = self.editing.as_ref()?;
+        let annotation = editing.snapshot.annotation(editing.selected?)?;
+        if !annotation.resizable() {
+            return None;
+        }
+        let frame = self.frame_of(annotation.id.page)?;
+        let outline = outline_rect(&frame, annotation.rect);
+        Corner::ALL
+            .into_iter()
+            .find(|corner| {
+                let centre = corner.on_screen(outline);
+                (at.x - centre.x).abs() <= HANDLE_REACH && (at.y - centre.y).abs() <= HANDLE_REACH
+            })
+            .map(|corner| (corner, annotation.clone()))
     }
 
     /// A press on a field: type into it, tick it, or open its list.
@@ -1318,6 +1608,20 @@ impl Viewer {
                 self.dirty = true;
                 true
             }
+            Some(Gesture::Resize {
+                frame,
+                corner,
+                grip,
+                original,
+                rect,
+                ..
+            }) => {
+                let point = frame.to_document(at);
+                let to = (point.0 + grip.0, point.1 + grip.1);
+                *rect = resized(*original, *corner, to);
+                self.dirty = true;
+                true
+            }
             None => false,
         }
     }
@@ -1393,6 +1697,24 @@ impl Viewer {
                     );
                 }
             }
+            Some(Gesture::Resize {
+                id,
+                original,
+                rect,
+                base,
+                ..
+            }) => {
+                if rect != original {
+                    self.submit_on(
+                        vec![Edit::Resize {
+                            annotation: id,
+                            rect,
+                        }],
+                        base,
+                        None,
+                    );
+                }
+            }
             None => {
                 if self.markup.is_some_and(MarkupTool::on_words)
                     && !self.session.selecting
@@ -1456,11 +1778,20 @@ impl Viewer {
         self.submit(edits);
     }
 
+    /// The signature to place: the one used last. With none kept, the pad
+    /// opens to draw one.
+    fn signature_to_place(&mut self) -> Option<Ink> {
+        let ink = self.signatures.current().map(|saved| saved.ink.clone());
+        if ink.is_none() {
+            self.signature_card = Some(Card::Pad(Pad::default()));
+            self.dirty = true;
+        }
+        ink
+    }
+
     /// Place the person's signature centred on a point of page `page`.
     fn place_signature(&mut self, page: usize, at: (f32, f32)) {
-        let Some(signature) = crate::signature::load() else {
-            self.signature_pad = Some(crate::signature::Pad::default());
-            self.dirty = true;
+        let Some(signature) = self.signature_to_place() else {
             return;
         };
         let height = SIGNATURE_W / signature.aspect().max(0.1);
@@ -1475,23 +1806,64 @@ impl Viewer {
 
     /// Place the person's signature fitted into `rect` on page `page`.
     fn place_signature_in(&mut self, page: usize, rect: otto_pdf::Rect) {
-        let Some(signature) = crate::signature::load() else {
-            self.signature_pad = Some(crate::signature::Pad::default());
-            self.dirty = true;
+        let Some(signature) = self.signature_to_place() else {
             return;
         };
-        let strokes = signature.fitted(rect);
-        if strokes.is_empty() {
+        let annotation = match signature {
+            Ink::Strokes(signature) => {
+                let strokes = signature.fitted(rect);
+                if strokes.is_empty() {
+                    return;
+                }
+                NewAnnotation::Ink {
+                    strokes,
+                    width: INK_WIDTH,
+                    color: crate::signature::DRAWN_INK,
+                }
+            }
+            Ink::Picture(picture) => {
+                // Fitted into the box, keeping its shape, centred.
+                let aspect = picture.pixels.width as f32 / picture.pixels.height.max(1) as f32;
+                let (w, h) = if rect.width() / rect.height().max(0.1) > aspect {
+                    (rect.height() * aspect, rect.height())
+                } else {
+                    (rect.width(), rect.width() / aspect)
+                };
+                let (cx, cy) = (
+                    (rect.left + rect.right) / 2.0,
+                    (rect.top + rect.bottom) / 2.0,
+                );
+                NewAnnotation::Image {
+                    rect: otto_pdf::Rect::new(
+                        cx - w / 2.0,
+                        cy - h / 2.0,
+                        cx + w / 2.0,
+                        cy + h / 2.0,
+                    ),
+                    width: picture.pixels.width,
+                    height: picture.pixels.height,
+                    rgba: picture.pixels.rgba.clone(),
+                }
+            }
+        };
+        let Some(base) = self.editing.as_ref().map(Editing::base) else {
+            return;
+        };
+        if !self.submit_on(vec![Edit::Add { page, annotation }], base, None) {
             return;
         }
-        self.submit(vec![Edit::Add {
-            page,
-            annotation: NewAnnotation::Ink {
-                strokes,
-                width: INK_WIDTH,
-                color: Rgb(0.07, 0.12, 0.35),
-            },
-        }]);
+        // One signature a click: the tool goes back to selecting, and the
+        // signature placed is selected once it is on the page, to be moved
+        // or resized.
+        if self.markup.is_none() {
+            self.toggle_markup();
+        }
+        self.markup = Some(MarkupTool::Select);
+        if let Some(editing) = &mut self.editing {
+            editing.selected = None;
+            editing.select_added = Some((editing.sent, page));
+        }
+        self.dirty = true;
     }
 
     /// Delete the selected annotation.
@@ -1659,8 +2031,13 @@ impl Viewer {
                 return Some(CursorShape::Text);
             }
         }
-        if let Some(Gesture::Move { .. }) = editing.gesture {
-            return Some(CursorShape::Grabbing);
+        match editing.gesture {
+            Some(Gesture::Move { .. }) => return Some(CursorShape::Grabbing),
+            Some(Gesture::Resize { corner, .. }) => return Some(corner.cursor()),
+            _ => {}
+        }
+        if let Some((corner, _)) = self.handle_at(at) {
+            return Some(corner.cursor());
         }
         match self.markup {
             Some(MarkupTool::Draw) | Some(MarkupTool::Signature) => {
@@ -1798,11 +2175,14 @@ pub fn draw(canvas: &Canvas, viewer: &Viewer, frames: &[Frame], theme: &Theme) {
         if let (Some(annotation), Some(frame)) =
             (editing.snapshot.annotation(id), frame_of(id.page))
         {
-            let mut rect = annotation.rect;
-            if let Some(Gesture::Move { from, to, .. }) = &editing.gesture {
-                rect = rect.translate(to.0 - from.0, to.1 - from.1);
-            }
-            let screen = to_screen_rect(frame, rect).with_outset((3.0, 3.0));
+            let rect = match &editing.gesture {
+                Some(Gesture::Move { from, to, .. }) => {
+                    annotation.rect.translate(to.0 - from.0, to.1 - from.1)
+                }
+                Some(Gesture::Resize { rect, .. }) => *rect,
+                None | Some(Gesture::Stroke { .. }) => annotation.rect,
+            };
+            let screen = outline_rect(frame, rect);
             paint.set_style(PaintStyle::Fill);
             paint.set_color(theme.accent.with_a(26));
             canvas.draw_rrect(RRect::new_rect_xy(screen, 3.0, 3.0), &paint);
@@ -1810,6 +2190,24 @@ pub fn draw(canvas: &Canvas, viewer: &Viewer, frames: &[Frame], theme: &Theme) {
             paint.set_stroke_width(1.5);
             paint.set_color(theme.accent);
             canvas.draw_rrect(RRect::new_rect_xy(screen, 3.0, 3.0), &paint);
+            if annotation.resizable() && viewer.markup == Some(MarkupTool::Select) {
+                for corner in Corner::ALL {
+                    let centre = corner.on_screen(screen);
+                    let handle = Rect::from_xywh(
+                        centre.x - HANDLE / 2.0,
+                        centre.y - HANDLE / 2.0,
+                        HANDLE,
+                        HANDLE,
+                    );
+                    let handle = RRect::new_rect_xy(handle, 2.0, 2.0);
+                    paint.set_style(PaintStyle::Fill);
+                    paint.set_color(Color::WHITE);
+                    canvas.draw_rrect(handle, &paint);
+                    paint.set_style(PaintStyle::Stroke);
+                    paint.set_color(theme.accent);
+                    canvas.draw_rrect(handle, &paint);
+                }
+            }
         }
     }
 
@@ -1883,14 +2281,23 @@ pub fn draw_strip(canvas: &Canvas, viewer: &Viewer, theme: &Theme, ground: Color
             on: viewer.markup == Some(*tool),
         };
         draw_button(canvas, theme, *rect, state);
+        let glyph = Rect::from_xywh(rect.left, rect.top, BUTTON, BUTTON);
         draw_tool_glyph(
             canvas,
             *tool,
-            *rect,
+            glyph,
             state.ink(theme),
             color_of(COLORS[viewer.ink]),
             state.on,
         );
+        if *tool == MarkupTool::Signature {
+            otto_kit::components::dropdown::field::draw_indicator(
+                canvas,
+                Point::new(rect.right - MENU_ARROW_W / 2.0 - 3.0, rect.center_y()),
+                otto_kit::components::dropdown::Placement::Below,
+                state.ink(theme),
+            );
+        }
     }
     for (index, rect) in &strip.colors {
         let center = (rect.center_x(), rect.center_y());
@@ -2138,6 +2545,27 @@ mod tests {
         let narrow = strip_layout(crate::app::MIN_W, 80.0);
         let last = narrow.colors.last().unwrap().1;
         assert!(last.right < narrow.delete.left);
+    }
+
+    #[test]
+    fn a_resize_keeps_the_shape_and_the_far_corner() {
+        let rect = otto_pdf::Rect::new(100.0, 100.0, 250.0, 150.0);
+        // Pulled out past the bottom-right corner, off the diagonal.
+        let bigger = resized(rect, Corner::BottomRight, (400.0, 180.0));
+        assert_eq!((bigger.left, bigger.top), (100.0, 100.0));
+        assert!(bigger.width() > rect.width());
+        let aspect = |r: otto_pdf::Rect| r.width() / r.height();
+        assert!((aspect(bigger) - aspect(rect)).abs() < 1e-3);
+        // The top-left corner pulled in past the far one: as small as it
+        // goes, against the bottom-right corner.
+        let smallest = resized(rect, Corner::TopLeft, (400.0, 400.0));
+        assert_eq!((smallest.right, smallest.bottom), (250.0, 150.0));
+        assert!((smallest.height() - MIN_SIDE).abs() < 1e-3);
+        assert!((aspect(smallest) - aspect(rect)).abs() < 1e-3);
+        // Something already smaller than that isn't made to grow.
+        let dot = otto_pdf::Rect::new(10.0, 10.0, 14.0, 12.0);
+        let same = resized(dot, Corner::TopRight, (14.0, 10.0));
+        assert!((same.width() - dot.width()).abs() < 1e-3);
     }
 
     #[test]

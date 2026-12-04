@@ -1,6 +1,6 @@
 # otto-pdf
 
-Editing a PDF in place: reading a document's form fields and annotations in the page's own coordinates, applying edits (a field's value, an annotation added, moved, recoloured or removed), and saving them over the file. A viewer that has already drawn a page uses it to put controls over the page and write back what the person did with them. The work is PDFium's.
+Editing a PDF in place: reading a document's form fields and annotations in the page's own coordinates, applying edits (a field's value, an annotation added, moved, resized, recoloured or removed), and saving them over the file. A viewer that has already drawn a page uses it to put controls over the page and write back what the person did with them. The work is PDFium's.
 
 - **Layer:** service. Used by `otto-preview`.
 

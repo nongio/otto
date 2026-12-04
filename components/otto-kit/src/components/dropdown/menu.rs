@@ -649,6 +649,87 @@ impl DropdownMenu {
         menu.show(parent_xdg, &positioner, serial);
         true
     }
+
+    /// Open a menu of `items` under `button`: a pop-up button whose rows are
+    /// its own (pictures, toggles, separators, commands) rather than a list
+    /// of values to choose one of.
+    ///
+    /// The menu's leading edge lines up with the button's, the way a
+    /// toolbar's menus hang, and it slides or flips to stay on screen. The
+    /// rules of [`open`](Self::open) hold: a press on the button while its
+    /// menu is up closes it, and any other dropdown's menu goes first.
+    /// `on_pick` fires with the action id of the row chosen; `on_dismiss`
+    /// when the menu closes with nothing chosen.
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_items<S, D>(
+        &self,
+        parent_xdg: &xdg_surface::XdgSurface,
+        button: Rect,
+        serial: u32,
+        items: Vec<MenuItem>,
+        on_pick: S,
+        on_dismiss: D,
+    ) -> bool
+    where
+        S: Fn(&str) + 'static,
+        D: Fn() + 'static,
+    {
+        if items.is_empty() {
+            return false;
+        }
+        if self.is_open() {
+            self.close();
+            return false;
+        }
+        let previous = LAST_OPENED.with(|last| last.borrow_mut().replace(self.menu.clone()));
+        if let Some(other) = previous {
+            if !Rc::ptr_eq(other.state(), self.menu.state()) && other.is_visible() {
+                other.hide();
+            }
+        }
+        self.options.borrow_mut().clear();
+        *self.typeahead.borrow_mut() = None;
+
+        let menu = &self.menu;
+        let style = ContextMenuStyle::default()
+            .with_min_width(button.width().max(1.0))
+            .with_max_height(MAX_HEIGHT);
+        menu.clone().with_style(style.clone());
+        {
+            let mut state = menu.state().borrow_mut();
+            state.set_items(items);
+            let overflow = crate::components::context_menu::ContextMenuRenderer::overflow(
+                state.items(),
+                &style,
+            );
+            state.set_scroll(0.0, overflow);
+        }
+        menu.clone()
+            .on_item_click(move |action_id| on_pick(action_id));
+        menu.clone().on_close(on_dismiss);
+
+        let Ok(positioner) = XdgPositioner::new(AppContext::xdg_shell_state()) else {
+            return false;
+        };
+        let (menu_w, menu_h) = menu.get_size_at_depth(0);
+        positioner.set_size(menu_w as i32, menu_h as i32);
+        positioner.set_anchor_rect(
+            button.left as i32,
+            button.top as i32,
+            button.width().max(1.0) as i32,
+            button.height().max(1.0) as i32,
+        );
+        positioner.set_anchor(xdg_positioner::Anchor::BottomLeft);
+        positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
+        positioner.set_offset(0, MENU_GAP);
+        positioner.set_constraint_adjustment(
+            xdg_positioner::ConstraintAdjustment::SlideX
+                | xdg_positioner::ConstraintAdjustment::SlideY
+                | xdg_positioner::ConstraintAdjustment::FlipY,
+        );
+        menu.show(parent_xdg, &positioner, serial);
+        true
+    }
 }
 
 #[cfg(test)]

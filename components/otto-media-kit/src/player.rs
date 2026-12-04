@@ -12,7 +12,7 @@
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -126,6 +126,102 @@ struct Shared {
     wake: Box<dyn Fn() + Send + Sync>,
 }
 
+/// A camera to show live, opened by the host so the worker never looks
+/// for one itself.
+#[derive(Debug)]
+pub enum Camera {
+    /// A PipeWire connection from the desktop portal's camera interface,
+    /// which shows the cameras and nothing else.
+    PipeWire(OwnedFd),
+    /// A V4L2 capture device, such as one of [`capture_devices`].
+    Device(File),
+}
+
+/// The V4L2 devices that capture video, in order of their names, opened for
+/// [`Camera::Device`]. For when the desktop portal has no camera to offer.
+pub fn capture_devices() -> Vec<File> {
+    let Ok(entries) = std::fs::read_dir("/dev") else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_prefix("video"))
+                .is_some_and(|number| number.parse::<u32>().is_ok())
+        })
+        .collect();
+    paths.sort_by_key(|path| {
+        path.to_string_lossy()
+            .trim_start_matches("/dev/video")
+            .parse::<u32>()
+            .unwrap_or(u32::MAX)
+    });
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let device = File::options()
+                .read(true)
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+                .open(path)
+                .ok()?;
+            captures_video(&device).then_some(device)
+        })
+        .collect()
+}
+
+/// Whether the V4L2 `device` captures video, by `VIDIOC_QUERYCAP`.
+fn captures_video(device: &File) -> bool {
+    /// `struct v4l2_capability`, as `linux/videodev2.h` lays it out.
+    #[repr(C)]
+    struct Capability {
+        driver: [u8; 16],
+        card: [u8; 32],
+        bus_info: [u8; 32],
+        version: u32,
+        capabilities: u32,
+        device_caps: u32,
+        reserved: [u32; 3],
+    }
+    /// `_IOR('V', 0, struct v4l2_capability)`.
+    const VIDIOC_QUERYCAP: u64 =
+        (2 << 30) | ((std::mem::size_of::<Capability>() as u64) << 16) | ((b'V' as u64) << 8);
+    /// The device's own capabilities are in `device_caps`.
+    const CAP_DEVICE_CAPS: u32 = 0x8000_0000;
+    const CAP_VIDEO_CAPTURE: u32 = 0x0000_0001;
+
+    let mut capability = Capability {
+        driver: [0; 16],
+        card: [0; 32],
+        bus_info: [0; 32],
+        version: 0,
+        capabilities: 0,
+        device_caps: 0,
+        reserved: [0; 3],
+    };
+    // SAFETY: VIDIOC_QUERYCAP fills exactly a `v4l2_capability`, which
+    // `Capability` lays out, on a descriptor this process owns.
+    let done = unsafe {
+        libc::ioctl(
+            device.as_raw_fd(),
+            VIDIOC_QUERYCAP as _,
+            &mut capability as *mut Capability,
+        )
+    };
+    if done != 0 {
+        return false;
+    }
+    let caps = if capability.capabilities & CAP_DEVICE_CAPS != 0 {
+        capability.device_caps
+    } else {
+        capability.capabilities
+    };
+    caps & CAP_VIDEO_CAPTURE != 0
+}
+
 /// A playback in progress. Dropping it ends the worker.
 pub struct Player {
     child: Child,
@@ -188,7 +284,39 @@ impl Player {
                 "not a regular file",
             ));
         }
+        Self::spawn(file.into(), protocol::Source::File, options, wake)
+    }
 
+    /// Show `camera` live. Frames arrive as a video's do, with no duration
+    /// and no end; [`Options::autoplay`] and [`Options::video`] are ignored.
+    ///
+    /// # Errors
+    ///
+    /// When the worker cannot be found or started.
+    pub fn open_camera(
+        camera: Camera,
+        options: Options,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Player> {
+        let (fd, source) = match camera {
+            Camera::PipeWire(fd) => (fd, protocol::Source::PipeWire),
+            Camera::Device(file) => (file.into(), protocol::Source::Device),
+        };
+        let options = Options {
+            autoplay: true,
+            video: true,
+            ..options
+        };
+        Self::spawn(fd, source, options, wake)
+    }
+
+    /// Spawn the worker on `input`, put on its [`protocol::FILE_FD`].
+    fn spawn(
+        input: OwnedFd,
+        source: protocol::Source,
+        options: Options,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Player> {
         let ring = memfd("otto-media-frames")?;
         let executable = worker_executable()?;
 
@@ -199,6 +327,13 @@ impl Player {
             .arg("--max-height")
             .arg(options.max_height.to_string())
             .args((!options.video).then_some("--no-video"))
+            .args(
+                source
+                    .arg()
+                    .map(|value| [protocol::Source::FLAG, value])
+                    .into_iter()
+                    .flatten(),
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(if std::env::var_os("OTTO_MEDIA_TRACE").is_some() {
@@ -213,7 +348,7 @@ impl Player {
             }
         }
 
-        let file_fd = file.into_raw_fd();
+        let file_fd = input.into_raw_fd();
         let ring_fd = ring.as_raw_fd();
         // SAFETY: runs in the forked child between `fork` and `exec`; only
         // raw syscalls are made.
@@ -225,8 +360,8 @@ impl Player {
             });
         }
         let mut child = command.spawn()?;
-        // The parent's copy of the file is no longer needed; the ring stays
-        // open here, since the host maps it.
+        // The parent's copy of the input is no longer needed; the ring
+        // stays open here, since the host maps it.
         // SAFETY: `file_fd` was handed to us by `into_raw_fd` and is not
         // used again.
         unsafe { libc::close(file_fd) };

@@ -123,9 +123,74 @@ pub fn draw(canvas: &Canvas, rect: Rect, label: &str, button: PushButton, theme:
         .render(canvas);
 }
 
+/// A press on one of a row of buttons, followed to its release: the button
+/// acts on release over the one it was pressed on, and sliding off before
+/// letting go takes it back. `T` names the buttons; the caller hit-tests
+/// and hands over which one is under the pointer, if any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Press<T> {
+    held: Option<(T, bool)>,
+}
+
+impl<T> Default for Press<T> {
+    fn default() -> Self {
+        Self { held: None }
+    }
+}
+
+impl<T: Copy + PartialEq> Press<T> {
+    /// The pointer went down on `under`. Returns whether a button took it.
+    pub fn press(&mut self, under: Option<T>) -> bool {
+        self.held = under.map(|button| (button, true));
+        self.held.is_some()
+    }
+
+    /// The pointer moved over `under`. Returns whether the held button's
+    /// look changed, as it does when the pointer leaves it or comes back.
+    pub fn motion(&mut self, under: Option<T>) -> bool {
+        let Some((button, over)) = &mut self.held else {
+            return false;
+        };
+        let now = under == Some(*button);
+        std::mem::replace(over, now) != now
+    }
+
+    /// The pointer went up over `under`: the button that acts, if the press
+    /// began on it.
+    pub fn release(&mut self, under: Option<T>) -> Option<T> {
+        let (button, _) = self.held.take()?;
+        (under == Some(button)).then_some(button)
+    }
+
+    /// The button to draw held down: pressed, with the pointer still on it.
+    pub fn shown(&self) -> Option<T> {
+        self.held.and_then(|(button, over)| over.then_some(button))
+    }
+
+    /// Whether a press is being followed.
+    pub fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_press_acts_on_release_over_the_same_button_only() {
+        let mut press = Press::default();
+        assert!(!press.press(None));
+        assert!(press.press(Some(1)));
+        assert_eq!(press.shown(), Some(1));
+        assert!(press.motion(Some(2)));
+        assert_eq!(press.shown(), None);
+        assert_eq!(press.release(Some(2)), None);
+        press.press(Some(1));
+        assert!(!press.motion(Some(1)));
+        assert_eq!(press.release(Some(1)), Some(1));
+        assert!(!press.is_held());
+    }
 
     #[test]
     fn a_button_is_never_narrower_than_the_least_and_grows_with_its_label() {

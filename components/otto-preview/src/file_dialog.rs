@@ -1,6 +1,7 @@
 //! The file dialogs, through the desktop portal's `FileChooser`: Otto's own
 //! picker, the same door any application uses. One asks which file to open
-//! when Studio starts with none named; the other where to save a copy.
+//! when Studio starts with none named, one where to save a copy, and one
+//! for a picture of a signature.
 //!
 //! This module only says what each dialog offers; otto-kit's
 //! `portal_file_chooser` puts it up. The caller spawns the request, so the
@@ -82,6 +83,14 @@ pub fn open(title: &str, parent: &str) -> Request {
                 Rule::Mime("text/markdown".into()),
             ],
         )
+}
+
+/// The dialog asking for a picture of a signature, titled `title`.
+pub fn picture(title: &str) -> Request {
+    Request::open_file(title).filter(
+        otto_kit::t_owned!("studio-open-filter-pictures"),
+        &mime_rules(PICTURE_TYPES),
+    )
 }
 
 /// The dialog asking where to save a copy of `file`, titled `title`. It

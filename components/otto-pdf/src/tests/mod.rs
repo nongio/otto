@@ -1458,6 +1458,187 @@ fn a_page_draws_in_its_shape_with_unsaved_edits_on_it() {
     assert!(doc.render(9, 400).is_err());
 }
 
+#[test]
+fn ink_and_stamps_resize_into_a_rect_and_survive_a_save() {
+    if !pdfium() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("resize.pdf");
+    std::fs::write(&path, blank_pdf(600.0, 800.0)).unwrap();
+    let stroke = vec![(100.0, 100.0), (150.0, 130.0), (200.0, 110.0)];
+    let mut rgba = Vec::new();
+    for _ in 0..8 * 4 {
+        rgba.extend_from_slice(&[0, 120, 0, 255]);
+    }
+    let base = round_trip(
+        &path,
+        &[
+            Edit::Add {
+                page: 0,
+                annotation: NewAnnotation::Ink {
+                    strokes: vec![stroke.clone()],
+                    width: 2.0,
+                    color: Rgb(0.0, 0.0, 0.0),
+                },
+            },
+            Edit::Add {
+                page: 0,
+                annotation: NewAnnotation::Image {
+                    rect: Rect::new(100.0, 400.0, 180.0, 440.0),
+                    width: 8,
+                    height: 4,
+                    rgba,
+                },
+            },
+        ],
+    );
+    let of = |snap: &Snapshot, pick: fn(&AnnotKind) -> bool| -> Annotation {
+        snap.annotations
+            .iter()
+            .find(|annotation| pick(&annotation.kind))
+            .cloned()
+            .unwrap()
+    };
+    let ink = of(&base, |kind| matches!(kind, AnnotKind::Ink { .. }));
+    let stamp = of(&base, |kind| matches!(kind, AnnotKind::Stamp));
+    assert!(ink.resizable() && stamp.resizable());
+
+    // Twice the size, from the same top-left corner.
+    let doubled = |rect: Rect| {
+        Rect::new(
+            rect.left,
+            rect.top,
+            rect.left + rect.width() * 2.0,
+            rect.top + rect.height() * 2.0,
+        )
+    };
+    let (ink_rect, stamp_rect) = (doubled(ink.rect), doubled(stamp.rect));
+    let width = 600_u32;
+    let (_, before) = Document::open(path.clone(), None)
+        .unwrap()
+        .render(0, width)
+        .unwrap();
+    let resized = round_trip(
+        &path,
+        &[
+            Edit::Resize {
+                annotation: ink.id,
+                rect: ink_rect,
+            },
+            Edit::Resize {
+                annotation: stamp.id,
+                rect: stamp_rect,
+            },
+        ],
+    );
+    keep_sample(&path, "resized.pdf");
+
+    let got = of(&resized, |kind| matches!(kind, AnnotKind::Ink { .. }));
+    assert!(
+        near_rect(got.rect, ink_rect),
+        "{:?} for {ink_rect:?}",
+        got.rect
+    );
+    let AnnotKind::Ink {
+        strokes,
+        width: line,
+    } = &got.kind
+    else {
+        unreachable!()
+    };
+    assert!(near(*line, 4.0), "the line grows with the ink: {line}");
+    let (left, top) = (ink.rect.left, ink.rect.top);
+    for (got, want) in strokes[0].iter().zip(&stroke) {
+        let want = (left + (want.0 - left) * 2.0, top + (want.1 - top) * 2.0);
+        assert!(near(got.0, want.0) && near(got.1, want.1), "{strokes:?}");
+    }
+
+    let got = of(&resized, |kind| matches!(kind, AnnotKind::Stamp));
+    assert!(near_rect(got.rect, stamp_rect), "{:?}", got.rect);
+    // The picture fills the new rect: green where the page was white.
+    let (_, after) = Document::open(path.clone(), None)
+        .unwrap()
+        .render(0, width)
+        .unwrap();
+    let at = |pixels: &[u8], (x, y): (f32, f32)| {
+        let offset = (y as usize * width as usize + x as usize) * 4;
+        pixels[offset..offset + 4].to_vec()
+    };
+    let inside = (stamp_rect.right - 10.0, stamp_rect.bottom - 10.0);
+    assert_ne!(at(&before, inside), at(&after, inside));
+    assert_eq!(at(&after, inside)[..3], [0, 120, 0]);
+
+    // Marked text has no size of its own, and a rect needs an area.
+    let mut doc = Document::open(path.clone(), None).unwrap();
+    doc.apply(&[Edit::Add {
+        page: 0,
+        annotation: NewAnnotation::Markup {
+            markup: Markup::Highlight,
+            quads: vec![line_quad(300.0, 600.0, 400.0, 615.0)],
+            color: Rgb(1.0, 1.0, 0.0),
+        },
+    }])
+    .unwrap();
+    let highlight = of(&doc.snapshot(), |kind| {
+        matches!(kind, AnnotKind::Markup { .. })
+    });
+    assert!(!highlight.resizable());
+    let refused = doc.apply(&[Edit::Resize {
+        annotation: highlight.id,
+        rect: Rect::new(0.0, 0.0, 50.0, 50.0),
+    }]);
+    assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+    let flat = Edit::Resize {
+        annotation: ink.id,
+        rect: Rect::new(10.0, 10.0, 60.0, 10.0),
+    };
+    assert!(matches!(flat.check(), Err(Error::Invalid(_))));
+}
+
+#[test]
+fn ink_resizes_on_a_turned_page() {
+    if !pdfium() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_fixture(dir.path(), "resize-turned.pdf");
+    let base = round_trip(
+        &path,
+        &[Edit::Add {
+            page: 1,
+            annotation: NewAnnotation::Ink {
+                strokes: vec![vec![(100.0, 100.0), (160.0, 120.0)]],
+                width: 1.0,
+                color: Rgb(0.0, 0.0, 0.0),
+            },
+        }],
+    );
+    let ink = base
+        .annotations
+        .iter()
+        .find(|annotation| {
+            annotation.id.page == 1 && matches!(annotation.kind, AnnotKind::Ink { .. })
+        })
+        .cloned()
+        .unwrap();
+    let rect = Rect::new(
+        ink.rect.left - 10.0,
+        ink.rect.top,
+        ink.rect.right + 20.0,
+        ink.rect.top + ink.rect.height() * 1.5,
+    );
+    let resized = round_trip(
+        &path,
+        &[Edit::Resize {
+            annotation: ink.id,
+            rect,
+        }],
+    );
+    let got = resized.annotation(ink.id).unwrap();
+    assert!(near_rect(got.rect, rect), "{:?} for {rect:?}", got.rect);
+}
+
 /// Every kind of annotation added shows in the page as drawn right after,
 /// before any save: markup, ink and text have no appearance of their own
 /// until one is made, and the page is drawn from memory.

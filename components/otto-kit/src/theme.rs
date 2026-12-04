@@ -194,6 +194,14 @@ impl Theme {
         if crate::backdrop::blurs_behind_subsurfaces() {
             return self.material_popup;
         }
+        self.solid_card()
+    }
+
+    /// The opaque ground of a card drawn on the window's own surface, over
+    /// its content: a sheet, a pad. Nothing is ever blurred behind such a
+    /// card, so it takes [`Self::card_material`]'s solid form whatever the
+    /// compositor can do.
+    pub fn solid_card(&self) -> Color {
         let popup = self.material_popup;
         let dark = popup.r() < 0x80;
         let mut theme = if dark {

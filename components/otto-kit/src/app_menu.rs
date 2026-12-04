@@ -166,6 +166,69 @@ impl Shortcut {
         parts.join("+")
     }
 
+    /// As menus and tooltips show it: `⌃⇧Z`, modifiers in the usual ⌃⌥⇧⌘
+    /// order, then the key, named keys as their symbols (`⎋`, `⌫`, `⇞`).
+    pub fn glyphs(&self) -> String {
+        let mut out = String::new();
+        for (on, glyph) in [
+            (self.ctrl, "⌃"),
+            (self.alt, "⌥"),
+            (self.shift, "⇧"),
+            (self.cmd, "⌘"),
+        ] {
+            if on {
+                out.push_str(glyph);
+            }
+        }
+        let key = match self.key.as_str() {
+            "Esc" | "Escape" => "⎋".to_owned(),
+            "Delete" | "Del" => "⌦".to_owned(),
+            "Backspace" => "⌫".to_owned(),
+            "Enter" | "Return" => "↩".to_owned(),
+            "Tab" => "⇥".to_owned(),
+            "Left" => "←".to_owned(),
+            "Right" => "→".to_owned(),
+            "Up" => "↑".to_owned(),
+            "Down" => "↓".to_owned(),
+            "PageUp" => "⇞".to_owned(),
+            "PageDown" => "⇟".to_owned(),
+            key if key.chars().count() == 1 => key.to_uppercase(),
+            key => key.to_owned(),
+        };
+        out.push_str(&key);
+        out
+    }
+
+    /// Read a `com.canonical.dbusmenu` combination: modifier names, then the
+    /// key (`["Control", "Shift", "t"]`). Modifiers it does not know are
+    /// left out; `None` with no key.
+    pub fn from_dbusmenu(combo: &[String]) -> Option<Self> {
+        let (key, modifiers) = combo.split_last()?;
+        let has = |name: &str| modifiers.iter().any(|m| m == name);
+        let key = match key.as_str() {
+            "" => return None,
+            "\u{1b}" | "Escape" => "Esc",
+            "\u{7f}" | "Delete" => "Delete",
+            "BackSpace" | "\u{8}" => "Backspace",
+            "Return" | "\r" => "Enter",
+            "Tab" | "\t" => "Tab",
+            "space" | " " => "Space",
+            "Page_Up" | "Prior" => "PageUp",
+            "Page_Down" | "Next" => "PageDown",
+            "plus" => "+",
+            "minus" => "-",
+            "slash" => "/",
+            other => other,
+        };
+        Some(Self {
+            ctrl: has("Control"),
+            alt: has("Alt"),
+            shift: has("Shift"),
+            cmd: has("Super"),
+            key: key.to_owned(),
+        })
+    }
+
     /// As `com.canonical.dbusmenu` writes it: modifier names, then the key.
     fn dbusmenu(&self) -> Vec<String> {
         let mut combo = Vec::new();
@@ -688,6 +751,26 @@ mod tests {
         assert_eq!(Shortcut::parse("Cmd+Y").unwrap().dbusmenu(), ["Super", "Y"]);
         assert_eq!(Shortcut::parse("Esc").unwrap().dbusmenu(), ["Escape"]);
         assert!(Shortcut::parse("Hyper+Z").is_none());
+    }
+
+    #[test]
+    fn shortcuts_show_as_glyphs_and_read_back_from_dbusmenu() {
+        let glyphs = |text: &str| Shortcut::parse(text).unwrap().glyphs();
+        assert_eq!(glyphs("Ctrl+Shift+A"), "⌃⇧A");
+        assert_eq!(glyphs("Ctrl++"), "⌃+");
+        assert_eq!(glyphs("Ctrl+/"), "⌃/");
+        assert_eq!(glyphs("PageUp"), "⇞");
+        assert_eq!(glyphs("Backspace"), "⌫");
+        assert_eq!(glyphs("Cmd+Space"), "⌘Space");
+        for text in ["Ctrl+Shift+Z", "Esc", "Ctrl++", "PageDown", "Alt+Delete"] {
+            let shortcut = Shortcut::parse(text).unwrap();
+            assert_eq!(
+                Shortcut::from_dbusmenu(&shortcut.dbusmenu()),
+                Some(shortcut),
+                "{text}"
+            );
+        }
+        assert_eq!(Shortcut::from_dbusmenu(&[]), None);
     }
 
     /// The id an item is served as, from the tree.

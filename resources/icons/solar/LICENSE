@@ -2,7 +2,9 @@ Icons in this folder are from the Solar icon set by 480 Design,
 https://www.figma.com/community/file/1166831539721848736,
 licensed under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/.
 Packaged as @solar-icons/static 2.3.2 (MIT), https://github.com/saoudi-h/solar-icons.
-Files are renamed to the icon names Otto asks for; their drawing is unchanged.
+Files are renamed to the icon names Otto asks for; their drawing is unchanged,
+except for the entries icons.list marks with @: those are drawn for Otto in
+the same style (from resources/icons/own), some adapting a Solar icon.
 
 --- LICENSE-THIRD-PARTY ---
 THIRD-PARTY LICENSES

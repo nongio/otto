@@ -17,6 +17,10 @@ use otto_kit::prelude::*;
 use otto_kit::skia::{BlurStyle, Contains, MaskFilter, PaintStyle, PathBuilder, Point, RRect};
 use otto_kit::typography::ellipsize;
 
+use otto_kit::components::tooltip::Tip;
+
+use crate::commands::Command;
+use crate::editing::StripHit;
 use crate::viewer::Viewer;
 
 /// The header's height.
@@ -98,6 +102,11 @@ pub struct ToolSet {
     pub markup: bool,
     /// The document holds changes the file doesn't.
     pub unsaved: bool,
+    /// The chat is open, so there is an agent to point things out to: the
+    /// pen shows.
+    pub pen: bool,
+    /// There are marks to show or hide: the eye shows.
+    pub show_marks: bool,
 }
 
 /// Related buttons on one capsule, with a seam between neighbours.
@@ -121,9 +130,36 @@ pub struct ToolbarLayout {
     pub lights: Option<WindowControls>,
     /// The span the title and the line under it may fill.
     pub title: (f32, f32),
+    /// Where the chat's span starts, while its button sits over the panel:
+    /// the header's seam above the panel's edge.
+    pub seam: Option<f32>,
 }
 
 impl ToolbarLayout {
+    /// Lay `cells` out as one group ending at `right`, and return where it
+    /// starts.
+    fn place(&mut self, cells: &[Cell], right: f32) -> f32 {
+        let top = CONTROL_CY - BUTTON / 2.0;
+        let group_left = right - group_width(cells);
+        let mut x = group_left;
+        let mut seams = Vec::new();
+        for cell in cells {
+            let rect = Rect::from_xywh(x, top, cell.width(), BUTTON);
+            match *cell {
+                Cell::Button(tool) => self.buttons.push((tool, rect)),
+                Cell::PageLabel => self.page_label = Some(rect),
+                Cell::ZoomLabel => self.zoom_label = Some(rect),
+                Cell::Seam => seams.push(x),
+            }
+            x += cell.width();
+        }
+        self.groups.push(Group {
+            rect: Rect::from_xywh(group_left, top, x - group_left, BUTTON),
+            seams,
+        });
+        group_left
+    }
+
     /// The button under a window-local point.
     pub fn tool_at(&self, x: f32, y: f32) -> Option<Tool> {
         self.buttons
@@ -159,6 +195,40 @@ fn lights(width: f32, variant: DecorationVariant, side: ControlsSide) -> Option<
     })
 }
 
+/// The tip for the control under a window-local point: a header button,
+/// a markup tool or the strip's bin. None while something covers the
+/// controls or the pointer is busy dragging.
+pub fn tip_at(viewer: &Viewer, at: Point) -> Option<Tip> {
+    let covered =
+        viewer.signature_card.is_some() || viewer.shortcuts_open || viewer.question.is_some();
+    let busy =
+        viewer.drag.is_some() || viewer.chat_resizing || viewer.edit_busy() || viewer.mark_busy();
+    if covered || busy {
+        return None;
+    }
+    if let Some((tool, rect)) = viewer
+        .toolbar()
+        .buttons
+        .into_iter()
+        .find(|(_, rect)| rect.contains(at))
+    {
+        return Some(Command::for_tool(tool).tip(rect));
+    }
+    let strip = viewer.strip()?;
+    match strip.hit(at)? {
+        StripHit::Tool(tool) => {
+            let rect = strip
+                .tools
+                .iter()
+                .find(|(each, _)| *each == tool)
+                .map(|(_, rect)| *rect)?;
+            Some(Command::for_markup_tool(tool).tip(rect))
+        }
+        StripHit::Delete => Some(Command::DeleteSelection.tip(strip.delete)),
+        StripHit::Color(_) => None,
+    }
+}
+
 /// The traffic light under a window-local point.
 pub fn control_at(viewer: &Viewer, x: f32, y: f32) -> Option<WindowControl> {
     viewer.toolbar().lights?.control_at(x, y)
@@ -189,12 +259,24 @@ impl Cell {
 fn trailing_groups(tools: ToolSet) -> Vec<Vec<Cell>> {
     use Cell::{Button, Seam};
     let mut groups = vec![vec![Button(Tool::Chat)]];
+    let present = [
+        (tools.markup, Tool::Markup),
+        (tools.show_marks, Tool::ShowMarks),
+        (tools.pen, Tool::Mark),
+    ];
     let mut marks = Vec::with_capacity(5);
-    if tools.markup {
-        marks.extend([Button(Tool::Markup), Seam]);
+    for tool in present
+        .into_iter()
+        .filter_map(|(shown, tool)| shown.then_some(tool))
+    {
+        if !marks.is_empty() {
+            marks.push(Seam);
+        }
+        marks.push(Button(tool));
     }
-    marks.extend([Button(Tool::ShowMarks), Seam, Button(Tool::Mark)]);
-    groups.push(marks);
+    if !marks.is_empty() {
+        groups.push(marks);
+    }
     if tools.versions {
         groups.push(vec![Button(Tool::Undo), Seam, Button(Tool::Redo)]);
     }
@@ -229,25 +311,36 @@ fn group_width(cells: &[Cell]) -> f32 {
     cells.iter().map(|cell| cell.width()).sum()
 }
 
-/// Lay the header out for a window `width` points wide.
+/// Lay the header out for a window `width` points wide; `chat_left` is the
+/// chat panel's leading edge while it shows.
 ///
 /// The lights lead, then the sidebar button when the preview has pages, then
 /// the title. The tools run along one row from the trailing edge:
-/// the chat, the marks, undo and redo, save, zoom and the pages. When the
-/// window is too narrow for all of them and a readable title, the zoom and
-/// then the page controls go first.
+/// the chat, the marks, undo and redo, save, zoom and the pages. While the
+/// chat shows, its button sits over the panel at the trailing edge and the
+/// document's tools end where the document does. When there is too little
+/// room for all of them and a readable title, the zoom and then the page
+/// controls go first. A document column too narrow for its tools and a
+/// readable title puts them back along the whole row.
 pub fn toolbar_layout(
     width: f32,
     variant: DecorationVariant,
     side: ControlsSide,
     tools: ToolSet,
+    chat_left: Option<f32>,
 ) -> ToolbarLayout {
     let lights = lights(width, variant, side);
     let lights_w = lights.as_ref().map_or(0.0, WindowControls::width);
-    let top = CONTROL_CY - BUTTON / 2.0;
 
-    let mut buttons = Vec::with_capacity(14);
-    let mut groups = Vec::with_capacity(6);
+    let mut layout = ToolbarLayout {
+        buttons: Vec::with_capacity(14),
+        groups: Vec::with_capacity(6),
+        page_label: None,
+        zoom_label: None,
+        lights: None,
+        title: (0.0, 0.0),
+        seam: None,
+    };
 
     // The leading edge: the lights when they sit there, then the sidebar.
     let mut left = match (side, &lights) {
@@ -255,12 +348,7 @@ pub fn toolbar_layout(
         _ => EDGE,
     };
     if tools.sidebar {
-        let rect = Rect::from_xywh(left, top, BUTTON, BUTTON);
-        buttons.push((Tool::Sidebar, rect));
-        groups.push(Group {
-            rect,
-            seams: Vec::new(),
-        });
+        layout.place(&[Cell::Button(Tool::Sidebar)], left + BUTTON);
         left += BUTTON + TITLE_GAP;
     }
 
@@ -270,53 +358,52 @@ pub fn toolbar_layout(
         _ => width - EDGE,
     };
 
-    // Take the optional groups only while the title keeps its room.
-    let mut run = trailing_groups(tools);
     let needed = |run: &[Vec<Cell>]| {
         run.iter().map(|cells| group_width(cells)).sum::<f32>()
             + GROUP_GAP * run.len().saturating_sub(1) as f32
     };
+    let room = |right: f32, run: &[Vec<Cell>]| right - needed(run) - GROUP_GAP - left;
+
+    // The chat's button heads the trailing groups; with the panel showing it
+    // takes a span of its own over it, when the document's column has room
+    // for the rest.
+    let mut run = trailing_groups(tools);
+    let chat = run.remove(0);
+    let docked = chat_left
+        .filter(|&chat_left| {
+            room(chat_left - EDGE, &run) >= TITLE_MIN
+                && right_edge - group_width(&chat) >= chat_left + EDGE
+        })
+        .map(|chat_left| chat_left - EDGE);
+    let doc_right = match docked {
+        Some(doc_right) => {
+            layout.place(&chat, right_edge);
+            layout.seam = Some(doc_right + EDGE);
+            doc_right
+        }
+        None => {
+            run.insert(0, chat);
+            right_edge
+        }
+    };
+
+    // Take the optional groups only while the title keeps its room.
     for group in optional_groups(tools) {
-        let mut wider = run.clone();
-        wider.push(group);
-        if right_edge - needed(&wider) - GROUP_GAP - left < TITLE_MIN {
+        run.push(group);
+        if room(doc_right, &run) < TITLE_MIN {
+            run.pop();
             break;
         }
-        run = wider;
     }
 
-    let mut page_label = None;
-    let mut zoom_label = None;
-    let mut x = right_edge;
+    let mut x = doc_right;
     for cells in &run {
-        let group_left = x - group_width(cells);
-        let mut cx = group_left;
-        let mut seams = Vec::new();
-        for cell in cells {
-            let rect = Rect::from_xywh(cx, top, cell.width(), BUTTON);
-            match *cell {
-                Cell::Button(tool) => buttons.push((tool, rect)),
-                Cell::PageLabel => page_label = Some(rect),
-                Cell::ZoomLabel => zoom_label = Some(rect),
-                Cell::Seam => seams.push(cx),
-            }
-            cx += cell.width();
-        }
-        groups.push(Group {
-            rect: Rect::from_xywh(group_left, top, cx - group_left, BUTTON),
-            seams,
-        });
-        x = group_left - GROUP_GAP;
+        x = layout.place(cells, x) - GROUP_GAP;
     }
 
-    ToolbarLayout {
-        buttons,
-        groups,
-        page_label,
-        zoom_label,
-        lights,
-        title: (left, x.max(left)),
-    }
+    layout.lights = lights;
+    layout.title = (left, x.max(left));
+    layout
 }
 
 /// The header's ground, as the window's titlebar would paint it.
@@ -356,10 +443,19 @@ pub fn draw(canvas: &Canvas, viewer: &Viewer, theme: &Theme) {
     let (width, _) = viewer.size;
     crate::sidebar::draw(canvas, viewer, theme);
 
-    // The shadow first, so the header and the strip cover all of it but
-    // what falls below them.
-    let bottom = viewer.strip().map_or(HEADER_H, |strip| strip.rect.bottom);
-    draw_shadow(canvas, theme, width, bottom);
+    // The shadows first, so the header and the strip cover all of them but
+    // what falls below them. The strip's falls only under its own span.
+    draw_shadow(canvas, theme, width, HEADER_H);
+    if let Some(strip) = viewer.strip() {
+        canvas.save();
+        canvas.clip_rect(
+            Rect::from_ltrb(0.0, 0.0, strip.rect.right, viewer.size.1),
+            None,
+            true,
+        );
+        draw_shadow(canvas, theme, width, strip.rect.bottom);
+        canvas.restore();
+    }
 
     let ground = header_ground(viewer);
     let mut paint = Paint::default();
@@ -379,6 +475,12 @@ pub fn draw(canvas: &Canvas, viewer: &Viewer, theme: &Theme) {
             .controls
             .apply(lights.with_active(viewer.active).with_dark(viewer.dark()))
             .render(canvas);
+    }
+
+    if let Some(x) = layout.seam {
+        // In line with the hairline the chat draws down its leading edge.
+        paint.set_color(theme.hairline);
+        canvas.draw_rect(Rect::from_ltrb(x, 0.0, x + 1.0, HEADER_H), &paint);
     }
 
     draw_title(canvas, viewer, theme, layout.title);
@@ -596,7 +698,7 @@ fn solar_name(tool: Tool) -> &'static str {
         Tool::Save => "document-save-symbolic",
         Tool::Sidebar => "otto-sidebar-symbolic",
         Tool::Chat => "otto-chat-symbolic",
-        Tool::Mark => "otto-pen-symbolic",
+        Tool::Mark => "otto-agent-pen-symbolic",
         Tool::ShowMarks => "otto-show-marks-symbolic",
         Tool::Markup => "otto-markup-symbolic",
     }
@@ -716,7 +818,8 @@ fn draw_sidebar_glyph(canvas: &Canvas, dst: Rect, color: Color) {
     canvas.draw_line((divider, frame.top), (divider, frame.bottom), &stroke);
 }
 
-/// A pen, nib down to the lower leading corner, drawing a short line.
+/// A pen, nib down to the lower leading corner, with a sparkle over its
+/// leading side: the pen for marks the agent reads.
 fn draw_pen_glyph(canvas: &Canvas, dst: Rect, color: Color) {
     let mut stroke = Paint::default();
     stroke.set_anti_alias(true);
@@ -738,6 +841,14 @@ fn draw_pen_glyph(canvas: &Canvas, dst: Rect, color: Color) {
     pen.line_to((l + 4.0, b - 1.0));
     pen.line_to((l, b));
     pen.line_to((l + 1.0, b - 4.0));
+    pen.close();
+    // A four-pointed sparkle in the free top leading corner.
+    let (cx, cy, arm, waist) = (l + 3.0, t + 3.0, 3.0, 0.4);
+    pen.move_to((cx, cy - arm));
+    pen.quad_to((cx + waist, cy - waist), (cx + arm, cy));
+    pen.quad_to((cx + waist, cy + waist), (cx, cy + arm));
+    pen.quad_to((cx - waist, cy + waist), (cx - arm, cy));
+    pen.quad_to((cx - waist, cy - waist), (cx, cy - arm));
     pen.close();
     canvas.draw_path(&pen.detach(), &stroke);
 }
@@ -839,6 +950,8 @@ mod tests {
         versions: true,
         markup: true,
         unsaved: true,
+        pen: true,
+        show_marks: true,
     };
 
     fn has(layout: &ToolbarLayout, wanted: Tool) -> bool {
@@ -856,7 +969,13 @@ mod tests {
 
     #[test]
     fn a_wide_window_carries_every_tool_on_one_row() {
-        let layout = toolbar_layout(1200.0, DecorationVariant::Floating, ControlsSide::Left, ALL);
+        let layout = toolbar_layout(
+            1200.0,
+            DecorationVariant::Floating,
+            ControlsSide::Left,
+            ALL,
+            None,
+        );
         let lights = layout.lights.clone().unwrap();
         let origin = WindowDecoration::sidebar_controls_origin(DecorationVariant::Floating);
         assert_eq!((lights.x, lights.y), origin);
@@ -874,6 +993,7 @@ mod tests {
             DecorationVariant::Floating,
             ControlsSide::Left,
             ALL,
+            None,
         );
         assert!(!has(&layout, Tool::ZoomIn));
         assert!(!has(&layout, Tool::PreviousPage));
@@ -885,7 +1005,7 @@ mod tests {
     fn no_control_overlaps_the_title_or_another() {
         for width in [crate::app::MIN_W, 640.0, 760.0, 900.0, 1400.0] {
             for side in [ControlsSide::Left, ControlsSide::Right] {
-                let layout = toolbar_layout(width, DecorationVariant::Floating, side, ALL);
+                let layout = toolbar_layout(width, DecorationVariant::Floating, side, ALL, None);
                 let (left, right) = layout.title;
                 let mut rects: Vec<Rect> = layout.groups.iter().map(|group| group.rect).collect();
                 rects.extend(layout.lights.as_ref().map(WindowControls::bounds));
@@ -901,12 +1021,67 @@ mod tests {
     }
 
     #[test]
+    fn the_pen_waits_for_the_chat_and_an_empty_group_goes() {
+        let closed = ToolSet { pen: false, ..ALL };
+        let layout = toolbar_layout(
+            1200.0,
+            DecorationVariant::Floating,
+            ControlsSide::Left,
+            closed,
+            None,
+        );
+        assert!(!has(&layout, Tool::Mark));
+        assert!(has(&layout, Tool::ShowMarks) && has(&layout, Tool::Markup));
+        let markup = button(&layout, Tool::Markup);
+        let eye = button(&layout, Tool::ShowMarks);
+        let group = layout
+            .groups
+            .iter()
+            .find(|group| {
+                group
+                    .rect
+                    .contains(Point::new(eye.center_x(), eye.center_y()))
+            })
+            .unwrap();
+        assert_eq!(group.rect.left, markup.left);
+        assert_eq!(group.rect.right, eye.right);
+        assert_eq!(group.seams, vec![eye.left]);
+
+        // Nothing left of the group: no empty capsule.
+        let bare = ToolSet {
+            pen: false,
+            show_marks: false,
+            markup: false,
+            ..ALL
+        };
+        let with = toolbar_layout(
+            1200.0,
+            DecorationVariant::Floating,
+            ControlsSide::Left,
+            ALL,
+            None,
+        );
+        let without = toolbar_layout(
+            1200.0,
+            DecorationVariant::Floating,
+            ControlsSide::Left,
+            bare,
+            None,
+        );
+        assert_eq!(without.groups.len(), with.groups.len() - 1);
+        for group in &without.groups {
+            assert!(group.rect.width() > 0.0);
+        }
+    }
+
+    #[test]
     fn the_zoom_level_sits_between_zoom_out_and_zoom_in() {
         let layout = toolbar_layout(
             900.0,
             DecorationVariant::Floating,
             ControlsSide::Left,
             ToolSet::default(),
+            None,
         );
         let label = layout.zoom_label.unwrap();
         assert!(button(&layout, Tool::ZoomOut).right <= label.left);
@@ -915,8 +1090,95 @@ mod tests {
 
     #[test]
     fn a_window_without_lights_starts_at_the_edge() {
-        let layout = toolbar_layout(900.0, DecorationVariant::Hidden, ControlsSide::Left, ALL);
+        let layout = toolbar_layout(
+            900.0,
+            DecorationVariant::Hidden,
+            ControlsSide::Left,
+            ALL,
+            None,
+        );
         assert!(layout.lights.is_none());
         assert_eq!(button(&layout, Tool::Sidebar).left, EDGE);
+    }
+
+    /// The document's tools, everything but the chat's button.
+    fn document_groups(layout: &ToolbarLayout, chat: Rect) -> Vec<Rect> {
+        layout
+            .groups
+            .iter()
+            .map(|group| group.rect)
+            .filter(|rect| *rect != chat && *rect != button(layout, Tool::Sidebar))
+            .collect()
+    }
+
+    #[test]
+    fn with_the_chat_open_the_document_tools_end_where_the_document_does() {
+        let (width, chat_left) = (1260.0, 900.0);
+        for side in [ControlsSide::Left, ControlsSide::Right] {
+            let layout = toolbar_layout(
+                width,
+                DecorationVariant::Floating,
+                side,
+                ALL,
+                Some(chat_left),
+            );
+            let chat = button(&layout, Tool::Chat);
+            let trailing = match side {
+                ControlsSide::Left => width - EDGE,
+                ControlsSide::Right => layout.lights.as_ref().unwrap().x - LIGHTS_GAP,
+            };
+            assert_eq!(chat.right, trailing, "{side:?}");
+            assert!(chat.left >= chat_left + EDGE, "{side:?}");
+            let document = document_groups(&layout, chat);
+            let right = document.iter().map(|rect| rect.right).fold(0.0, f32::max);
+            assert_eq!(right, chat_left - EDGE, "{side:?}");
+            assert!(has(&layout, Tool::ZoomFit) && has(&layout, Tool::NextPage));
+            assert!(layout.title.1 <= document.iter().map(|r| r.left).fold(width, f32::min));
+            assert!(layout.title.1 - layout.title.0 >= TITLE_MIN);
+            assert_eq!(layout.seam, Some(chat_left));
+        }
+    }
+
+    #[test]
+    fn a_narrow_document_column_drops_zoom_and_pages_before_the_title() {
+        let width = 900.0;
+        let chat_left = width - crate::chat::WIDTH;
+        let layout = toolbar_layout(
+            width,
+            DecorationVariant::Floating,
+            ControlsSide::Left,
+            ALL,
+            Some(chat_left),
+        );
+        let chat = button(&layout, Tool::Chat);
+        assert_eq!(chat.right, width - EDGE);
+        assert!(!has(&layout, Tool::ZoomIn) && !has(&layout, Tool::PreviousPage));
+        assert!(has(&layout, Tool::Save) && has(&layout, Tool::Mark));
+        let document = document_groups(&layout, chat);
+        let right = document.iter().map(|rect| rect.right).fold(0.0, f32::max);
+        assert_eq!(right, chat_left - EDGE);
+        assert!(layout.title.1 - layout.title.0 >= TITLE_MIN);
+    }
+
+    #[test]
+    fn a_column_too_narrow_for_its_tools_takes_the_whole_row() {
+        let width = 600.0;
+        let docked = toolbar_layout(
+            width,
+            DecorationVariant::Floating,
+            ControlsSide::Left,
+            ALL,
+            Some(width - crate::chat::WIDTH),
+        );
+        let closed = toolbar_layout(
+            width,
+            DecorationVariant::Floating,
+            ControlsSide::Left,
+            ALL,
+            None,
+        );
+        assert_eq!(docked.buttons, closed.buttons);
+        assert_eq!(docked.title, closed.title);
+        assert_eq!(docked.seam, None);
     }
 }

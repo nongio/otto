@@ -207,7 +207,14 @@ impl ContextMenuStyle {
     pub fn item_height_of(&self, item: &crate::components::menu_item::MenuItem) -> f32 {
         use crate::components::menu_item::MenuItemKind;
         match (self.item_height, &item.kind) {
-            (Some(height), MenuItemKind::Action { .. } | MenuItemKind::Submenu { .. }) => height,
+            // A picture row keeps the height its picture needs.
+            (Some(height), MenuItemKind::Action { .. } | MenuItemKind::Submenu { .. }) => {
+                if item.picture.is_some() {
+                    height.max(item.height)
+                } else {
+                    height
+                }
+            }
             _ => item.height,
         }
     }

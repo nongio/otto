@@ -318,6 +318,13 @@ impl Ledger {
                         dx,
                         dy,
                     },
+                    Edit::Resize {
+                        annotation: id,
+                        rect,
+                    } => Edit::Resize {
+                        annotation: annotation(id)?,
+                        rect,
+                    },
                     Edit::SetContents {
                         annotation: id,
                         text,
@@ -469,6 +476,7 @@ pub fn pages_of(snapshot: &Snapshot, edits: &[Edit]) -> Vec<usize> {
             }
             Edit::Add { page, .. } => push(*page),
             Edit::Move { annotation, .. }
+            | Edit::Resize { annotation, .. }
             | Edit::SetContents { annotation, .. }
             | Edit::SetColor { annotation, .. }
             | Edit::Delete { annotation } => push(annotation.page),

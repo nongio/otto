@@ -16,7 +16,7 @@ use crate::bindings::{self as ffi, Bindings};
 use crate::geometry::{bounds, PageGeometry};
 use crate::{
     AnnotId, AnnotKind, Annotation, Edit, Error, Field, FieldKind, Markup, NewAnnotation, Rect,
-    Result, Rgb, Snapshot, MAX_TYPED,
+    Result, Rgb, Snapshot, MAX_LINE_WIDTH, MAX_TYPED,
 };
 
 /// A rect in a page's user space: `(left, bottom, right, top)`.
@@ -28,6 +28,9 @@ const TEXT_PADDING: f32 = 2.0;
 const LINE_HEIGHT: f32 = 1.2;
 /// The side of a sticky note's icon, in points.
 const NOTE_SIZE: f32 = 20.0;
+/// The thinnest ink made smaller keeps its line, in points: a hair that
+/// still prints, where a width of 0 would mean the thinnest a device draws.
+const MIN_RESIZED_WIDTH: f32 = 0.1;
 /// The widest and tallest a page is drawn, in pixels, and the most pixels
 /// one drawing holds (256 MiB of RGBA).
 const MAX_RENDER_SIDE: u32 = 16_384;
@@ -326,6 +329,11 @@ impl Doc {
                 let annotation = self.editable(*annotation)?;
                 touched.insert(annotation.id.page);
                 self.shift(&annotation, *dx, *dy).map(|()| true)
+            }
+            Edit::Resize { annotation, rect } => {
+                let annotation = self.editable(*annotation)?;
+                touched.insert(annotation.id.page);
+                self.resize(&annotation, *rect).map(|()| true)
             }
             Edit::SetContents { annotation, text } => {
                 let annotation = self.editable(*annotation)?;
@@ -965,6 +973,59 @@ impl Doc {
             _ => {}
         }
         annot.set_rect((left + ux, bottom + uy, right + ux, top + uy))
+    }
+
+    /// Fits ink or a stamp into `rect`, a shown rect: its old rect maps onto
+    /// the new one, axis by axis.
+    fn resize(&self, annotation: &Annotation, rect: Rect) -> Result<()> {
+        if !annotation.resizable() {
+            return Err(Error::Invalid("only ink or a stamp can be resized".into()));
+        }
+        let page = self.page(annotation.id.page)?;
+        let annot = page.annotation(annotation)?;
+        let (left, bottom, right, top) = annot
+            .rect()
+            .ok_or_else(|| Error::Failed("the annotation has no place on the page".into()))?;
+        let target = page.geometry.rect_to_user(rect);
+        let (new_left, new_bottom, new_right, new_top) = target;
+        let scale_x = axis_scale(right - left, new_right - new_left);
+        let scale_y = axis_scale(top - bottom, new_top - new_bottom);
+        // A flat axis (one straight stroke) takes the other's scale.
+        let (scale_x, scale_y) = match (scale_x, scale_y) {
+            (Some(x), Some(y)) => (x, y),
+            (Some(x), None) => (x, x),
+            (None, Some(y)) => (y, y),
+            (None, None) => (1.0, 1.0),
+        };
+        if annot.subtype() != ffi::FPDF_ANNOT_INK {
+            // A stamp's appearance is drawn fitted into its rect, so the
+            // rect is all that changes.
+            return annot.set_rect(target);
+        }
+        let map = |(x, y): (f32, f32)| {
+            (
+                new_left + (x - left) * scale_x,
+                new_bottom + (y - bottom) * scale_y,
+            )
+        };
+        let strokes: Vec<Vec<(f32, f32)>> = annot
+            .strokes()
+            .into_iter()
+            .map(|stroke| stroke.into_iter().map(map).collect())
+            .collect();
+        // The line grows with the drawing, so a signature made bigger looks
+        // the same, only bigger.
+        let width = annot
+            .border_width()
+            .filter(|width| *width > 0.0)
+            .unwrap_or(1.0)
+            * (scale_x * scale_y).sqrt();
+        annot.remove_strokes()?;
+        for stroke in &strokes {
+            annot.add_stroke(stroke)?;
+        }
+        annot.set_border(width.clamp(MIN_RESIZED_WIDTH, MAX_LINE_WIDTH))?;
+        annot.redraw_ink()
     }
 
     fn set_contents(&self, annotation: &Annotation, text: &str) -> Result<()> {
@@ -2011,6 +2072,12 @@ fn to_bgra(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> {
 fn user_bounds(points: impl IntoIterator<Item = (f32, f32)>, margin: f32) -> Option<UserRect> {
     // `bounds` keeps the larger y as `bottom`; in user space that is the top.
     bounds(points, margin).map(|rect| (rect.left, rect.top, rect.right, rect.bottom))
+}
+
+/// How much an extent of `from` points grows to become `to`, or `None` when
+/// `from` is too small to scale from.
+fn axis_scale(from: f32, to: f32) -> Option<f32> {
+    (from.abs() > 1e-3).then(|| to.abs() / from.abs())
 }
 
 fn to_quadpoints(quad: &[(f32, f32); 4]) -> ffi::FS_QUADPOINTSF {
