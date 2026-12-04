@@ -4,7 +4,11 @@
 //! `org.otto.settings.system`) when the Settings app saves something
 //! system-wide. It runs as root, so it does as little as possible: it takes no
 //! arguments and reads no environment, reads one request from standard input,
-//! and edits exactly one file, `/etc/otto/config.toml`.
+//! and edits `/etc/otto/config.toml`. One setting reaches past Otto:
+//! `power_management.hibernate_delay` is systemd-sleep's `HibernateDelaySec`,
+//! so setting it also writes `/etc/systemd/sleep.conf.d/50-otto.conf`, and
+//! removing it removes that file. A drop-in is read after `sleep.conf`, so it
+//! wins over a delay set there.
 //!
 //! The request is a TOML document:
 //!
@@ -42,6 +46,13 @@ use toml_edit::{Array, DocumentMut, Item, Table, Value};
 /// The file this program edits. Fixed: a path from the caller would turn the
 /// helper into "write any file as root".
 const SYSTEM_CONFIG: &str = "/etc/otto/config.toml";
+
+/// systemd-sleep's drop-in for the hibernate delay. Fixed, like
+/// [`SYSTEM_CONFIG`].
+const SLEEP_DROPIN: &str = "/etc/systemd/sleep.conf.d/50-otto.conf";
+
+/// The setting the drop-in carries.
+const HIBERNATE_DELAY: &str = "power_management.hibernate_delay";
 
 /// The top-level key listing locked settings. The compositor's loader reads
 /// the same name (`LOCKED_KEY` in `src/config/mod.rs`).
@@ -110,7 +121,7 @@ fn main() -> ExitCode {
         return ExitCode::from(EX_IOERR);
     }
 
-    match run(&input, Path::new(SYSTEM_CONFIG)) {
+    match run(&input, Path::new(SYSTEM_CONFIG), Path::new(SLEEP_DROPIN)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             eprintln!("{}", failure.message());
@@ -119,11 +130,14 @@ fn main() -> ExitCode {
     }
 }
 
-/// Apply the request in `input` to the configuration file at `target`.
+/// Apply the request in `input` to the configuration file at `target`, and
+/// to systemd-sleep's drop-in at `dropin` when it touches the hibernate delay.
 ///
-/// `main` always passes [`SYSTEM_CONFIG`]; tests pass a temporary file.
-fn run(input: &str, target: &Path) -> Result<(), Failure> {
+/// `main` always passes [`SYSTEM_CONFIG`] and [`SLEEP_DROPIN`]; tests pass
+/// temporary files.
+fn run(input: &str, target: &Path, dropin: &Path) -> Result<(), Failure> {
     let request = parse_request(input).map_err(Failure::Data)?;
+    let delay = hibernate_delay(&request).map_err(Failure::Data)?;
 
     let current = match std::fs::read_to_string(target) {
         Ok(text) => text,
@@ -142,7 +156,48 @@ fn run(input: &str, target: &Path) -> Result<(), Failure> {
         .map_err(|err| Failure::Data(format!("cannot parse {}: {err}", target.display())))?;
 
     apply(&mut doc, &request).map_err(Failure::Data)?;
+    match delay {
+        Some(Some(secs)) => write_atomically(dropin, &sleep_dropin(secs)).map_err(Failure::Io)?,
+        Some(None) => match std::fs::remove_file(dropin) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                return Err(Failure::Io(format!(
+                    "cannot remove {}: {err}",
+                    dropin.display()
+                )))
+            }
+        },
+        None => {}
+    }
     write_atomically(target, &doc.to_string()).map_err(Failure::Io)
+}
+
+/// What the request does to the hibernate delay: `Some(Some(secs))` sets it,
+/// `Some(None)` removes it, `None` leaves it alone. A delay that is not a
+/// whole number of seconds from 1 up is refused.
+fn hibernate_delay(request: &Request) -> Result<Option<Option<u32>>, String> {
+    if let Some((_, value)) = request.set.iter().find(|(key, _)| key == HIBERNATE_DELAY) {
+        return value
+            .as_integer()
+            .and_then(|secs| u32::try_from(secs).ok())
+            .filter(|secs| *secs > 0)
+            .map(|secs| Some(Some(secs)))
+            .ok_or_else(|| format!("`{HIBERNATE_DELAY}` must be a whole number of seconds"));
+    }
+    Ok(request
+        .remove
+        .iter()
+        .any(|key| key == HIBERNATE_DELAY)
+        .then_some(None))
+}
+
+/// The drop-in's contents for a delay of `secs`.
+fn sleep_dropin(secs: u32) -> String {
+    format!(
+        "# Written by otto-system-config for {HIBERNATE_DELAY} in {SYSTEM_CONFIG}.\n\
+         [Sleep]\nHibernateDelaySec={secs}s\n"
+    )
 }
 
 fn parse_request(input: &str) -> Result<Request, String> {
@@ -368,6 +423,13 @@ fn write_atomically(target: &Path, contents: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// Where a test's drop-in goes, under its temporary directory.
+    fn dropin_in(dir: &Path) -> std::path::PathBuf {
+        dir.join("systemd")
+            .join("sleep.conf.d")
+            .join("50-otto.conf")
+    }
+
     fn run_on(existing: Option<&str>, request: &str) -> (Result<(), Failure>, String) {
         let dir = tempfile::tempdir().expect("temp dir");
         let target = dir.path().join("otto").join("config.toml");
@@ -375,7 +437,7 @@ mod tests {
             std::fs::create_dir_all(target.parent().unwrap()).unwrap();
             std::fs::write(&target, existing).unwrap();
         }
-        let result = run(request, &target);
+        let result = run(request, &target, &dropin_in(dir.path()));
         let written = std::fs::read_to_string(&target).unwrap_or_default();
         (result, written)
     }
@@ -384,7 +446,13 @@ mod tests {
     fn creates_the_file_and_its_directory() {
         let dir = tempfile::tempdir().expect("temp dir");
         let target = dir.path().join("otto").join("config.toml");
-        run("[set]\n\"dock.size\" = 1.5\n", &target).expect("written");
+        run(
+            "[set]\n\"dock.size\" = 1.5\n",
+            &target,
+            &dropin_in(dir.path()),
+        )
+        .expect("written");
+        assert!(!dropin_in(dir.path()).exists(), "only the delay writes it");
 
         let doc: DocumentMut = std::fs::read_to_string(&target).unwrap().parse().unwrap();
         assert_eq!(doc["dock"]["size"].as_float(), Some(1.5));
@@ -481,5 +549,63 @@ mod tests {
         let (result, written) = run_on(Some("dock = 3\n"), "[set]\n\"dock.size\" = 2.0\n");
         assert!(matches!(result, Err(Failure::Data(_))));
         assert_eq!(written, "dock = 3\n");
+    }
+
+    #[test]
+    fn the_hibernate_delay_writes_and_removes_the_sleep_dropin() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let target = dir.path().join("otto").join("config.toml");
+        let dropin = dropin_in(dir.path());
+
+        run(
+            "[set]\n\"power_management.hibernate_delay\" = 3600\n",
+            &target,
+            &dropin,
+        )
+        .expect("written");
+        let written = std::fs::read_to_string(&dropin).expect("drop-in written");
+        assert!(written.contains("[Sleep]\nHibernateDelaySec=3600s\n"));
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dropin), 0o644);
+        assert_eq!(mode(dropin.parent().unwrap()), 0o755);
+        let doc: DocumentMut = std::fs::read_to_string(&target).unwrap().parse().unwrap();
+        assert_eq!(
+            doc["power_management"]["hibernate_delay"].as_integer(),
+            Some(3600)
+        );
+
+        run(
+            "remove = [\"power_management.hibernate_delay\"]\n",
+            &target,
+            &dropin,
+        )
+        .expect("written");
+        assert!(!dropin.exists());
+        // Removing it again is not an error.
+        run(
+            "remove = [\"power_management.hibernate_delay\"]\n",
+            &target,
+            &dropin,
+        )
+        .expect("written");
+    }
+
+    #[test]
+    fn a_bad_hibernate_delay_writes_nothing() {
+        for request in [
+            "[set]\n\"power_management.hibernate_delay\" = 0\n",
+            "[set]\n\"power_management.hibernate_delay\" = -5\n",
+            "[set]\n\"power_management.hibernate_delay\" = 1.5\n",
+            "[set]\n\"power_management.hibernate_delay\" = \"2h\"\n",
+        ] {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let target = dir.path().join("otto").join("config.toml");
+            let result = run(request, &target, &dropin_in(dir.path()));
+            assert!(
+                matches!(result, Err(Failure::Data(_))),
+                "accepted {request:?}"
+            );
+            assert!(!target.exists() && !dropin_in(dir.path()).exists());
+        }
     }
 }

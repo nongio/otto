@@ -1,6 +1,6 @@
 # otto-system-config
 
-`otto-system-config` writes Otto's system-wide configuration, `/etc/otto/config.toml`. The compositor runs it through `pkexec` when the Settings app saves something for every user, after an administrator's password (polkit action `org.otto.settings.system`). It reads one request on standard input (keys to set, keys to remove, keys to lock and unlock) and edits that one file, keeping its comments, in a single atomic rename. It is installed to `/usr/lib/otto/otto-system-config`, not on `PATH`.
+`otto-system-config` writes Otto's system-wide configuration, `/etc/otto/config.toml`. The compositor runs it through `pkexec` when the Settings app saves something for every user, after an administrator's password (polkit action `org.otto.settings.system`). It reads one request on standard input (keys to set, keys to remove, keys to lock and unlock) and edits that file, keeping its comments, in a single atomic rename. Setting `power_management.hibernate_delay` also writes systemd-sleep's drop-in `/etc/systemd/sleep.conf.d/50-otto.conf` (`HibernateDelaySec`), and removing it removes the drop-in. It is installed to `/usr/lib/otto/otto-system-config`, not on `PATH`.
 
 - **Layer:** app. Used by nothing (a program); the compositor runs it as a process.
 
@@ -16,7 +16,7 @@
 - `src/main.rs` is all of it: the request format and exit statuses are in its module doc.
 
 ## Rules
-- It edits `/etc/otto/config.toml` and nothing else. The path is a constant; it takes no arguments and reads no environment. Keep it that way: a path from the caller would make it "write any file as root".
+- It edits `/etc/otto/config.toml`, plus systemd-sleep's `/etc/systemd/sleep.conf.d/50-otto.conf` when a request sets or removes `power_management.hibernate_delay`, and nothing else. Both paths are constants; it takes no arguments and reads no environment. Keep it that way: a path from the caller would make it "write any file as root".
 - Keep it small enough to read in one sitting. No new dependencies.
 - The polkit action's `org.freedesktop.policykit.exec.path` annotation (`resources/polkit/org.otto.settings.policy`) must name the installed path, and every packaging recipe installs both.
 - The top-level key it manages, `locked`, is the one the compositor's loader reads (`LOCKED_KEY` in `src/config/mod.rs`).
