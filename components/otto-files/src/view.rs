@@ -7360,14 +7360,14 @@ pub struct DeskShade {
 /// smudge.
 pub const DEFAULT_DESK_SHADE: DeskShade = DeskShade {
     contact: IconShadow {
-        blur: 1.5,
-        drop: 1.5,
-        alpha: 66,
+        blur: 0.8,
+        drop: 1.2,
+        alpha: 82,
     },
     soft: IconShadow {
-        blur: 3.5,
-        drop: 1.5,
-        alpha: 54,
+        blur: 2.3,
+        drop: 1.3,
+        alpha: 48,
     },
     label_spread: 0.6,
     label_blur: 1.0,
