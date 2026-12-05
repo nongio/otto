@@ -94,8 +94,10 @@ pub fn draw_frame(
 
     // The stage: black behind letterboxing, the way every player does it,
     // because a picture over anything else looks cropped.
+    // Only behind the picture: the transport draws its own rounded pill
+    // below it.
     paint.set_color(Color::from_argb(0xFF, 0x08, 0x08, 0x0A));
-    canvas.draw_rect(bounds, &paint);
+    canvas.draw_rect(stage_rect(bounds), &paint);
 
     let picture = frame
         .as_ref()
