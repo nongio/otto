@@ -119,7 +119,7 @@ build() {
     cargo build --frozen --release -p otto "${_otto_features[@]}"
     for _pkg in otto-bar otto-islands otto-lock otto-authorize otto-greeter \
             xdg-desktop-portal-otto otto-rdp otto-settings otto-files otto-launcher \
-            otto-emoji otto-stash otto-canvas otto-peek otto-preview otto-media-kit \
+            otto-emoji otto-stash otto-dictate otto-canvas otto-peek otto-preview otto-media-kit \
             otto-msg otto-setup otto-search otto-agents otto-mixer otto-system-config; do
         cargo build --frozen --release -p "$_pkg"
     done
@@ -148,6 +148,7 @@ package() {
     install -Dm755 target/release/otto-launcher "$pkgdir/usr/bin/otto-launcher"
     install -Dm755 target/release/otto-emoji "$pkgdir/usr/bin/otto-emoji"
     install -Dm755 target/release/otto-stash "$pkgdir/usr/bin/otto-stash"
+    install -Dm755 target/release/otto-dictate "$pkgdir/usr/bin/otto-dictate"
     install -Dm755 target/release/otto-canvas "$pkgdir/usr/bin/otto-canvas"
     install -Dm755 target/release/otto-peek "$pkgdir/usr/bin/otto-peek"
     install -Dm755 target/release/otto-preview "$pkgdir/usr/bin/otto-preview"

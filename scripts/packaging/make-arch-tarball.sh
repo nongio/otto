@@ -31,7 +31,7 @@ mkdir -p "$outdir"
 outdir=$(cd "$outdir" && pwd)
 
 BINARIES=(otto otto-bar otto-islands otto-lock otto-authorize otto-greeter otto-rdp
-          otto-settings otto-files otto-launcher otto-emoji otto-stash otto-canvas otto-peek otto-preview
+          otto-settings otto-files otto-launcher otto-emoji otto-stash otto-dictate otto-canvas otto-peek otto-preview
           otto-media-worker otto-msg otto-setup otto-search otto-agents otto-mixer otto-mixer-service
           otto-system-config xdg-desktop-portal-otto)
 

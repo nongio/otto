@@ -13,19 +13,18 @@
 //! catalogue, downloads and removes them. While the pane is on screen a
 //! thread follows its download signals.
 //!
-//! *Start dictation at login* is otto-dictate's XDG autostart entry, see
-//! [`set_autostart`].
+//! *Start dictation at login* switches otto-dictate in the session's
+//! `[[exec_once]]` list, through the Startup group.
 
 // Rust guideline compliant 2026-02-21
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
 use otto_kit::dbus::dictation::{DictationProxyBlocking, WireModel, SERVICE};
-use otto_kit::desktop_file;
 use toml_edit::DocumentMut;
 
 use crate::discovery::Choice;
@@ -267,9 +266,7 @@ fn refresh_models() {
     match answer {
         Ok((list, downloading)) => {
             models.list = Some(Ok(list.into_iter().map(Model::from).collect()));
-            models
-                .downloading
-                .retain(|id, _| downloading.contains(id));
+            models.downloading.retain(|id, _| downloading.contains(id));
             for id in downloading {
                 models.downloading.entry(id).or_insert((0, 0));
             }
@@ -394,124 +391,9 @@ pub fn set_shown(shown: bool) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The autostart entry
-// ---------------------------------------------------------------------------
-
-/// The entry's file name, the same in every autostart folder.
-const AUTOSTART_FILE: &str = "otto-dictate.desktop";
-
-/// The user's entry, `$XDG_CONFIG_HOME/autostart/otto-dictate.desktop`.
-fn user_entry() -> Option<PathBuf> {
-    Some(
-        otto_kit::xdg::config_home()?
-            .join("autostart")
-            .join(AUTOSTART_FILE),
-    )
-}
-
-/// The system's entry a package may install, from the first of
-/// `$XDG_CONFIG_DIRS` that has one.
-fn system_entry() -> Option<String> {
-    otto_kit::xdg::config_dirs()
-        .into_iter()
-        .find_map(|dir| std::fs::read_to_string(dir.join("autostart").join(AUTOSTART_FILE)).ok())
-}
-
-/// Whether `entry` starts with the session: not `Hidden`, which the
-/// autostart spec reads as deleted, and not switched off the GNOME way.
-fn entry_starts(entry: &str) -> bool {
-    desktop_file::value(entry, "Hidden") != Some("true")
-        && desktop_file::value(entry, "X-GNOME-Autostart-enabled") != Some("false")
-}
-
-/// Whether otto-dictate starts at login: the user's entry decides where
-/// there is one, since it overrides the system's of the same name, and the
-/// system's where there is not.
-fn autostart(user: Option<&str>, system: Option<&str>) -> bool {
-    user.or(system).is_some_and(entry_starts)
-}
-
-/// An entry for a user without one, running otto-dictate from where
-/// `install.sh` puts it, or from `PATH` when it is not there.
-fn new_entry(home: Option<&Path>) -> String {
-    let exec = home
-        .map(|home| home.join(".local/bin/otto-dictate"))
-        .filter(|path| path.is_file())
-        .map(|path| path.display().to_string())
-        .unwrap_or_else(|| "otto-dictate".into());
-    [
-        ("Type", "Application"),
-        ("Name", "Dictation"),
-        ("Comment", "Speech to text in any text field"),
-        ("Exec", &exec),
-        ("NoDisplay", "true"),
-    ]
-    .into_iter()
-    .fold(String::new(), |entry, (key, value)| {
-        desktop_file::with_value(&entry, key, value)
-    })
-}
-
-/// The user's entry after turning autostart `on`, given what it says now
-/// (`user`) and what the system's says (`system`). `None` when there is
-/// nothing to write: off, with no entry anywhere to switch off.
-///
-/// Off writes `Hidden=true` into the user's entry rather than deleting it.
-/// The autostart spec reads a `Hidden` entry as deleted, and a user's entry
-/// overrides the system's of the same name, so this is the one way that also
-/// switches off an entry a package installed in `/etc/xdg/autostart`, which
-/// deleting the user's file would bring back. It also keeps the user's own
-/// `Exec` line for when the switch goes back on. `X-GNOME-Autostart-enabled`
-/// is kept in step for session managers that read it instead of `Hidden`.
-fn autostart_entry(
-    on: bool,
-    user: Option<&str>,
-    system: Option<&str>,
-    home: Option<&Path>,
-) -> Option<String> {
-    let base = match (user, system) {
-        (Some(user), _) => user.to_string(),
-        (None, Some(system)) => system.to_string(),
-        (None, None) if on => new_entry(home),
-        (None, None) => return None,
-    };
-    let entry = desktop_file::with_value(&base, "Hidden", if on { "false" } else { "true" });
-    Some(desktop_file::with_value(
-        &entry,
-        "X-GNOME-Autostart-enabled",
-        if on { "true" } else { "false" },
-    ))
-}
-
-/// Start otto-dictate at login, or stop doing so. Only its own entry is
-/// touched.
-fn set_autostart(on: bool) {
-    let Some(path) = user_entry() else {
-        eprintln!("dictation: no config folder to keep the autostart entry in");
-        return;
-    };
-    let user = std::fs::read_to_string(&path).ok();
-    let system = system_entry();
-    let home = otto_kit::xdg::home();
-    let Some(entry) = autostart_entry(on, user.as_deref(), system.as_deref(), home.as_deref())
-    else {
-        return;
-    };
-    if let Err(err) = otto_kit::fs::write_atomically(&path, entry.as_bytes()) {
-        eprintln!("dictation: cannot write {}: {err}", path.display());
-    }
-}
-
-/// Whether otto-dictate starts at login, read from the entries now.
-fn autostart_now() -> bool {
-    let user = user_entry().and_then(|path| std::fs::read_to_string(path).ok());
-    autostart(user.as_deref(), system_entry().as_deref())
-}
-
-// ---------------------------------------------------------------------------
-// The pane
-// ---------------------------------------------------------------------------
+/// The program the autostart switch starts at login, one of the Startup
+/// group's components.
+const DICTATE: &str = "otto-dictate";
 
 /// The model dictation uses: the file's, else otto-stt's default.
 fn chosen_model(file: &DictationFile) -> String {
@@ -595,7 +477,10 @@ pub fn display(id: &str, value: &str) -> Option<String> {
 pub fn choose(id: &str, value: &str) -> bool {
     match id {
         MODEL_ID => {
-            if listed().iter().any(|model| model.id == value && model.downloaded) {
+            if listed()
+                .iter()
+                .any(|model| model.id == value && model.downloaded)
+            {
                 write("model", value.into());
             }
             true
@@ -614,7 +499,7 @@ pub fn choose(id: &str, value: &str) -> bool {
 pub fn apply(id: &str, value: &Value) -> bool {
     match (id, value) {
         (AUTOSTART_ID, Value::Bool(on)) => {
-            set_autostart(*on);
+            crate::panes::startup::set_component(DICTATE, *on);
             true
         }
         (AUTOSTART_ID, _) => true,
@@ -636,7 +521,10 @@ fn remove_label() -> &'static str {
 }
 
 /// A row's buttons, made once.
-fn buttons(labels: fn() -> Vec<&'static str>, cell: &'static OnceLock<Vec<&'static str>>) -> &'static [&'static str] {
+fn buttons(
+    labels: fn() -> Vec<&'static str>,
+    cell: &'static OnceLock<Vec<&'static str>>,
+) -> &'static [&'static str] {
     cell.get_or_init(labels)
 }
 
@@ -779,7 +667,7 @@ pub fn build() -> Pane {
             },
             untitled(vec![row(
                 otto_kit::t!("settings-dictation-autostart"),
-                Control::Toggle(autostart_now()),
+                Control::Toggle(crate::panes::startup::component_starts(DICTATE)),
                 AUTOSTART_ID,
             )
             .detail(otto_kit::t!("settings-dictation-autostart-detail"))]),
@@ -807,7 +695,9 @@ mod tests {
     fn writing_a_key_keeps_comments_and_the_rest() {
         let text = with_key(FILE, "model", "canary-180m-flash".into()).unwrap();
         assert!(
-            text.contains("# The model, picked in Settings.\nmodel = \"canary-180m-flash\" # by Settings\n"),
+            text.contains(
+                "# The model, picked in Settings.\nmodel = \"canary-180m-flash\" # by Settings\n"
+            ),
             "{text}"
         );
         assert!(text.contains("url = \"http://box:8080/inference\""));
@@ -822,66 +712,16 @@ mod tests {
         assert!(with_key("model = ", "language", "auto".into()).is_err());
     }
 
-    const INSTALLED: &str = "[Desktop Entry]\nType=Application\nName=Dictation\nExec=/home/u/.local/bin/otto-dictate\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n";
-
-    #[test]
-    fn autostart_follows_the_users_entry_over_the_systems() {
-        assert!(!autostart(None, None));
-        assert!(autostart(Some(INSTALLED), None));
-        assert!(autostart(None, Some(INSTALLED)));
-        let hidden = desktop_file::with_value(INSTALLED, "Hidden", "true");
-        assert!(!autostart(Some(&hidden), Some(INSTALLED)));
-        assert!(!autostart(None, Some(&hidden)));
-        let gnome_off = desktop_file::with_value(INSTALLED, "X-GNOME-Autostart-enabled", "false");
-        assert!(!autostart(Some(&gnome_off), None));
-        // A key of the same name in another group is not the entry's.
-        assert!(autostart(
-            Some("[Desktop Entry]\nExec=x\n[Desktop Action a]\nHidden=true\n"),
-            None
-        ));
-    }
-
-    #[test]
-    fn switching_autostart_off_hides_the_entry_and_on_brings_it_back() {
-        let off = autostart_entry(false, Some(INSTALLED), None, None).unwrap();
-        assert!(!autostart(Some(&off), None));
-        assert!(
-            off.contains("Exec=/home/u/.local/bin/otto-dictate\n"),
-            "{off}"
-        );
-        assert!(off.contains("X-GNOME-Autostart-enabled=false\n"));
-        let on = autostart_entry(true, Some(&off), None, None).unwrap();
-        assert!(autostart(Some(&on), None));
-        assert!(on.contains("Hidden=false\n"));
-        // A system entry is masked by a hidden copy of it.
-        let masked = autostart_entry(false, None, Some(INSTALLED), None).unwrap();
-        assert!(!autostart(Some(&masked), Some(INSTALLED)));
-        // Nothing to switch off, nothing written; on, an entry is made.
-        assert_eq!(autostart_entry(false, None, None, None), None);
-        let made = autostart_entry(true, None, None, None).unwrap();
-        assert!(autostart(Some(&made), None));
-        assert_eq!(desktop_file::value(&made, "Exec"), Some("otto-dictate"));
-    }
-
-    #[test]
-    fn the_autostart_entry_is_written_to_disk() {
-        let dir =
-            std::env::temp_dir().join(format!("otto-settings-autostart-{}", std::process::id()));
-        let path = dir.join("autostart").join(AUTOSTART_FILE);
-        let entry = autostart_entry(true, None, None, Some(&dir)).unwrap();
-        otto_kit::fs::write_atomically(&path, entry.as_bytes()).unwrap();
-        let read = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert!(autostart(Some(&read), None));
-    }
-
     #[test]
     fn languages_show_by_their_own_name() {
         assert_eq!(language_label("it"), "Italiano");
         assert_eq!(language_label("nl"), "nl");
         assert_eq!(display(LANGUAGE_ID, "de").as_deref(), Some("Deutsch"));
         // A model shows by its id until otto-stt has listed it.
-        assert_eq!(display(MODEL_ID, "whisper-small").as_deref(), Some("whisper-small"));
+        assert_eq!(
+            display(MODEL_ID, "whisper-small").as_deref(),
+            Some("whisper-small")
+        );
         assert_eq!(display("theme_scheme", "dark"), None);
         assert!(!choose("theme_scheme", "dark"));
     }

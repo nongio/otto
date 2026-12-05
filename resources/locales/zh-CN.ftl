@@ -342,6 +342,8 @@ settings-startup-bar = 顶栏
 settings-startup-bar-detail = 屏幕顶部的栏
 settings-startup-islands = 灵动岛
 settings-startup-islands-detail = 通知、活动和系统对话框
+settings-startup-dictate = 听写
+settings-startup-dictate-detail = 在任何文本框中语音转文字
 settings-startup-stash = 暂存
 settings-startup-stash-detail = 收集你想在“提问”中询问内容的卡片
 settings-startup-canvas = 智能体面板
@@ -2086,7 +2088,7 @@ settings-users-password-missing = 请为该账户输入密码
 ## 设置 › 听写
 
 settings-pane-dictation = 听写
-settings-dictation-intro = 语音在本机识别后输入到文本框中。在启动器中按 Ctrl+D 即可听写；在其他应用中，可使用绑定到 otto-dictate toggle 的快捷键。
+settings-dictation-intro = 语音在本机识别后输入到文本框中。在启动器中按 Ctrl+D 听写，在其他应用中按 Ctrl+Alt+M。
 settings-dictation-model = 模型
 settings-dictation-model-missing = 尚未下载。请在下方下载，或选择其他模型。
 settings-dictation-models = 模型
@@ -2103,7 +2105,7 @@ settings-dictation-language = 语言
 settings-dictation-language-auto = 自动
 settings-dictation-language-detail = 所说的语言。支持多种语言的模型在“自动”下会自行识别。
 settings-dictation-autostart = 登录时启动听写
-settings-dictation-autostart-detail = 从 ~/.config/autostart 启动 otto-dictate；xdg_autostart 开启时 Otto 会读取该文件夹
+settings-dictation-autostart-detail = 像顶栏一样随会话启动 otto-dictate，下次登录时生效
 
 ## Studio — menus and the keyboard shortcuts sheet
 

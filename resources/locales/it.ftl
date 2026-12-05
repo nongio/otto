@@ -345,6 +345,8 @@ settings-startup-bar = Barra superiore
 settings-startup-bar-detail = La barra nella parte alta dello schermo
 settings-startup-islands = Isola dinamica
 settings-startup-islands-detail = Notifiche, attività e finestre di sistema
+settings-startup-dictate = Dettatura
+settings-startup-dictate-detail = Dalla voce al testo in qualsiasi campo
 settings-startup-stash = Raccolta
 settings-startup-stash-detail = La scheda che raccoglie ciò che vuoi chiedere in Chiedi
 settings-startup-canvas = Pannello degli agenti
@@ -2111,7 +2113,7 @@ settings-users-password-missing = Inserisci una password per l'account
 ## Impostazioni › Dettatura
 
 settings-pane-dictation = Dettatura
-settings-dictation-intro = La voce viene scritta in un campo di testo e riconosciuta su questo computer. Ctrl+D detta nel launcher; nelle altre app lo fa una scorciatoia assegnata a otto-dictate toggle.
+settings-dictation-intro = La voce viene scritta in un campo di testo e riconosciuta su questo computer. Ctrl+D detta nel launcher, Ctrl+Alt+M nelle altre app.
 settings-dictation-model = Modello
 settings-dictation-model-missing = Non ancora scaricato. Scaricalo qui sotto o scegline un altro.
 settings-dictation-models = Modelli
@@ -2128,7 +2130,7 @@ settings-dictation-language = Lingua
 settings-dictation-language-auto = Automatica
 settings-dictation-language-detail = La lingua parlata. I modelli multilingue la riconoscono da soli in Automatica.
 settings-dictation-autostart = Avvia la dettatura all'accesso
-settings-dictation-autostart-detail = Avvia otto-dictate da ~/.config/autostart, che Otto legge quando xdg_autostart è attivo
+settings-dictation-autostart-detail = Avvia otto-dictate con la sessione, come la barra in alto. Vale dal prossimo accesso
 
 ## Studio — menus and the keyboard shortcuts sheet
 

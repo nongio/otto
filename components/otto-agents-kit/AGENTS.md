@@ -8,7 +8,7 @@ How it works: [Agents](../../docs/developer/agents.md).
 
 ## Dependencies
 - **Internal:** `otto-kit` (drawing, text input, the item list rows), `otto-md-kit` (Markdown in the chat log), `otto-agents-client` (socket, URIs, the AHP connection).
-- **External:** `ahp` and `ahp-types`, pinned to the same version as `otto-agents-client`; `tokio` on the connection thread. The `dictation` feature pulls in `otto-kit/dictation`, which brings the microphone and the speech engine's client. The launcher and Studio turn it on; the canvas leaves it off.
+- **External:** `ahp` and `ahp-types`, pinned to the same version as `otto-agents-client`; `tokio` on the connection thread. The `dictation` feature pulls in `otto-kit/dictation`, which brings otto-stt's client. The launcher and Studio turn it on; the canvas leaves it off.
 
 ## Develop
 - Tests: `cargo test -p otto-agents-kit`; add `--features dictation` to build `src/dictation.rs` too.

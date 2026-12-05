@@ -341,6 +341,8 @@ settings-startup-bar = トップバー
 settings-startup-bar-detail = 画面上部のバー
 settings-startup-islands = ダイナミックアイランド
 settings-startup-islands-detail = 通知、アクティビティ、システムダイアログ
+settings-startup-dictate = 音声入力
+settings-startup-dictate-detail = どのテキスト欄でも音声をテキストに
 settings-startup-stash = 収集
 settings-startup-stash-detail = 「質問」で尋ねたいものを集めるカード
 settings-startup-canvas = エージェントパネル
@@ -2082,7 +2084,7 @@ settings-users-password-missing = アカウントのパスワードを入力し�
 ## 設定 › 音声入力
 
 settings-pane-dictation = 音声入力
-settings-dictation-intro = 話した言葉をこのコンピュータ上で認識し、テキストフィールドに入力します。ランチャーでは Ctrl+D で音声入力でき、ほかのアプリでは otto-dictate toggle に割り当てたショートカットで行えます。
+settings-dictation-intro = 話した言葉をこのコンピュータ上で認識し、テキストフィールドに入力します。ランチャーでは Ctrl+D、ほかのアプリでは Ctrl+Alt+M で音声入力できます。
 settings-dictation-model = モデル
 settings-dictation-model-missing = まだダウンロードされていません。下でダウンロードするか、別のモデルを選んでください。
 settings-dictation-models = モデル
@@ -2099,7 +2101,7 @@ settings-dictation-language = 言語
 settings-dictation-language-auto = 自動
 settings-dictation-language-detail = 話す言語。複数の言語に対応したモデルは、自動にすると言語を判別します。
 settings-dictation-autostart = ログイン時に音声入力を起動
-settings-dictation-autostart-detail = ~/.config/autostart から otto-dictate を起動します。Otto は xdg_autostart がオンのときにこのフォルダを読み込みます
+settings-dictation-autostart-detail = トップバーと同じく、セッションと一緒に otto-dictate を起動します。次回のログインから有効になります
 
 ## Studio — menus and the keyboard shortcuts sheet
 

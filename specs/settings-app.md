@@ -651,7 +651,7 @@ search is scrolled into view. The panes are:
   entry in place, a drag moves it, "+" opens a menu (an app or program
   through the portal, or a typed command), "−" removes the selected entry,
   and the footer's *Open config file* opens the file. Otto's components (top
-  bar, dynamic island, stash, Agents panel) are never removed, only
+  bar, dynamic island, dictation, stash, Agents panel) are never removed, only
   unticked; one missing from the list is offered unticked at its end. The
   user's list replaces the system's, so until the file has one the list
   shows the system's and its first change copies it in. Applies at the next
@@ -923,8 +923,8 @@ otto-stt, the launcher and otto-dictate read as each dictation starts (see
 dictation and nothing is held for an Apply. Each change writes its one key
 with `toml_edit`, leaving comments and keys the pane does not show as they
 were; a file that does not parse is left alone. Its intro says that Ctrl+D
-dictates in the launcher and that `otto-dictate toggle` can be bound to a
-shortcut for other apps. `otto-settings --pane dictation` opens on it.
+dictates in the launcher, and Ctrl+Alt+M (the shipped shortcut for
+`otto-dictate toggle`) in other apps. `otto-settings --pane dictation` opens on it.
 
 The models are otto-stt's: `ListModels` on `org.otto.Dictation1` gives Handy's
 curated catalogue with what is downloaded, which the pane asks for each time
@@ -952,18 +952,10 @@ first time, that thread stays to follow `DownloadProgress` and
     one in use.
   - When otto-stt can't be reached, the group says the speech service isn't
     installed or didn't start, and the Model pop-up is dimmed.
-- **Start dictation at login** is otto-dictate's XDG autostart entry,
-  `$XDG_CONFIG_HOME/autostart/otto-dictate.desktop`, and touches no other.
-  It is on when the user's entry, or failing one a system entry of the same
-  name, is neither `Hidden=true` nor `X-GNOME-Autostart-enabled=false`.
-  Turning it off writes `Hidden=true` (and `X-GNOME-Autostart-enabled=false`)
-  into the user's entry rather than deleting it: the autostart specification
-  reads a hidden entry as deleted, and a user's entry overrides a system one
-  of the same name, so this also switches off an entry a package installed,
-  and keeps the user's `Exec` line. Turning it on sets them back, or writes an
-  entry running `~/.local/bin/otto-dictate` where `install.sh` put it, else
-  `otto-dictate`. Otto reads autostart entries only with `xdg_autostart` on,
-  which the row says.
+- **Start dictation at login** switches otto-dictate in `[[exec_once]]`, the
+  same entry the Lock & Login pane's Start at login list shows, through that
+  list's code: off writes `enabled = false` where the entry stands, on drops
+  it, or adds the entry when the list has none. It applies at the next login.
 
 ### Search
 

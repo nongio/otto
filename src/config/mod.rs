@@ -3855,6 +3855,7 @@ bookmarks = []
             "the dynamic island autostarts"
         );
         assert!(started.contains(&"otto-stash"), "the stash autostarts");
+        assert!(started.contains(&"otto-dictate"), "dictation autostarts");
         assert!(
             started.contains(&"otto-canvas"),
             "the side canvas sample autostarts"

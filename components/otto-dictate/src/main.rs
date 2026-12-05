@@ -4,30 +4,20 @@
 //! toggle` starts listening in the focused text field, and stops it again.
 //!
 //! While you speak, a balloon under the caret shows bars moving with your
-//! voice and the words heard so far, settled words bright and the rest
-//! dimmed. With `engine = "otto-stt"` the otto-stt service listens and
-//! recognises, and says which words its model committed. Otherwise the audio
-//! buffer goes to a whisper.cpp server twice a second; words two passes agree
-//! on are settled, and the audio is trimmed up to them, so a pass only covers
-//! what is still unsettled. The field is not touched until you stop: then the
-//! whole text goes in as one commit.
+//! voice and the words heard so far: the words otto-stt's model committed
+//! bright, the rest dimmed. otto-stt listens and recognises. The field is not
+//! touched until you stop: then otto-stt's final text goes in as one commit.
 //!
 //! While listening the keyboard is grabbed:
 //! - Escape throws the balloon away.
-//! - Backspace drops the last settled phrase from the balloon.
+//! - Backspace drops the last committed phrase from the balloon.
 //! - Any other key stops listening, like the toggle. The key itself is not
 //!   passed on.
 //!
-//! Settings come from `~/.config/otto/dictation.toml` (`url`, `language`,
-//! `hotwords_boost`), which the Settings app's Dictation pane writes. It is
-//! read again each time listening starts. The environment overrides it:
-//! - `OTTO_DICTATE_URL`: the server's `/inference` endpoint
-//!   (default `http://127.0.0.1:8080/inference`).
-//! - `OTTO_DICTATE_LANGUAGE`: an ISO 639-1 code or `auto` (default: from
-//!   `LANG`).
-//! - `OTTO_DICTATE_HOTWORDS_BOOST`: how much hotwords are favoured, for
-//!   engines that take them (default 4).
-//! - `OTTO_DICTATE_WAV`: a 16 kHz mono WAV played in place of the microphone.
+//! The language comes from `~/.config/otto/dictation.toml`, which the
+//! Settings app's Dictation pane writes, read again each time listening
+//! starts; `OTTO_DICTATE_LANGUAGE` overrides it. The model is otto-stt's to
+//! pick from the same file.
 
 mod balloon;
 
@@ -40,7 +30,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use smithay_client_toolkit::reexports::calloop::channel::{self, Channel, Sender};
+use smithay_client_toolkit::reexports::calloop::channel::{self, Sender};
 use smithay_client_toolkit::reexports::calloop::generic::Generic;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
@@ -60,10 +50,7 @@ use wayland_protocols_misc::zwp_input_method_v2::client::{
     zwp_input_popup_surface_v2::{self, ZwpInputPopupSurfaceV2},
 };
 
-use otto_kit::dictation::{
-    join, Agreement, App, Bars, Capture, Client, Engine, Heard, Recogniser, Word, SAMPLE_RATE,
-    WINDOW,
-};
+use otto_kit::dictation::{App, Bars, Client, Heard};
 use otto_kit::surfaces::scaling_protocols::{
     wp_fractional_scale_v1, WpFractionalScaleManagerV1, WpFractionalScaleV1, WpViewport,
     WpViewporter,
@@ -85,16 +72,6 @@ const STAND_IN_SCALE_120: u32 = 240;
 const FRAME: Duration = Duration::from_millis(42);
 /// Timer interval while idle; only bounds how soon the first frame appears.
 const IDLE_TICK: Duration = Duration::from_millis(100);
-/// How often a pass is sent while you speak.
-const PASS_EVERY: Duration = Duration::from_millis(500);
-/// Shortest clip worth sending: half a second.
-const MIN_SAMPLES: usize = SAMPLE_RATE as usize / 2;
-/// Once the buffer is longer than this, it is cut at the last settled word.
-/// Shorter buffers keep the settled words as context for the engine.
-const TRIM_AFTER: usize = SAMPLE_RATE as usize * 6;
-/// Characters of already settled text sent as the prompt of each pass.
-const PROMPT_CHARS: usize = 200;
-
 /// How long to wait before asking for the input method again after another
 /// one held it.
 const RETRY_BIND: Duration = Duration::from_secs(3);
@@ -117,8 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    let engine = Engine::from_config();
-    tracing::info!(url = %engine.url, language = %engine.language, "otto-dictate starting");
+    tracing::info!("otto-dictate starting");
 
     let conn = Connection::connect_to_env()?;
     let (globals, event_queue) = registry_queue_init::<State>(&conn)?;
@@ -146,13 +122,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     handle.insert_source(toggle_rx, |event, _, state| {
         if let channel::Event::Msg(()) = event {
             state.toggle();
-        }
-    })?;
-
-    let (result_tx, result_rx): (Sender<Recognised>, Channel<Recognised>) = channel::channel();
-    handle.insert_source(result_rx, |event, _, state| {
-        if let channel::Event::Msg(result) = event {
-            state.on_recognised(result);
         }
     })?;
 
@@ -188,12 +157,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pending: Field::default(),
         field: Field::default(),
         serial: 0,
-        engine,
-        results: result_tx,
         wake,
         wake_tx: Arc::new(wake_tx),
         listening: None,
-        generation: 0,
         bars: Bars::default(),
         balloon: Balloon::default(),
     };
@@ -249,15 +215,6 @@ fn read_request(stream: &UnixStream) -> Option<String> {
     Some(line.trim().to_string())
 }
 
-/// A pass that came back from the engine.
-struct Recognised {
-    /// Which buffer it covered; a pass over a buffer since replaced is dropped.
-    generation: u64,
-    /// The pass sent on stop, after which everything left is committed.
-    is_final: bool,
-    words: Result<Vec<Word>, String>,
-}
-
 /// The focused text field, as the text-input client describes it.
 #[derive(Debug, Default, Clone)]
 struct Field {
@@ -280,42 +237,33 @@ impl Field {
 
 /// One dictation, from toggle on to its final text.
 struct Listening {
-    /// The microphone, for the HTTP engine; `None` once stopped and waiting
-    /// for the final pass, and always with otto-stt.
-    capture: Option<Capture>,
-    /// otto-stt's dictation, with that engine.
-    service: Option<Client>,
+    service: Client,
+    text: Text,
+}
+
+/// What the balloon shows of a dictation, and what goes into the field.
+#[derive(Debug, Default)]
+struct Text {
     /// otto-stt's settled text as far as it has been heard.
     heard: String,
-    /// Whether Backspace took back part of otto-stt's settled text, so its
+    /// Whether Backspace took back part of the settled text, so otto-stt's
     /// final text no longer fits the balloon.
     took_back: bool,
-    in_flight: bool,
-    last_sent: Instant,
-    agreement: Agreement,
-    /// Settled text, one entry per pass that settled something, so Backspace
-    /// can drop the latest.
+    /// Settled text, one entry per piece otto-stt added, so Backspace can
+    /// drop the latest.
     chunks: Vec<String>,
     /// Words heard but not settled yet.
     tentative: String,
 }
 
-impl Listening {
-    /// Add settled `words` to the text.
-    fn settle(&mut self, words: &[Word]) {
-        let text = join(words, !self.chunks.is_empty());
-        if !text.is_empty() {
-            self.chunks.push(text);
-        }
-    }
-
+impl Text {
     fn text(&self) -> String {
         self.chunks.concat()
     }
 
     /// Take in otto-stt's settled text, which only grows: what it adds is a
     /// chunk of its own, so Backspace can take it back.
-    fn settle_service(&mut self, settled: &str) {
+    fn settle(&mut self, settled: &str) {
         let Some(added) = settled.strip_prefix(self.heard.as_str()) else {
             tracing::debug!(%settled, heard = %self.heard, "settled text changed");
             return;
@@ -342,10 +290,19 @@ impl Listening {
         };
     }
 
+    /// Backspace: drop the last settled chunk and what isn't settled yet.
+    fn take_back(&mut self) {
+        self.tentative.clear();
+        self.took_back = true;
+        if let Some(chunk) = self.chunks.pop() {
+            tracing::info!(%chunk, "take back");
+        }
+    }
+
     /// What to commit for otto-stt's final `text`: the text itself, unless
     /// Backspace took some of it back; then what is left in the balloon and
     /// whatever the final text adds after the settled text.
-    fn service_final(&self, text: &str) -> String {
+    fn final_text(&self, text: &str) -> String {
         if !self.took_back {
             return text.trim().to_owned();
         }
@@ -353,17 +310,6 @@ impl Listening {
             .strip_prefix(self.heard.as_str())
             .map_or_else(|| self.tentative.clone(), str::to_owned);
         format!("{}{rest}", self.text()).trim().to_owned()
-    }
-
-    /// The end of the settled text, as context for the engine.
-    fn prompt(&self) -> String {
-        let all = self.text();
-        let start = all
-            .char_indices()
-            .rev()
-            .nth(PROMPT_CHARS)
-            .map_or(0, |(i, _)| i);
-        all[start..].trim().to_string()
     }
 }
 
@@ -391,15 +337,10 @@ struct State {
     field: Field,
     /// Number of `done` events so far, which every commit must quote.
     serial: u32,
-    engine: Engine,
-    results: Sender<Recognised>,
     /// Readable when otto-stt's client has news; `wake_tx` is its other end.
     wake: UnixStream,
     wake_tx: Arc<UnixStream>,
     listening: Option<Listening>,
-    /// Bumped whenever the audio buffer is replaced, so passes over the old
-    /// one are dropped.
-    generation: u64,
     bars: Bars,
     balloon: Balloon,
 }
@@ -418,46 +359,13 @@ impl State {
     fn start(&mut self) {
         // Read again for every dictation, so a change in Settings applies
         // without restarting the input method.
-        self.engine = Engine::from_config();
-        if self.engine.recogniser == Recogniser::OttoStt {
-            tracing::info!(language = %self.engine.language, "start listening with otto-stt");
-            let service = Client::start(
-                self.engine.language.clone(),
-                Vec::new(),
-                App::Focused,
-                self.wake_tx.clone(),
-            );
-            self.begin(None, Some(service));
-            return;
-        }
-        let capture = match std::env::var_os("OTTO_DICTATE_WAV") {
-            Some(path) => match Capture::from_wav(path.as_ref()) {
-                Ok(capture) => capture,
-                Err(error) => {
-                    tracing::error!(%error, "cannot read OTTO_DICTATE_WAV");
-                    return;
-                }
-            },
-            None => Capture::start(),
-        };
-        tracing::info!(url = %self.engine.url, language = %self.engine.language, "start listening");
-        self.begin(Some(capture), None);
-    }
-
-    /// Show the balloon and take the keyboard for a new dictation.
-    fn begin(&mut self, capture: Option<Capture>, service: Option<Client>) {
-        self.generation += 1;
+        let language = otto_kit::dictation::language();
+        tracing::info!(%language, "start listening");
+        let service = Client::start(language, Vec::new(), App::Focused, self.wake_tx.clone());
         self.bars = Bars::default();
         self.listening = Some(Listening {
-            capture,
             service,
-            heard: String::new(),
-            took_back: false,
-            in_flight: false,
-            last_sent: Instant::now(),
-            agreement: Agreement::default(),
-            chunks: Vec::new(),
-            tentative: String::new(),
+            text: Text::default(),
         });
         self.grab = Some(self.input_method.grab_keyboard(&self.qh, ()));
         let surface = self.compositor.create_surface(&self.qh, ());
@@ -468,37 +376,19 @@ impl State {
         self.popup = Some((surface, popup, scale));
     }
 
-    /// Stop capturing; the final pass commits what is left.
+    /// Stop listening; otto-stt's final text follows.
     fn stop(&mut self) {
-        let Some(listening) = self.listening.as_mut() else {
-            return;
-        };
-        if let Some(service) = listening.service.as_ref() {
-            // Finished follows with the text.
-            service.stop();
+        if let Some(listening) = self.listening.as_ref() {
+            listening.service.stop();
             self.release_grab();
-            return;
         }
-        let Some(capture) = listening.capture.take() else {
-            return; // already finishing
-        };
-        tracing::info!(
-            seconds = capture.len() as f32 / SAMPLE_RATE as f32,
-            "stop listening"
-        );
-        listening.in_flight = true;
-        let prompt = listening.prompt();
-        // A pass still in flight covers a buffer the final one supersedes.
-        self.generation += 1;
-        self.send(capture.samples(), prompt, true);
-        self.release_grab();
     }
 
     /// Escape: throw the balloon away; the field was never touched.
     fn cancel(&mut self) {
         if self.listening.is_some() {
+            // Dropping the client cancels the dictation.
             tracing::info!("cancel");
-            self.generation += 1;
             self.end();
         }
     }
@@ -506,95 +396,8 @@ impl State {
     /// Backspace: drop the last settled phrase and what is not settled yet,
     /// and keep listening from here.
     fn take_back(&mut self) {
-        let Some(listening) = self.listening.as_mut() else {
-            return;
-        };
-        if listening.service.is_some() {
-            listening.tentative.clear();
-            listening.took_back = true;
-            if let Some(chunk) = listening.chunks.pop() {
-                tracing::info!(%chunk, "take back");
-            }
-            return;
-        }
-        let Some(capture) = listening.capture.as_ref() else {
-            return;
-        };
-        capture.trim(capture.len());
-        listening.agreement = Agreement::default();
-        listening.in_flight = false;
-        listening.last_sent = Instant::now();
-        listening.tentative.clear();
-        if let Some(chunk) = listening.chunks.pop() {
-            tracing::info!(%chunk, "take back");
-        }
-        self.generation += 1;
-    }
-
-    /// Transcribe `samples` on a thread of its own.
-    fn send(&self, samples: Vec<f32>, prompt: String, is_final: bool) {
-        let engine = self.engine.clone();
-        let results = self.results.clone();
-        let generation = self.generation;
-        thread::spawn(move || {
-            let started = Instant::now();
-            let words = if samples.len() < MIN_SAMPLES {
-                Ok(Vec::new())
-            } else {
-                engine
-                    .transcribe(&samples, &prompt, "")
-                    .map_err(|e| e.to_string())
-            };
-            tracing::debug!(
-                is_final,
-                seconds = samples.len() as f32 / SAMPLE_RATE as f32,
-                ms = started.elapsed().as_millis() as u64,
-                "pass done"
-            );
-            let _ = results.send(Recognised {
-                generation,
-                is_final,
-                words,
-            });
-        });
-    }
-
-    fn on_recognised(&mut self, result: Recognised) {
-        if result.generation != self.generation {
-            return;
-        }
-        let Some(listening) = self.listening.as_mut() else {
-            return;
-        };
-        listening.in_flight = false;
-        let words = result.words.unwrap_or_else(|error| {
-            tracing::error!(%error, "transcription failed");
-            Vec::new()
-        });
-
-        if result.is_final {
-            let rest = listening.agreement.finish(words);
-            listening.settle(&rest);
-            let text = listening.text();
-            self.commit(text);
-            self.end();
-            return;
-        }
-
-        let update = listening.agreement.step(words);
-        listening.settle(&update.settled);
-        listening.tentative = join(&update.tentative, !listening.chunks.is_empty());
-        tracing::debug!(settled = %listening.text(), tentative = %listening.tentative, "heard");
-
-        // Cut the audio at the last settled word once the buffer is long, so
-        // passes stay short however long you talk.
-        let cut = listening.agreement.settled_end();
-        if let Some(capture) = listening.capture.as_ref() {
-            if capture.len() > TRIM_AFTER && cut > 0.0 {
-                capture.trim((cut * SAMPLE_RATE as f32) as usize);
-                listening.agreement.trimmed(cut);
-                tracing::debug!(seconds = cut, "trimmed");
-            }
+        if let Some(listening) = self.listening.as_mut() {
+            listening.text.take_back();
         }
     }
 
@@ -606,17 +409,17 @@ impl State {
             let next = self
                 .listening
                 .as_ref()
-                .and_then(|listening| listening.service.as_ref())
-                .map(|service| service.heard.try_recv());
+                .map(|listening| listening.service.heard.try_recv());
             let Some(Ok(heard)) = next else {
                 return;
             };
             match heard {
                 Heard::Words { settled, tentative } => {
                     if let Some(listening) = self.listening.as_mut() {
-                        listening.settle_service(&settled);
-                        listening.set_tentative(&tentative);
-                        tracing::debug!(settled = %listening.text(), tentative = %listening.tentative, "heard");
+                        let text = &mut listening.text;
+                        text.settle(&settled);
+                        text.set_tentative(&tentative);
+                        tracing::debug!(settled = %text.text(), tentative = %text.tentative, "heard");
                     }
                 }
                 Heard::Levels(db) => self.bars.step_levels(&db),
@@ -624,7 +427,7 @@ impl State {
                     let text = self
                         .listening
                         .as_ref()
-                        .map(|listening| listening.service_final(&text))
+                        .map(|listening| listening.text.final_text(&text))
                         .unwrap_or_default();
                     self.commit(text);
                     self.end();
@@ -635,7 +438,7 @@ impl State {
                     let text = self
                         .listening
                         .as_ref()
-                        .map(|listening| listening.text().trim().to_owned())
+                        .map(|listening| listening.text.text().trim().to_owned())
                         .unwrap_or_default();
                     self.commit(text);
                     self.end();
@@ -691,35 +494,8 @@ impl State {
             self.input_method.destroy();
             self.input_method = self.manager.get_input_method(&self.seat, &self.qh, ());
         }
-        let Some(listening) = self.listening.as_mut() else {
+        if self.listening.is_none() {
             return IDLE_TICK;
-        };
-        let from_service = listening.service.is_some();
-        let recent = listening
-            .capture
-            .as_ref()
-            .map(|c| c.tail(WINDOW))
-            .unwrap_or_default();
-        let pass_due = listening
-            .capture
-            .as_ref()
-            .is_some_and(|c| c.len() >= MIN_SAMPLES)
-            && !listening.in_flight
-            && listening.last_sent.elapsed() >= PASS_EVERY;
-        if pass_due {
-            listening.in_flight = true;
-            listening.last_sent = Instant::now();
-            let samples = listening
-                .capture
-                .as_ref()
-                .map(Capture::samples)
-                .unwrap_or_default();
-            let prompt = listening.prompt();
-            self.send(samples, prompt, false);
-        }
-
-        if !from_service {
-            self.bars.step(&recent);
         }
         self.draw_popup();
         FRAME
@@ -729,7 +505,9 @@ impl State {
         let Some(listening) = self.listening.as_ref() else {
             return;
         };
-        let layout = self.balloon.layout(&listening.text(), &listening.tentative);
+        let layout = self
+            .balloon
+            .layout(&listening.text.text(), &listening.text.tentative);
         let Some((_, _, surface_scale)) = self.popup.as_mut() else {
             return;
         };
@@ -780,7 +558,6 @@ impl State {
     fn deactivated(&mut self) {
         if self.listening.is_some() {
             tracing::info!("text field lost focus; dictation dropped");
-            self.generation += 1;
             self.end();
         }
     }
@@ -921,45 +698,30 @@ delegate_noop!(State: ignore ZwpInputMethodManagerV2);
 mod tests {
     use super::*;
 
-    fn listening() -> Listening {
-        Listening {
-            capture: None,
-            service: None,
-            heard: String::new(),
-            took_back: false,
-            in_flight: false,
-            last_sent: Instant::now(),
-            agreement: Agreement::default(),
-            chunks: Vec::new(),
-            tentative: String::new(),
-        }
-    }
-
     #[test]
-    fn otto_stt_settled_text_grows_in_chunks_and_the_final_text_is_committed() {
-        let mut listening = listening();
-        listening.settle_service("Remind me");
-        listening.set_tentative("to go");
-        assert_eq!(listening.text(), "Remind me");
-        assert_eq!(listening.tentative, " to go");
-        listening.settle_service("Remind me to go shopping.");
-        assert_eq!(listening.chunks, ["Remind me", " to go shopping."]);
+    fn settled_text_grows_in_chunks_and_the_final_text_is_committed() {
+        let mut text = Text::default();
+        text.settle("Remind me");
+        text.set_tentative("to go");
+        assert_eq!(text.text(), "Remind me");
+        assert_eq!(text.tentative, " to go");
+        text.settle("Remind me to go shopping.");
+        assert_eq!(text.chunks, ["Remind me", " to go shopping."]);
         assert_eq!(
-            listening.service_final("Remind me to go shopping. Today."),
+            text.final_text("Remind me to go shopping. Today."),
             "Remind me to go shopping. Today."
         );
     }
 
     #[test]
     fn after_a_take_back_the_balloon_and_what_follows_are_committed() {
-        let mut listening = listening();
-        listening.settle_service("Buy milk.");
-        listening.settle_service("Buy milk. And eggs.");
-        listening.chunks.pop();
-        listening.took_back = true;
-        listening.settle_service("Buy milk. And eggs. And bread.");
+        let mut text = Text::default();
+        text.settle("Buy milk.");
+        text.settle("Buy milk. And eggs.");
+        text.take_back();
+        text.settle("Buy milk. And eggs. And bread.");
         assert_eq!(
-            listening.service_final("Buy milk. And eggs. And bread. Thanks."),
+            text.final_text("Buy milk. And eggs. And bread. Thanks."),
             "Buy milk. And bread. Thanks."
         );
     }

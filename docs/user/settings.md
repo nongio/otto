@@ -167,26 +167,22 @@ See [Ask and Agents](agents.md) for what each setting does.
 ## Dictation
 
 The Dictation pane edits `~/.config/otto/dictation.toml`. Changes apply to
-the next dictation — `Ctrl+D` in the launcher, or `otto-dictate toggle`
-bound to a shortcut for other apps — with nothing to restart. The
-`OTTO_DICTATE_URL`, `OTTO_DICTATE_LANGUAGE` and `OTTO_DICTATE_HOTWORDS_BOOST`
-environment variables still win over the file.
+the next dictation — `Ctrl+D` in the launcher, or `Ctrl+Alt+M` in other apps
+— with nothing to restart. Speech is recognised on this computer by otto-stt,
+Otto's speech service, with a model you download here.
 
-- **Engine** picks Parakeet, Whisper (English only) or CrispASR. Picking one
-  starts its speech server, `otto-stt-<engine>`, stops the others, and makes
-  it the one that starts at login.
-- **Speech server** says whether that server is running, with **Start** or
-  **Restart**. "Not installed" means the engine hasn't been set up yet:
-  `components/otto-dictate/engines/install.sh <engine>` does it.
-- **Language** is the language you speak, or **Automatic** to let the engine
-  tell. Parakeet and CrispASR always detect it themselves.
-- **Hotword boost** appears with CrispASR: how strongly it favours the names
-  the field expects, such as app names in the launcher. Above 6 it starts to
-  garble the words around them.
-- **Start dictation at login** turns otto-dictate's entry in
-  `~/.config/autostart` on or off. Off hides the entry rather than deleting
-  it. Otto only reads that folder with `xdg_autostart = true` (see
-  [Autostart](autostart.md)).
+- **Model** is the speech model dictation uses, picked from the ones you've
+  downloaded. Parakeet Unified English 0.6B is the default.
+- **Language** is the language you speak, or **Automatic** to let the model
+  tell. The `OTTO_DICTATE_LANGUAGE` environment variable wins over it.
+- **Models** lists the models on offer, the recommended one first, with their
+  size. **Download** fetches one (and **Cancel** stops it), **Use** makes a
+  downloaded one the model, and **Remove** deletes it. Models are kept in
+  `~/.local/share/otto/speech/`. Dictation doesn't work until one is
+  downloaded; the first one you download becomes the model.
+- **Start dictation at login** starts otto-dictate, which brings dictation to
+  other apps, with the session. It is the same switch as Dictation under
+  **Lock & Login ▸ Start at login**, and applies at the next login.
 
 ## From the keyboard
 

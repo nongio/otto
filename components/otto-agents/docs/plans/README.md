@@ -35,4 +35,4 @@ otto-agents is the agents service: it runs agents, in herdr (0016) or over ACP (
 | 0014 | [MCP gateway](0014-mcp-gateway.md) | Idea | 0003, 0013 |
 | 0015 | [Chat bridges](0015-chat-bridges.md) | Dropped | 0005, 0010 |
 | 0016 | [herdr as the session manager](0016-herdr-sessions.md) | In progress | 0007 |
-| 0016 | [Dictation service on transcribe.cpp](0016-dictation-service.md) | Draft | 0012 |
+| 0016 | [Dictation service on transcribe.cpp](0016-dictation-service.md) | In progress | 0012 |

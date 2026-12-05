@@ -2,7 +2,7 @@
 //!
 //! What the session starts when it begins is `[[exec_once]]` in the
 //! configuration (`docs/user/autostart.md`): Otto's own components — the top
-//! bar, the dynamic island, the stash and the Agents panel — and any other
+//! bar, the dynamic island, dictation, the stash and the Agents panel — and any other
 //! command the user listed. The compositor runs the list once, at login, so
 //! a change here applies at the next login.
 //!
@@ -67,7 +67,7 @@ const APPLICATIONS: &str = "/usr/share/applications";
 
 /// Otto's components that start with the session, in the order the system
 /// configuration lists them: the program, its label and its detail.
-const COMPONENTS: [(&str, &str, &str); 4] = [
+const COMPONENTS: [(&str, &str, &str); 5] = [
     (
         "otto-bar",
         "settings-startup-bar",
@@ -77,6 +77,11 @@ const COMPONENTS: [(&str, &str, &str); 4] = [
         "otto-islands",
         "settings-startup-islands",
         "settings-startup-islands-detail",
+    ),
+    (
+        "otto-dictate",
+        "settings-startup-dictate",
+        "settings-startup-dictate-detail",
     ),
     (
         "otto-stash",
@@ -409,6 +414,54 @@ fn with_component(
             tables.retain(|table| !runs(table));
         }
     })
+}
+
+/// `text` with Otto's component `program` switched on or off where it
+/// stands, or added at the end when turned on and missing. A component is
+/// never taken out, as the list box would do it.
+fn with_component_enabled(
+    text: &str,
+    inherited: &[Entry],
+    program: &str,
+    on: bool,
+) -> Result<String, String> {
+    edited(text, inherited, |tables| {
+        let runs = |table: &toml_edit::Table| entry(table).is_some_and(|entry| entry.runs(program));
+        let mut found = false;
+        for table in tables.iter_mut().filter(|table| runs(table)) {
+            found = true;
+            if on {
+                table.remove("enabled");
+            } else {
+                table["enabled"] = toml_edit::value(false);
+            }
+        }
+        if on && !found {
+            tables.push(
+                Entry {
+                    cmd: program.to_string(),
+                    args: Vec::new(),
+                    enabled: true,
+                }
+                .table(),
+            );
+        }
+    })
+}
+
+/// Whether Otto's component `program` starts at login.
+pub fn component_starts(program: &str) -> bool {
+    list()
+        .entries
+        .iter()
+        .any(|entry| entry.enabled && entry.runs(program))
+}
+
+/// Start Otto's component `program` at login, or stop doing so, from
+/// another pane. The change applies at the next login.
+pub fn set_component(program: &'static str, on: bool) {
+    write(move |text, inherited| with_component_enabled(text, inherited, program, on));
+    changed();
 }
 
 /// `text` with `line` appended to the list.
@@ -956,7 +1009,10 @@ mod tests {
         assert!(next.contains("renderer = \"vulkan\""));
         let list = read_list(&next).unwrap();
         let programs: Vec<&str> = list.iter().map(|entry| entry.cmd.as_str()).collect();
-        assert_eq!(programs, ["otto-bar", "otto-islands", "otto-canvas"]);
+        assert_eq!(
+            programs,
+            ["otto-bar", "otto-islands", "otto-dictate", "otto-canvas"]
+        );
     }
 
     #[test]
@@ -998,8 +1054,8 @@ mod tests {
         assert!(parse_line("   ").is_none());
 
         let next = with_command("", &system(), &entry).unwrap();
-        assert_eq!(read_list(&next).unwrap().len(), 5);
-        let back = without_entry(&next, &system(), 4, &entry.line()).unwrap();
+        assert_eq!(read_list(&next).unwrap().len(), COMPONENTS.len() + 1);
+        let back = without_entry(&next, &system(), COMPONENTS.len(), &entry.line()).unwrap();
         assert_eq!(read_list(&back).unwrap(), system());
     }
 
@@ -1073,10 +1129,16 @@ mod tests {
 
     #[test]
     fn the_first_move_copies_the_inherited_list_in() {
-        let next = moved("", &system(), 2, "otto-stash", -1).unwrap();
+        let next = moved("", &system(), 2, "otto-dictate", -1).unwrap();
         assert_eq!(
             programs(&next),
-            ["otto-bar", "otto-stash", "otto-islands", "otto-canvas"]
+            [
+                "otto-bar",
+                "otto-dictate",
+                "otto-islands",
+                "otto-stash",
+                "otto-canvas"
+            ]
         );
     }
 
@@ -1107,7 +1169,10 @@ mod tests {
                 Line::Entry(..) => "",
             })
             .collect();
-        assert_eq!(missing, ["otto-islands", "otto-stash", "otto-canvas"]);
+        assert_eq!(
+            missing,
+            ["otto-islands", "otto-dictate", "otto-stash", "otto-canvas"]
+        );
     }
 
     #[test]
@@ -1125,5 +1190,18 @@ mod tests {
         assert!(display("desk.enabled", "otto").is_none());
         assert_eq!(source_value(true), "otto-xdg");
         assert!(!apply("desk.enabled", &Value::Bool(true)));
+    }
+
+    #[test]
+    fn a_component_is_switched_off_in_place_and_back_on() {
+        let text = "[[exec_once]]\ncmd = \"otto-bar\"\n\n[[exec_once]]\ncmd = \"otto-dictate\"\n";
+        let off = with_component_enabled(text, &[], "otto-dictate", false).unwrap();
+        let entries = read_list(&off).unwrap();
+        assert_eq!(entries.len(), 2, "kept in the list: {off}");
+        assert!(!entries[1].enabled);
+        let on = with_component_enabled(&off, &[], "otto-dictate", true).unwrap();
+        assert!(read_list(&on).unwrap()[1].enabled);
+        let added = with_component_enabled("", &system(), "otto-dictate", true).unwrap();
+        assert_eq!(read_list(&added).unwrap().len(), COMPONENTS.len());
     }
 }

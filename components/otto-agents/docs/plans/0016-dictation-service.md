@@ -1,6 +1,6 @@
 # 0016: Dictation service on transcribe.cpp
 
-**Status:** In progress: milestones 0 to 3 done
+**Status:** In progress: milestones 0 to 4 done
 **Revises:** 0012 ("Engines are external", "Whisper sync, fed from PipeWire")
 **Spec:** `specs/dictation.md`
 

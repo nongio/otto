@@ -16,7 +16,7 @@ use std::os::fd::RawFd;
 use std::time::Duration;
 
 use otto_kit::components::text_input::TextInput;
-use otto_kit::dictation::{self, Dictation, Engine, Status};
+use otto_kit::dictation::{self, Dictation, Status};
 use smithay_client_toolkit::seat::keyboard::Keysym;
 
 pub use otto_kit::dictation::Vocabulary;
@@ -77,7 +77,7 @@ impl FieldDictation {
             if control != Some('d') {
                 return DictationKey::Ignored;
             }
-            let mut running = Dictation::start(Engine::from_config(), field);
+            let mut running = Dictation::start(field);
             if let Some(vocabulary) = vocabulary() {
                 running.set_vocabulary(vocabulary);
             }

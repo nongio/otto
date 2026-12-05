@@ -345,6 +345,8 @@ settings-startup-bar = Górny pasek
 settings-startup-bar-detail = Pasek u góry ekranu
 settings-startup-islands = Dynamiczna wyspa
 settings-startup-islands-detail = Powiadomienia, aktywności i okna systemowe
+settings-startup-dictate = Dyktowanie
+settings-startup-dictate-detail = Mowa na tekst w dowolnym polu tekstowym
 settings-startup-stash = Schowek
 settings-startup-stash-detail = Karta zbierająca to, o co chcesz zapytać w Zapytaj
 settings-startup-canvas = Panel agentów
@@ -2187,7 +2189,7 @@ settings-users-password-missing = Wpisz hasło dla konta
 ## Ustawienia › Dyktowanie
 
 settings-pane-dictation = Dyktowanie
-settings-dictation-intro = Mowa wpisywana w pole tekstowe, rozpoznawana na tym komputerze. Ctrl+D dyktuje w launcherze; w innych aplikacjach robi to skrót przypisany do otto-dictate toggle.
+settings-dictation-intro = Mowa wpisywana w pole tekstowe, rozpoznawana na tym komputerze. Ctrl+D dyktuje w launcherze, a Ctrl+Alt+M w innych aplikacjach.
 settings-dictation-model = Model
 settings-dictation-model-missing = Jeszcze nie pobrany. Pobierz go poniżej albo wybierz inny.
 settings-dictation-models = Modele
@@ -2204,7 +2206,7 @@ settings-dictation-language = Język
 settings-dictation-language-auto = Automatycznie
 settings-dictation-language-detail = Język mówienia. Modele wielojęzyczne rozpoznają go same w trybie Automatycznie.
 settings-dictation-autostart = Uruchamiaj dyktowanie po zalogowaniu
-settings-dictation-autostart-detail = Uruchamia otto-dictate z ~/.config/autostart, który Otto czyta, gdy xdg_autostart jest włączone
+settings-dictation-autostart-detail = Uruchamia otto-dictate razem z sesją, jak górny pasek. Działa od następnego logowania
 
 ## Studio — menus and the keyboard shortcuts sheet
 

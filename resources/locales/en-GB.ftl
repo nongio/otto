@@ -495,6 +495,8 @@ settings-startup-bar = Top bar
 settings-startup-bar-detail = The bar along the top of the screen
 settings-startup-islands = Dynamic island
 settings-startup-islands-detail = Notifications, activities and system dialogs
+settings-startup-dictate = Dictation
+settings-startup-dictate-detail = Speech to text in any text field
 settings-startup-stash = Stash
 settings-startup-stash-detail = The card that collects things to ask about in Ask
 settings-startup-canvas = Agents panel
@@ -2619,8 +2621,8 @@ settings-users-password-missing = Type a password for the account
 ## computer by a speech model that is downloaded here.
 
 settings-pane-dictation = Dictation
-# Ctrl+D is the launcher's key; otto-dictate toggle is a command, left as is.
-settings-dictation-intro = Speech typed into a text field, recognised on this computer. Ctrl+D dictates in the launcher; in other apps, a shortcut bound to otto-dictate toggle does.
+# Ctrl+D is the launcher's key and Ctrl+Alt+M the shipped shortcut.
+settings-dictation-intro = Speech typed into a text field, recognised on this computer. Ctrl+D dictates in the launcher, and Ctrl+Alt+M in other apps.
 # The speech model dictation runs on; the pop-up lists the downloaded ones.
 settings-dictation-model = Model
 settings-dictation-model-missing = Not downloaded yet. Download it below, or pick another.
@@ -2645,9 +2647,7 @@ settings-dictation-language = Language
 settings-dictation-language-auto = Automatic
 settings-dictation-language-detail = The language spoken. Models that hear several languages work it out on Automatic.
 settings-dictation-autostart = Start dictation at login
-# ~/.config/autostart is a folder and xdg_autostart a configuration key; both
-# stay as they are.
-settings-dictation-autostart-detail = Runs otto-dictate from ~/.config/autostart, which Otto reads when xdg_autostart is on
+settings-dictation-autostart-detail = Starts otto-dictate with the session, like the top bar. It applies at the next login
 
 ## otto-mixer: the PipeWire graph as a patchbay (Graph), and the sound
 ## server's rate and buffer size (Engine). A card is about 220 px wide; the
