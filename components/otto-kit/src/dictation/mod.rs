@@ -47,7 +47,7 @@ pub use engine::{Engine, Recogniser, TranscribeError};
 pub use vocabulary::Vocabulary;
 
 use crate::components::text_input::{DictationMark, KeyMods, TextInput, TextInputKey};
-use service::{Client, Heard};
+pub use service::{App, Client, Heard};
 
 /// How often the equaliser moves while listening (~24 fps). An app keeps
 /// calling [`Dictation::update`] at least this often.
@@ -300,7 +300,7 @@ impl Dictation {
             Client::start(
                 self.engine.language.clone(),
                 self.vocabulary.names(MAX_HOTWORDS),
-                self.app.clone(),
+                App::Id(self.app.clone()),
                 self.wake_tx.clone(),
             )
         })

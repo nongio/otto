@@ -1,6 +1,6 @@
 # 0016: Dictation service on transcribe.cpp
 
-**Status:** In progress: milestones 0 and 1 done, and the top bar indicator from 3
+**Status:** In progress: milestones 0, 1 and 2 done, and the top bar indicator from 3
 **Revises:** 0012 ("Engines are external", "Whisper sync, fed from PipeWire")
 **Spec:** `specs/dictation.md`
 
@@ -152,7 +152,8 @@ Each merges on its own.
    `dictation.toml` (`engine = "otto-stt"`).
 2. **Switch the clients.** The field shows the stream's committed and
    tentative text. The spec's settling rule changes from "two passes agree" to
-   "the model committed it". The agreement code goes.
+   "the model committed it". The agreement code goes with the HTTP path in 4,
+   which still needs it.
 3. **The top bar indicator and the island activity.** The bar indicator comes
    first: it needs only `State`, `Error` and `ActiveSession`.
 4. **Models in Settings,** and the HTTP path removed: `engines/`, the

@@ -4,11 +4,13 @@
 //! toggle` starts listening in the focused text field, and stops it again.
 //!
 //! While you speak, a balloon under the caret shows bars moving with your
-//! voice and the words heard so far. The audio buffer goes to a whisper.cpp
-//! server twice a second; words two passes agree on are settled and shown
-//! bright, the rest dimmed. The audio is trimmed up to the settled words, so a
-//! pass only covers what is still unsettled. The field is not touched until
-//! you stop: then the whole text goes in as one commit.
+//! voice and the words heard so far, settled words bright and the rest
+//! dimmed. With `engine = "otto-stt"` the otto-stt service listens and
+//! recognises, and says which words its model committed. Otherwise the audio
+//! buffer goes to a whisper.cpp server twice a second; words two passes agree
+//! on are settled, and the audio is trimmed up to them, so a pass only covers
+//! what is still unsettled. The field is not touched until you stop: then the
+//! whole text goes in as one commit.
 //!
 //! While listening the keyboard is grabbed:
 //! - Escape throws the balloon away.
@@ -34,12 +36,15 @@ mod balloon;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use smithay_client_toolkit::reexports::calloop::channel::{self, Channel, Sender};
+use smithay_client_toolkit::reexports::calloop::generic::Generic;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
+use smithay_client_toolkit::reexports::calloop::{Interest, Mode, PostAction};
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::shm::slot::{Buffer, SlotPool};
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
@@ -55,7 +60,10 @@ use wayland_protocols_misc::zwp_input_method_v2::client::{
     zwp_input_popup_surface_v2::{self, ZwpInputPopupSurfaceV2},
 };
 
-use otto_kit::dictation::{join, Agreement, Bars, Capture, Engine, Word, SAMPLE_RATE, WINDOW};
+use otto_kit::dictation::{
+    join, Agreement, App, Bars, Capture, Client, Engine, Heard, Recogniser, Word, SAMPLE_RATE,
+    WINDOW,
+};
 use otto_kit::surfaces::scaling_protocols::{
     wp_fractional_scale_v1, WpFractionalScaleManagerV1, WpFractionalScaleV1, WpViewport,
     WpViewporter,
@@ -148,6 +156,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     })?;
 
+    // otto-stt's client writes a byte here whenever it has news.
+    let (wake, wake_tx) = UnixStream::pair()?;
+    wake.set_nonblocking(true)?;
+    wake_tx.set_nonblocking(true)?;
+    handle.insert_source(
+        Generic::new(wake.try_clone()?, Interest::READ, Mode::Level),
+        |_, _, state| {
+            state.on_heard();
+            Ok(PostAction::Continue)
+        },
+    )?;
+
     handle.insert_source(Timer::from_duration(IDLE_TICK), |_, _, state| {
         TimeoutAction::ToDuration(state.tick())
     })?;
@@ -170,6 +190,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         serial: 0,
         engine,
         results: result_tx,
+        wake,
+        wake_tx: Arc::new(wake_tx),
         listening: None,
         generation: 0,
         bars: Bars::default(),
@@ -258,8 +280,16 @@ impl Field {
 
 /// One dictation, from toggle on to its final text.
 struct Listening {
-    /// `None` once stopped and waiting for the final pass.
+    /// The microphone, for the HTTP engine; `None` once stopped and waiting
+    /// for the final pass, and always with otto-stt.
     capture: Option<Capture>,
+    /// otto-stt's dictation, with that engine.
+    service: Option<Client>,
+    /// otto-stt's settled text as far as it has been heard.
+    heard: String,
+    /// Whether Backspace took back part of otto-stt's settled text, so its
+    /// final text no longer fits the balloon.
+    took_back: bool,
     in_flight: bool,
     last_sent: Instant,
     agreement: Agreement,
@@ -281,6 +311,48 @@ impl Listening {
 
     fn text(&self) -> String {
         self.chunks.concat()
+    }
+
+    /// Take in otto-stt's settled text, which only grows: what it adds is a
+    /// chunk of its own, so Backspace can take it back.
+    fn settle_service(&mut self, settled: &str) {
+        let Some(added) = settled.strip_prefix(self.heard.as_str()) else {
+            tracing::debug!(%settled, heard = %self.heard, "settled text changed");
+            return;
+        };
+        let added = if self.chunks.is_empty() {
+            added.trim_start()
+        } else {
+            added
+        };
+        if !added.is_empty() {
+            self.chunks.push(added.to_owned());
+        }
+        self.heard = settled.to_owned();
+    }
+
+    /// otto-stt's tentative text, spaced after what is settled.
+    fn set_tentative(&mut self, tentative: &str) {
+        let tentative = tentative.trim();
+        let glued = tentative.starts_with(|c: char| c.is_ascii_punctuation());
+        self.tentative = if tentative.is_empty() || glued || self.chunks.is_empty() {
+            tentative.to_owned()
+        } else {
+            format!(" {tentative}")
+        };
+    }
+
+    /// What to commit for otto-stt's final `text`: the text itself, unless
+    /// Backspace took some of it back; then what is left in the balloon and
+    /// whatever the final text adds after the settled text.
+    fn service_final(&self, text: &str) -> String {
+        if !self.took_back {
+            return text.trim().to_owned();
+        }
+        let rest = text
+            .strip_prefix(self.heard.as_str())
+            .map_or_else(|| self.tentative.clone(), str::to_owned);
+        format!("{}{rest}", self.text()).trim().to_owned()
     }
 
     /// The end of the settled text, as context for the engine.
@@ -321,6 +393,9 @@ struct State {
     serial: u32,
     engine: Engine,
     results: Sender<Recognised>,
+    /// Readable when otto-stt's client has news; `wake_tx` is its other end.
+    wake: UnixStream,
+    wake_tx: Arc<UnixStream>,
     listening: Option<Listening>,
     /// Bumped whenever the audio buffer is replaced, so passes over the old
     /// one are dropped.
@@ -341,6 +416,20 @@ impl State {
     }
 
     fn start(&mut self) {
+        // Read again for every dictation, so a change in Settings applies
+        // without restarting the input method.
+        self.engine = Engine::from_config();
+        if self.engine.recogniser == Recogniser::OttoStt {
+            tracing::info!(language = %self.engine.language, "start listening with otto-stt");
+            let service = Client::start(
+                self.engine.language.clone(),
+                Vec::new(),
+                App::Focused,
+                self.wake_tx.clone(),
+            );
+            self.begin(None, Some(service));
+            return;
+        }
         let capture = match std::env::var_os("OTTO_DICTATE_WAV") {
             Some(path) => match Capture::from_wav(path.as_ref()) {
                 Ok(capture) => capture,
@@ -351,14 +440,19 @@ impl State {
             },
             None => Capture::start(),
         };
-        // Read again for every dictation, so a change in Settings applies
-        // without restarting the input method.
-        self.engine = Engine::from_config();
         tracing::info!(url = %self.engine.url, language = %self.engine.language, "start listening");
+        self.begin(Some(capture), None);
+    }
+
+    /// Show the balloon and take the keyboard for a new dictation.
+    fn begin(&mut self, capture: Option<Capture>, service: Option<Client>) {
         self.generation += 1;
         self.bars = Bars::default();
         self.listening = Some(Listening {
-            capture: Some(capture),
+            capture,
+            service,
+            heard: String::new(),
+            took_back: false,
             in_flight: false,
             last_sent: Instant::now(),
             agreement: Agreement::default(),
@@ -379,6 +473,12 @@ impl State {
         let Some(listening) = self.listening.as_mut() else {
             return;
         };
+        if let Some(service) = listening.service.as_ref() {
+            // Finished follows with the text.
+            service.stop();
+            self.release_grab();
+            return;
+        }
         let Some(capture) = listening.capture.take() else {
             return; // already finishing
         };
@@ -409,6 +509,14 @@ impl State {
         let Some(listening) = self.listening.as_mut() else {
             return;
         };
+        if listening.service.is_some() {
+            listening.tentative.clear();
+            listening.took_back = true;
+            if let Some(chunk) = listening.chunks.pop() {
+                tracing::info!(%chunk, "take back");
+            }
+            return;
+        }
         let Some(capture) = listening.capture.as_ref() else {
             return;
         };
@@ -468,18 +576,7 @@ impl State {
             let rest = listening.agreement.finish(words);
             listening.settle(&rest);
             let text = listening.text();
-            tracing::info!(%text, "final");
-            if !text.is_empty() {
-                let text = if self.field.needs_space()
-                    && !text.starts_with(|c: char| c.is_ascii_punctuation())
-                {
-                    format!(" {text}")
-                } else {
-                    text
-                };
-                self.input_method.commit_string(text);
-                self.input_method.commit(self.serial);
-            }
+            self.commit(text);
             self.end();
             return;
         }
@@ -499,6 +596,69 @@ impl State {
                 tracing::debug!(seconds = cut, "trimmed");
             }
         }
+    }
+
+    /// Everything otto-stt said since the last look.
+    fn on_heard(&mut self) {
+        let mut buf = [0u8; 64];
+        while matches!((&self.wake).read(&mut buf), Ok(n) if n > 0) {}
+        loop {
+            let next = self
+                .listening
+                .as_ref()
+                .and_then(|listening| listening.service.as_ref())
+                .map(|service| service.heard.try_recv());
+            let Some(Ok(heard)) = next else {
+                return;
+            };
+            match heard {
+                Heard::Words { settled, tentative } => {
+                    if let Some(listening) = self.listening.as_mut() {
+                        listening.settle_service(&settled);
+                        listening.set_tentative(&tentative);
+                        tracing::debug!(settled = %listening.text(), tentative = %listening.tentative, "heard");
+                    }
+                }
+                Heard::Levels(db) => self.bars.step_levels(&db),
+                Heard::Finished(text) => {
+                    let text = self
+                        .listening
+                        .as_ref()
+                        .map(|listening| listening.service_final(&text))
+                        .unwrap_or_default();
+                    self.commit(text);
+                    self.end();
+                }
+                Heard::Failed(error) => {
+                    // Keep what was settled rather than lose it.
+                    tracing::error!(%error, "dictation failed");
+                    let text = self
+                        .listening
+                        .as_ref()
+                        .map(|listening| listening.text().trim().to_owned())
+                        .unwrap_or_default();
+                    self.commit(text);
+                    self.end();
+                }
+            }
+        }
+    }
+
+    /// Put `text` into the field as one commit, with a space in front when
+    /// the caret follows a word.
+    fn commit(&mut self, text: String) {
+        tracing::info!(%text, "final");
+        if text.is_empty() {
+            return;
+        }
+        let text =
+            if self.field.needs_space() && !text.starts_with(|c: char| c.is_ascii_punctuation()) {
+                format!(" {text}")
+            } else {
+                text
+            };
+        self.input_method.commit_string(text);
+        self.input_method.commit(self.serial);
     }
 
     /// The dictation is over, one way or another.
@@ -534,6 +694,7 @@ impl State {
         let Some(listening) = self.listening.as_mut() else {
             return IDLE_TICK;
         };
+        let from_service = listening.service.is_some();
         let recent = listening
             .capture
             .as_ref()
@@ -557,7 +718,9 @@ impl State {
             self.send(samples, prompt, false);
         }
 
-        self.bars.step(&recent);
+        if !from_service {
+            self.bars.step(&recent);
+        }
         self.draw_popup();
         FRAME
     }
@@ -757,6 +920,49 @@ delegate_noop!(State: ignore ZwpInputMethodManagerV2);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn listening() -> Listening {
+        Listening {
+            capture: None,
+            service: None,
+            heard: String::new(),
+            took_back: false,
+            in_flight: false,
+            last_sent: Instant::now(),
+            agreement: Agreement::default(),
+            chunks: Vec::new(),
+            tentative: String::new(),
+        }
+    }
+
+    #[test]
+    fn otto_stt_settled_text_grows_in_chunks_and_the_final_text_is_committed() {
+        let mut listening = listening();
+        listening.settle_service("Remind me");
+        listening.set_tentative("to go");
+        assert_eq!(listening.text(), "Remind me");
+        assert_eq!(listening.tentative, " to go");
+        listening.settle_service("Remind me to go shopping.");
+        assert_eq!(listening.chunks, ["Remind me", " to go shopping."]);
+        assert_eq!(
+            listening.service_final("Remind me to go shopping. Today."),
+            "Remind me to go shopping. Today."
+        );
+    }
+
+    #[test]
+    fn after_a_take_back_the_balloon_and_what_follows_are_committed() {
+        let mut listening = listening();
+        listening.settle_service("Buy milk.");
+        listening.settle_service("Buy milk. And eggs.");
+        listening.chunks.pop();
+        listening.took_back = true;
+        listening.settle_service("Buy milk. And eggs. And bread.");
+        assert_eq!(
+            listening.service_final("Buy milk. And eggs. And bread. Thanks."),
+            "Buy milk. And bread. Thanks."
+        );
+    }
 
     #[test]
     fn a_request_is_read_without_waiting_for_the_client_to_close() {

@@ -178,7 +178,7 @@ how strongly hotwords are favoured (default 4).
 the field uses Otto's speech service on the session bus,
 `org.otto.Dictation1`, instead of the HTTP server. It is being built to replace
 it (plan 0016) and is not yet installed by the packages; run `otto-stt` by hand
-to use it. Fields in otto-kit apps use it; otto-dictate does not yet.
+to use it. Fields in otto-kit apps and otto-dictate use it.
 
 - otto-stt opens the microphone, not the app, and sends back the band levels
   for the equaliser and the words its model commits as you speak.
@@ -274,6 +274,16 @@ method.
   every three seconds, so it takes over once the other one goes.
 - It has no vocabulary: no names are sent and nothing is corrected. Language
   and engine are chosen as above.
+- With otto-stt, the balloon shows the words its model committed, bright,
+  and the rest dimmed, and the equaliser follows otto-stt's levels. The app
+  given to otto-stt is the one with the focused window when the dictation
+  starts, as the compositor's tree reports it, so the top bar names the app
+  being typed into.
+  - On stopping, otto-stt's final text is what goes into the field.
+  - Backspace drops what the model last committed. Once it has, the field gets
+    what is left in the balloon and whatever the final text adds after the
+    committed words, rather than the final text whole.
+  - When the dictation fails, the committed words still go into the field.
 
 ## Constraints & Edge Cases
 

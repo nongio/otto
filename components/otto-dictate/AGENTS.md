@@ -1,11 +1,11 @@
 # otto-dictate
 
-A proof of concept: dictation as a Wayland input method. It runs for the whole session as the seat's input method and waits. `otto-dictate toggle` starts listening in the focused text field; a balloon under the caret shows an equaliser and the words heard so far, and when listening stops the whole text goes into the field as one commit. Speech is recognised by a local speech-to-text server, not in this process.
+A proof of concept: dictation as a Wayland input method. It runs for the whole session as the seat's input method and waits. `otto-dictate toggle` starts listening in the focused text field; a balloon under the caret shows an equaliser and the words heard so far, and when listening stops the whole text goes into the field as one commit. Speech is recognised outside this process: by otto-stt over D-Bus with `engine = "otto-stt"`, else by a local speech-to-text server over HTTP.
 
 - **Layer:** app. Used by nothing (an app).
 
 ## Dependencies
-- **Internal:** `otto-kit` with its `dictation` feature, for microphone capture (PipeWire), the engine client (`ureq`), word agreement and the equaliser bars; also Skia text, the XDG runtime dir and the logging setup. The launcher reaches the same code through `otto-agents-kit`.
+- **Internal:** `otto-kit` with its `dictation` feature, for otto-stt's client (`dictation::Client`, which also finds the focused app's id), microphone capture (PipeWire), the HTTP engine client (`ureq`), word agreement and the equaliser bars; also Skia text, the XDG runtime dir and the logging setup. The launcher reaches the same code through `otto-agents-kit`.
 - **External:**
   - `zwp_input_method_v2`, with its keyboard grab and input popup surface, from the compositor (through `wayland-protocols-misc`). It works in any app that supports text input.
   - A speech-to-text server answering whisper.cpp's `/inference` API on `http://127.0.0.1:8080/inference`. `engines/` holds three (Parakeet, Whisper, CrispASR), each a systemd user unit, one at a time.
