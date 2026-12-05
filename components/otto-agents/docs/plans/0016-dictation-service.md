@@ -195,3 +195,23 @@ Each merges on its own.
   visible either way.
 - Italian: the baseline model is English only. Which of Handy's
   multilingual models becomes the second choice is decided after parity.
+
+## Milestone 4b: the island as the dictation's surface (agreed 2026-12-05, not started)
+
+One indicator per job: the top bar's microphone says the mic is on; the words
+show where they go.
+
+- **With a caret** (otto-dictate, and Otto apps' own fields): the balloon under
+  the caret, or the field, shows the words. The island shows nothing.
+- **Without a caret** (a field that never reports its cursor rectangle): the
+  island shows the receiver's icon, the equaliser and the live words. otto-dictate
+  learns whether there is a caret from `otto_text_cursor_v1` (answered at once:
+  `position` or `unavailable`), as otto-emoji does, and opens no balloon then.
+- **Ask by voice**: its own shortcut runs `otto-dictate ask`. The island shows
+  the Ask icon, the equaliser and the live words; the same shortcut or a tap on
+  the island stops it, and the text starts a new Ask session through
+  `otto-launcher --ask --send -- <text>`.
+- **Plumbing**: a `Start` option `island` (b, default false) and a manager
+  property `ActiveInIsland`; the island follows `Words` for the active session as
+  it follows `Levels`. otto-kit's `Client::start` takes the flag.
+- Open: the icon for Ask (there is no Ask desktop entry yet).
