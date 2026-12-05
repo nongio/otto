@@ -65,9 +65,20 @@ impl Default for Bars {
 impl Bars {
     /// Advance one frame from the latest `samples` (16 kHz mono).
     pub fn step(&mut self, samples: &[f32]) {
-        let Some(db) = self.band_db(samples) else {
-            return;
-        };
+        if let Some(db) = self.band_db(samples) {
+            self.step_db(db);
+        }
+    }
+
+    /// Advance one frame from each band's level in dB, as otto-stt sends
+    /// them. A reading with another number of bands is ignored.
+    pub fn step_levels(&mut self, db: &[f32]) {
+        if let Ok(db) = <[f32; BANDS.len()]>::try_from(db) {
+            self.step_db(db);
+        }
+    }
+
+    fn step_db(&mut self, db: [f32; BANDS.len()]) {
         let floors = self.floors.get_or_insert(db.map(|d| d.max(MIN_FLOOR_DB)));
         let mut targets = [REST; BANDS.len()];
         for ((target, floor), db) in targets.iter_mut().zip(floors.iter_mut()).zip(db) {

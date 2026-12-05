@@ -61,7 +61,8 @@ deny = [
         "otto-islands",
         "otto-rdp",
         "otto-audio-graph",
-    ], reason = "consume streams through otto-kit, the graph through otto-audio-graph" },
+        "otto-stt",
+    ], reason = "consume streams through otto-kit, the graph through otto-audio-graph, the dictation microphone in otto-stt" },
 
     # The client side of Wayland and drawing belong to otto-kit: an app gets
     # its window, input and canvas from the toolkit, and Skia as otto_kit::skia.

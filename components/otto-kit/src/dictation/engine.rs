@@ -9,9 +9,21 @@ use std::time::Duration;
 use super::agreement::{is_marker, Word};
 use super::capture::SAMPLE_RATE;
 
+/// Which recogniser a dictation uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recogniser {
+    /// An HTTP server answering whisper-server's API, sent the clip twice a
+    /// second.
+    Server,
+    /// otto-stt over D-Bus: it captures the microphone itself and streams
+    /// words back as the model commits them.
+    OttoStt,
+}
+
 /// Where the recogniser lives and what language it listens for.
 #[derive(Debug, Clone)]
 pub struct Engine {
+    pub recogniser: Recogniser,
     /// The server's `/inference` endpoint.
     pub url: String,
     /// An ISO 639-1 code, or `auto` to let Whisper detect it.
@@ -68,7 +80,7 @@ const DEFAULT_HOTWORDS_BOOST: f32 = 4.0;
 /// so its settings are not in the compositor's `config.toml`.
 ///
 /// ```toml
-/// engine = "crispasr"      # parakeet | whisper | crispasr
+/// engine = "crispasr"      # parakeet | whisper | crispasr | otto-stt
 /// language = "auto"        # auto, or an ISO 639-1 code
 /// hotwords_boost = 4.0
 /// url = "http://127.0.0.1:8080/inference"
@@ -76,8 +88,8 @@ const DEFAULT_HOTWORDS_BOOST: f32 = 4.0;
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct Config {
     /// Which engine's service serves the endpoint. Recorded for the Settings
-    /// app, which starts that service; every engine is spoken to the same
-    /// way, so it does not change what is sent.
+    /// app, which starts that service; the HTTP engines are spoken to the
+    /// same way. `otto-stt` is the D-Bus service instead.
     pub engine: Option<String>,
     /// An ISO 639-1 code, or `auto`.
     pub language: Option<String>,
@@ -134,8 +146,8 @@ impl Engine {
     ///
     /// Each value comes from the first of these that sets it:
     ///
-    /// 1. The environment: `OTTO_DICTATE_URL`, `OTTO_DICTATE_LANGUAGE`,
-    ///    `OTTO_DICTATE_HOTWORDS_BOOST`.
+    /// 1. The environment: `OTTO_DICTATE_ENGINE`, `OTTO_DICTATE_URL`,
+    ///    `OTTO_DICTATE_LANGUAGE`, `OTTO_DICTATE_HOTWORDS_BOOST`.
     /// 2. `$XDG_CONFIG_HOME/otto/dictation.toml` (see [`Config`]).
     /// 3. The defaults: `http://127.0.0.1:8080/inference`, the language the
     ///    locale variables name (see [`crate::i18n::env_language`]), a boost
@@ -151,6 +163,8 @@ impl Engine {
     /// The engine the environment names, or the local server, ignoring
     /// `dictation.toml`.
     ///
+    /// - `OTTO_DICTATE_ENGINE`: `otto-stt` for the D-Bus service; anything
+    ///   else is the HTTP server.
     /// - `OTTO_DICTATE_URL`: the server's `/inference` endpoint (default
     ///   `http://127.0.0.1:8080/inference`).
     /// - `OTTO_DICTATE_LANGUAGE`: an ISO 639-1 code or `auto` (default: the
@@ -173,7 +187,13 @@ impl Engine {
         env: impl Fn(&str) -> Option<String>,
         system_language: Option<String>,
     ) -> Self {
+        let engine = env("OTTO_DICTATE_ENGINE").or_else(|| config.engine.clone());
         Self {
+            recogniser: if engine.as_deref() == Some("otto-stt") {
+                Recogniser::OttoStt
+            } else {
+                Recogniser::Server
+            },
             url: env("OTTO_DICTATE_URL")
                 .or_else(|| config.url.clone())
                 .unwrap_or_else(|| DEFAULT_URL.into()),

@@ -24,6 +24,7 @@
 pub mod compositor;
 pub mod desk;
 pub mod dialog;
+pub mod dictation;
 pub mod file_picker;
 pub mod files;
 pub mod island;

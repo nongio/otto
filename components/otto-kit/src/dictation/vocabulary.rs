@@ -74,6 +74,15 @@ impl Vocabulary {
             .join(",")
     }
 
+    /// The names, at most `max` of them, for a recogniser that takes a list.
+    pub fn names(&self, max: usize) -> Vec<String> {
+        self.entries
+            .iter()
+            .take(max)
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
     /// `text` with every run of words that sounds like a name replaced by
     /// the name. Words that already spell one are left as they are, case and
     /// all: only what was misheard changes.

@@ -174,6 +174,25 @@ one stops the others.
 `hotwords_boost` in `dictation.toml`, or `OTTO_DICTATE_HOTWORDS_BOOST`, sets
 how strongly hotwords are favoured (default 4).
 
+**otto-stt.** With `engine = "otto-stt"` (or `OTTO_DICTATE_ENGINE=otto-stt`)
+the field uses Otto's speech service on the session bus,
+`org.otto.Dictation1`, instead of the HTTP server. It is being built to replace
+it (plan 0016) and is not yet installed by the packages; run `otto-stt` by hand
+to use it. Fields in otto-kit apps use it; otto-dictate does not yet.
+
+- otto-stt opens the microphone, not the app, and sends back the band levels
+  for the equaliser and the words its model commits as you speak.
+- Committed words are typed as they arrive; the words after them are drawn
+  dimmed. There are no passes, so the agreement rule above doesn't apply.
+- The vocabulary goes to otto-stt once, when the dictation starts; the
+  language goes with it.
+- On stopping, otto-stt's final text, cleaned of filler words and
+  stutters, replaces what was typed while listening if the two differ.
+- Cancelling drops the text and closes the microphone. If the app leaves the
+  bus, otto-stt cancels its dictation.
+- When otto-stt can't be reached or the dictation fails, dictation ends and
+  the field keeps whatever had already been typed.
+
 **When the engine is unreachable.** A pass that cannot reach the server, gets
 an error back, or gets an answer with no timed words counts as a pass that
 heard nothing. Nothing is shown to the user:
@@ -197,22 +216,24 @@ Dictation's settings are a file of its own,
 `$XDG_CONFIG_HOME/otto/dictation.toml`:
 
 ```toml
-engine = "parakeet"        # parakeet | whisper | crispasr
+engine = "parakeet"        # parakeet | whisper | crispasr | otto-stt
 language = "auto"          # auto, or an ISO 639-1 code
 hotwords_boost = 4.0
 url = "http://127.0.0.1:8080/inference"
 ```
 
 - Every key is optional. Each value comes from the first of these that sets
-  it: the environment (`OTTO_DICTATE_URL`, `OTTO_DICTATE_LANGUAGE`,
-  `OTTO_DICTATE_HOTWORDS_BOOST`), then `dictation.toml`, then the defaults
+  it: the environment (`OTTO_DICTATE_ENGINE`, `OTTO_DICTATE_URL`,
+  `OTTO_DICTATE_LANGUAGE`, `OTTO_DICTATE_HOTWORDS_BOOST`), then
+  `dictation.toml`, then the defaults
   above, with the language from the system locale.
 - The file is read as each dictation starts, in the launcher and in
   otto-dictate alike, so a change applies to the next dictation without
   restarting anything.
 - A file that does not parse, or a key of the wrong type, sets nothing.
-- `engine` records which engine's service serves the endpoint. Every engine
-  is spoken to the same way, so the apps do not use it; the Settings app does.
+- `engine` records which engine's service serves the endpoint. The HTTP
+  engines are spoken to the same way, so for them the apps don't use it; the
+  Settings app does. `otto-stt` switches the apps to the D-Bus service.
 
 The Settings app's Dictation pane writes the file and switches the engine's
 service (see [settings-app.md](./settings-app.md#dictation)).

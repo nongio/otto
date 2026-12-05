@@ -185,6 +185,7 @@ members = [
     "components/otto-mixer",
     "components/otto-foundations",
     "components/otto-dictate",
+    "components/otto-stt",
     "components/otto-system-config",
     "crates/otto-render",
     "tools/otto-arch",
@@ -261,6 +262,7 @@ libc = "0.2"
 memfd = "0.6"
 pipewire = "0.9"
 profiling = "1.0"
+regex = "1"
 serde = "1.0.213"
 serde_json = "1"
 # Pinned to the release laye-rs builds against: skia-safe links the native Skia
@@ -274,6 +276,7 @@ smithay-client-toolkit = { version = "0.21", default-features = false }
 # Local development: smithay = { path = "../smithay-latest", default-features = false }
 # Pinned by rev (from branch feat/vulkan-device) so `cargo update` cannot move it.
 smithay = { git = "https://github.com/nongio/smithay", rev = "9341e4d190db994690b4af91ac86f83b5597e9b2", default-features = false }
+strsim = "0.10"
 taffy = "0.5"
 tempfile = "3.13"
 thiserror = "2"
@@ -283,6 +286,8 @@ toml_edit = "0.25"
 tokio-tungstenite = { version = "0.29", default-features = false }
 tracing = "0.1.37"
 tracing-subscriber = "0.3.16"
+# Speech recognition, linked only by otto-stt, which turns on Vulkan.
+transcribe-cpp = { version = "0.5.2", default-features = false }
 unic-langid = "0.9"
 ureq = "3"
 uuid = "1"

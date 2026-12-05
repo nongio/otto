@@ -6,6 +6,10 @@
 //! are drawn dimmed, and an equaliser moving with your voice stands in for
 //! the caret. Stopping sends the whole clip once more and types what is left.
 //!
+//! With [`Recogniser::OttoStt`], otto-stt does the listening instead: the
+//! words its model commits are typed as they come, the rest are drawn dimmed,
+//! and its final text replaces what was typed when you stop.
+//!
 //! The field only draws; the app decides which keys start, stop and cancel a
 //! dictation, and keeps calling [`Dictation::update`] while one runs.
 //!
@@ -26,6 +30,7 @@ mod agreement;
 mod bars;
 mod capture;
 mod engine;
+mod service;
 mod vocabulary;
 
 use std::io::{ErrorKind, Read, Write};
@@ -38,10 +43,11 @@ use std::time::{Duration, Instant};
 pub use agreement::{is_marker, Agreement, Update, Word};
 pub use bars::{Bars, WINDOW};
 pub use capture::{Capture, SAMPLE_RATE};
-pub use engine::{Engine, TranscribeError};
+pub use engine::{Engine, Recogniser, TranscribeError};
 pub use vocabulary::Vocabulary;
 
 use crate::components::text_input::{DictationMark, KeyMods, TextInput, TextInputKey};
+use service::{Client, Heard};
 
 /// How often the equaliser moves while listening (~24 fps). An app keeps
 /// calling [`Dictation::update`] at least this often.
@@ -102,6 +108,10 @@ pub struct Dictation {
     tentative: String,
     status: Status,
     vocabulary: Vocabulary,
+    /// otto-stt's dictation, from the first update until it finishes.
+    client: Option<Client>,
+    /// The part of otto-stt's settled text already typed.
+    settled: String,
 }
 
 impl Dictation {
@@ -115,6 +125,11 @@ impl Dictation {
     ///
     /// When the wake-up socket cannot be made.
     pub fn start(engine: Engine, input: &mut TextInput) -> Self {
+        if engine.recogniser == Recogniser::OttoStt {
+            // otto-stt captures the microphone itself (OTTO_STT_WAV plays a
+            // file in its place).
+            return Self::with_capture(engine, None, input);
+        }
         let capture = std::env::var_os("OTTO_DICTATE_WAV")
             .and_then(|path| {
                 Capture::from_wav(path.as_ref())
@@ -122,10 +137,10 @@ impl Dictation {
                     .ok()
             })
             .unwrap_or_else(Capture::start);
-        Self::with_capture(engine, capture, input)
+        Self::with_capture(engine, Some(capture), input)
     }
 
-    fn with_capture(engine: Engine, capture: Capture, input: &mut TextInput) -> Self {
+    fn with_capture(engine: Engine, capture: Option<Capture>, input: &mut TextInput) -> Self {
         input.state.delete_selection();
         let (wake, wake_tx) = UnixStream::pair().expect("cannot create a wake-up socket");
         let _ = wake.set_nonblocking(true);
@@ -133,7 +148,7 @@ impl Dictation {
         let (results_tx, results) = mpsc::channel();
         let dictation = Self {
             engine,
-            capture: Some(capture),
+            capture,
             in_flight: false,
             last_sent: Instant::now(),
             last_frame: Instant::now(),
@@ -150,6 +165,8 @@ impl Dictation {
             tentative: String::new(),
             status: Status::Listening,
             vocabulary: Vocabulary::default(),
+            client: None,
+            settled: String::new(),
         };
         dictation.mark(input);
         tracing::info!("dictation started");
@@ -158,7 +175,8 @@ impl Dictation {
 
     /// Names the field expects, such as the items a list offers: what is
     /// heard close to one is written as it, and an engine that takes a
-    /// prompt is told about them.
+    /// prompt is told about them. Set it before the first
+    /// [`Self::update`]: otto-stt is given the names when it starts.
     pub fn set_vocabulary(&mut self, vocabulary: Vocabulary) {
         tracing::info!(hotwords = %vocabulary.hotwords(MAX_HOTWORDS), "dictation vocabulary");
         self.vocabulary = vocabulary;
@@ -181,6 +199,9 @@ impl Dictation {
         self.drain_wake();
         while let Ok(result) = self.results.try_recv() {
             self.on_recognised(result, input);
+        }
+        if self.engine.recogniser == Recogniser::OttoStt {
+            self.update_service(input);
         }
         if self.status == Status::Done {
             return Status::Done;
@@ -214,6 +235,14 @@ impl Dictation {
     /// Stop listening. The last pass types in what is left; [`Self::update`]
     /// reports [`Status::Done`] once it has.
     pub fn stop(&mut self) {
+        if self.engine.recogniser == Recogniser::OttoStt {
+            if self.status == Status::Listening {
+                self.status = Status::Finishing;
+                self.client().stop();
+                tracing::info!("dictation stopped");
+            }
+            return;
+        }
         let Some(capture) = self.capture.take() else {
             return;
         };
@@ -232,16 +261,126 @@ impl Dictation {
     pub fn cancel(mut self, input: &mut TextInput) {
         tracing::info!("dictation cancelled");
         self.capture = None;
+        if let Some(client) = self.client.take() {
+            client.cancel();
+        }
+        self.remove_dictated(input);
+        input.state.dictation = None;
+    }
+
+    /// Take out everything this dictation typed, leaving the caret where it
+    /// started.
+    fn remove_dictated(&mut self, input: &mut TextInput) {
         let end = (self.start + self.typed).min(input.state.value().len());
         if self.start < end {
             input.state.select_range(self.start..end);
             input.state.delete_selection();
         }
-        input.state.dictation = None;
+        self.typed = 0;
         input.set_value(input.value().to_string());
         input
             .state
             .set_caret(self.start.min(input.value().len()), false);
+    }
+
+    /// otto-stt's dictation, started on first use so it gets the vocabulary
+    /// set after [`Self::start`].
+    fn client(&mut self) -> &Client {
+        self.client.get_or_insert_with(|| {
+            Client::start(
+                self.engine.language.clone(),
+                self.vocabulary.names(MAX_HOTWORDS),
+                self.wake_tx.clone(),
+            )
+        })
+    }
+
+    /// Type in, show and draw what otto-stt sent since the last update.
+    fn update_service(&mut self, input: &mut TextInput) {
+        if self.status == Status::Done {
+            return;
+        }
+        let heard: Vec<Heard> = self.client().heard.try_iter().collect();
+        for heard in heard {
+            self.on_heard(heard, input);
+        }
+    }
+
+    fn on_heard(&mut self, heard: Heard, input: &mut TextInput) {
+        {
+            match heard {
+                Heard::Words { settled, tentative } => {
+                    self.type_settled(settled, input);
+                    let tentative = tentative.trim();
+                    let glued = tentative.starts_with(|c: char| c.is_ascii_punctuation());
+                    self.tentative = if tentative.is_empty() || glued || !needs_space(input) {
+                        tentative.to_owned()
+                    } else {
+                        format!(" {tentative}")
+                    };
+                }
+                Heard::Levels(db) => {
+                    if self.status == Status::Listening {
+                        self.bars.step_levels(&db);
+                    }
+                }
+                Heard::Finished(text) => {
+                    self.type_final(&text, input);
+                    self.finish(input);
+                }
+                Heard::Failed(error) => {
+                    tracing::warn!(%error, "dictation failed");
+                    self.finish(input);
+                }
+            }
+        }
+    }
+
+    /// Type what otto-stt's `settled` text adds to what was typed. Settled
+    /// text only grows; should it ever not, the final text puts it right.
+    fn type_settled(&mut self, settled: String, input: &mut TextInput) {
+        let Some(added) = settled.strip_prefix(self.settled.as_str()) else {
+            tracing::debug!(%settled, typed = %self.settled, "settled text changed");
+            return;
+        };
+        // A piece that starts a word: the first one, or one after a space.
+        let new_word = self.settled.is_empty() || added.starts_with(char::is_whitespace);
+        let body = added.trim_start();
+        let glued = body.starts_with(|c: char| c.is_ascii_punctuation());
+        let text = if new_word && !glued && needs_space(input) {
+            format!(" {body}")
+        } else {
+            body.to_owned()
+        };
+        self.settled = settled;
+        self.type_text(text, input);
+    }
+
+    /// Put otto-stt's final, cleaned-up `text` in place of what was typed
+    /// while listening, unless they are the same.
+    fn type_final(&mut self, text: &str, input: &mut TextInput) {
+        let end = (self.start + self.typed).min(input.value().len());
+        let typed = input.value().get(self.start..end).unwrap_or_default();
+        if typed.trim() == text.trim() {
+            return;
+        }
+        self.remove_dictated(input);
+        self.heard.clear();
+        let glued = text.starts_with(|c: char| c.is_ascii_punctuation());
+        let text = if !text.is_empty() && !glued && needs_space(input) {
+            format!(" {text}")
+        } else {
+            text.to_owned()
+        };
+        self.type_text(text, input);
+    }
+
+    fn finish(&mut self, input: &mut TextInput) {
+        self.client = None;
+        self.tentative.clear();
+        self.status = Status::Done;
+        input.state.dictation = None;
+        tracing::info!(text = %self.heard, "dictation done");
     }
 
     /// Show what is pending and the equaliser at the caret, or nothing once
@@ -249,7 +388,7 @@ impl Dictation {
     fn mark(&self, input: &mut TextInput) {
         input.state.dictation = (self.status != Status::Done).then(|| DictationMark {
             pending: self.tentative.clone(),
-            levels: if self.capture.is_some() {
+            levels: if self.status == Status::Listening {
                 self.bars.levels().to_vec()
             } else {
                 // Stopped: the bars rest while the last words arrive.
@@ -297,6 +436,11 @@ impl Dictation {
     /// Type settled `words` at the caret.
     fn type_in(&mut self, words: &[Word], input: &mut TextInput) {
         let text = self.vocabulary.correct(&join(words, needs_space(input)));
+        self.type_text(text, input);
+    }
+
+    /// Type `text` at the caret, as dictated.
+    fn type_text(&mut self, text: String, input: &mut TextInput) {
         if text.is_empty() {
             return;
         }
@@ -403,7 +547,7 @@ mod tests {
 
     /// A dictation that hears nothing: no microphone in tests.
     fn dictate(input: &mut TextInput) -> Dictation {
-        Dictation::with_capture(Engine::from_env(), Capture::silent(), input)
+        Dictation::with_capture(Engine::from_env(), Some(Capture::silent()), input)
     }
 
     fn field(value: &str) -> TextInput {
@@ -411,6 +555,54 @@ mod tests {
         input.state.set_focused(true);
         input.state.set_caret(value.len(), false);
         input
+    }
+
+    /// A dictation into otto-stt that hasn't reached the bus.
+    fn dictate_service(input: &mut TextInput) -> Dictation {
+        let engine = Engine {
+            recogniser: Recogniser::OttoStt,
+            ..Engine::from_env()
+        };
+        Dictation::with_capture(engine, None, input)
+    }
+
+    fn words(settled: &str, tentative: &str) -> Heard {
+        Heard::Words {
+            settled: settled.into(),
+            tentative: tentative.into(),
+        }
+    }
+
+    #[test]
+    fn otto_stt_settled_text_is_typed_as_it_grows() {
+        let mut input = field("Note:");
+        let mut dictation = dictate_service(&mut input);
+        dictation.on_heard(words("Remind", " me"), &mut input);
+        assert_eq!(input.value(), "Note: Remind");
+        assert_eq!(dictation.tentative, " me");
+        dictation.on_heard(words("Remind me to go shop", ""), &mut input);
+        dictation.on_heard(words("Remind me to go shopping.", ""), &mut input);
+        assert_eq!(input.value(), "Note: Remind me to go shopping.");
+    }
+
+    #[test]
+    fn otto_stt_final_text_replaces_what_was_typed() {
+        let mut input = field("");
+        let mut dictation = dictate_service(&mut input);
+        dictation.on_heard(words("Um, so I I think", ""), &mut input);
+        dictation.on_heard(Heard::Finished("So I think".into()), &mut input);
+        assert_eq!(input.value(), "So I think");
+        assert_eq!(dictation.status(), Status::Done);
+    }
+
+    #[test]
+    fn otto_stt_failure_keeps_what_was_typed() {
+        let mut input = field("");
+        let mut dictation = dictate_service(&mut input);
+        dictation.on_heard(words("Hello", ""), &mut input);
+        dictation.on_heard(Heard::Failed("no model".into()), &mut input);
+        assert_eq!(input.value(), "Hello");
+        assert_eq!(dictation.status(), Status::Done);
     }
 
     #[test]
