@@ -22,7 +22,7 @@ use crate::vad::{SileroVad, SILERO_VAD_THRESHOLD};
 const IDLE_UNLOAD: Duration = Duration::from_secs(5 * 60);
 
 /// The model files to load.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Models {
     pub(crate) model: PathBuf,
     pub(crate) vad: PathBuf,
@@ -48,6 +48,8 @@ pub(crate) enum Event {
 /// One dictation for the worker.
 pub(crate) struct Job {
     pub(crate) id: u64,
+    /// The models to run on; others loaded are swapped for them.
+    pub(crate) models: Models,
     pub(crate) options: Options,
     /// The microphone, until the capture is dropped.
     pub(crate) audio: mpsc::Receiver<Vec<f32>>,
@@ -55,21 +57,22 @@ pub(crate) struct Job {
 }
 
 struct Loaded {
+    models: Models,
     engine: Engine,
     vad: CaptureVad,
 }
 
 /// Starts the worker. It ends when the returned sender is dropped.
-pub(crate) fn spawn(models: Models, events: UnboundedSender<Event>) -> mpsc::Sender<Job> {
+pub(crate) fn spawn(events: UnboundedSender<Event>) -> mpsc::Sender<Job> {
     let (jobs, rx) = mpsc::channel();
     thread::Builder::new()
         .name("otto-stt-worker".into())
-        .spawn(move || work(&models, &rx, &events))
+        .spawn(move || work(&rx, &events))
         .expect("spawning the recogniser thread");
     jobs
 }
 
-fn work(models: &Models, jobs: &mpsc::Receiver<Job>, events: &UnboundedSender<Event>) {
+fn work(jobs: &mpsc::Receiver<Job>, events: &UnboundedSender<Event>) {
     let mut loaded: Option<Loaded> = None;
     loop {
         let job = if loaded.is_some() {
@@ -88,9 +91,16 @@ fn work(models: &Models, jobs: &mpsc::Receiver<Job>, events: &UnboundedSender<Ev
                 Err(mpsc::RecvError) => return,
             }
         };
+        // Another model was picked since the last dictation.
+        if loaded
+            .as_ref()
+            .is_some_and(|speech| speech.models != job.models)
+        {
+            loaded = None;
+        }
         let speech = match loaded.as_mut() {
             Some(speech) => speech,
-            None => match load(models) {
+            None => match load(&job.models) {
                 Ok(speech) => loaded.insert(speech),
                 Err(error) => {
                     tracing::error!(error = format!("{error:#}"), "loading the models failed");
@@ -122,12 +132,17 @@ fn load(models: &Models) -> Result<Loaded> {
     let engine = Engine::load(&models.model)?;
     let vad = CaptureVad::new(SileroVad::new(&models.vad, SILERO_VAD_THRESHOLD)?);
     tracing::info!(elapsed_ms = started.elapsed().as_millis(), "models loaded");
-    Ok(Loaded { engine, vad })
+    Ok(Loaded {
+        models: models.clone(),
+        engine,
+        vad,
+    })
 }
 
 fn run(speech: &mut Loaded, job: Job, events: &UnboundedSender<Event>) -> Result<Option<String>> {
     let Job {
         id,
+        models: _,
         options,
         audio,
         cancelled,

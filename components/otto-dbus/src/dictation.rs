@@ -3,6 +3,7 @@
 //! Served by otto-stt (`components/otto-stt/src/service.rs`). `Start` gives a
 //! session object; its `Words`, `Levels` and `Finished` signals follow that
 //! one dictation, and the manager's properties follow whichever is current.
+//! The manager also lists, downloads and removes the speech models.
 
 use std::collections::HashMap;
 
@@ -12,6 +13,10 @@ use zbus::zvariant::{OwnedObjectPath, Value};
 pub const SERVICE: &str = "org.otto.Dictation";
 /// The manager's object path.
 pub const PATH: &str = "/org/otto/Dictation";
+
+/// A model in `ListModels`: id, name, description, languages (ISO 639-1),
+/// size in bytes, and whether it is downloaded.
+pub type WireModel = (String, String, String, Vec<String>, u64, bool);
 
 #[zbus::proxy(
     interface = "org.otto.Dictation1",
@@ -29,7 +34,8 @@ pub trait Dictation {
     #[zbus(property)]
     fn state(&self) -> zbus::Result<String>;
 
-    /// The speech model's id.
+    /// The catalogue id of the model the next dictation runs on, as
+    /// `model` in `dictation.toml` picks it.
     #[zbus(property)]
     fn model(&self) -> zbus::Result<String>;
 
@@ -44,6 +50,33 @@ pub trait Dictation {
     /// The desktop id of the app the current dictation types into.
     #[zbus(property)]
     fn active_app(&self) -> zbus::Result<String>;
+
+    /// Every model on offer: id, name, description, languages (ISO 639-1),
+    /// size in bytes, and whether it is downloaded. The recommended first.
+    fn list_models(&self) -> zbus::Result<Vec<WireModel>>;
+
+    /// Download a model; `DownloadProgress` follows, then
+    /// `DownloadFinished`.
+    fn download(&self, id: &str) -> zbus::Result<()>;
+
+    /// Stop a download.
+    fn cancel_download(&self, id: &str) -> zbus::Result<()>;
+
+    /// Delete a downloaded model.
+    fn remove(&self, id: &str) -> zbus::Result<()>;
+
+    /// The ids of the models downloading.
+    #[zbus(property)]
+    fn downloading(&self) -> zbus::Result<Vec<String>>;
+
+    /// How far a download got, in bytes.
+    #[zbus(signal)]
+    fn download_progress(&self, id: String, done: u64, total: u64) -> zbus::Result<()>;
+
+    /// A download ended: `downloaded` when the model is on disk, `error`
+    /// saying why not when it failed; a cancelled one has neither.
+    #[zbus(signal)]
+    fn download_finished(&self, id: String, downloaded: bool, error: String) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(

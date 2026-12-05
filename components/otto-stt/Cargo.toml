@@ -19,10 +19,15 @@ otto-dbus = { path = "../otto-dbus" }
 otto-foundations = { path = "../otto-foundations" }
 pipewire.workspace = true
 regex.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2 = "0.11"
 strsim.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+toml = { workspace = true, features = ["std", "serde", "parse"] }
 tracing.workspace = true
 transcribe-cpp.workspace = true
+ureq.workspace = true
 zbus.workspace = true
 
 [lints]

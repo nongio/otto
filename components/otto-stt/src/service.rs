@@ -7,16 +7,21 @@
 //! (`worker.rs`), whose events come back as signals. A dictation whose
 //! caller leaves the bus is cancelled, so no client can keep the microphone
 //! open after it is gone.
+//!
+//! The manager also lists the catalogue's models and downloads or removes
+//! them; which one a dictation runs on is `dictation.toml`'s (`choice.rs`).
 
 // Rust guideline compliant 2026-02-21
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
-use otto_dbus::dictation::{PATH, SERVICE};
+use otto_dbus::dictation::{WireModel, PATH, SERVICE};
 use tokio::sync::mpsc::UnboundedSender;
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
@@ -24,9 +29,15 @@ use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue};
 use zbus::{fdo, interface, Connection};
 
 use crate::capture::Capture;
+use crate::catalog;
+use crate::choice::{self, Overrides};
 use crate::dictation::Options;
+use crate::download;
 use crate::levels::Levels;
-use crate::worker::{self, Event, Job, Models};
+use crate::worker::{self, Event, Job};
+
+/// How often a download says how far it got.
+const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
 /// Serves the interface until the bus connection ends.
 ///
@@ -34,12 +45,14 @@ use crate::worker::{self, Event, Job, Models};
 ///
 /// Fails when the session bus can't be reached or `org.otto.Dictation` is
 /// already taken.
-pub(crate) async fn serve(models: Models) -> Result<()> {
-    let model = models
-        .model
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_default();
+pub(crate) async fn serve(speech_dir: PathBuf, overrides: Overrides) -> Result<()> {
+    let model = match &overrides.model {
+        Some(path) => path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        None => choice::chosen_id(),
+    };
     let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
     let daemon = Arc::new(Mutex::new(Daemon {
         model,
@@ -47,8 +60,11 @@ pub(crate) async fn serve(models: Models) -> Result<()> {
         sessions: HashMap::new(),
         active: None,
         next_id: 1,
-        worker: worker::spawn(models, events_tx.clone()),
+        worker: worker::spawn(events_tx.clone()),
         events: events_tx,
+        speech_dir,
+        overrides,
+        downloads: HashMap::new(),
     }));
 
     let connection = zbus::connection::Builder::session()?
@@ -88,6 +104,11 @@ struct Daemon {
     next_id: u64,
     worker: mpsc::Sender<Job>,
     events: UnboundedSender<Event>,
+    /// Where the catalogue's models are kept.
+    speech_dir: PathBuf,
+    overrides: Overrides,
+    /// Downloads in progress by model id, with the flag that cancels each.
+    downloads: HashMap<String, Arc<AtomicBool>>,
 }
 
 struct Session {
@@ -156,8 +177,23 @@ impl Manager {
     ) -> fdo::Result<OwnedObjectPath> {
         let (options, app) = parse_options(options)?;
         let owner = header.sender().map(ToString::to_string).unwrap_or_default();
+        let resolved = {
+            let daemon = lock(&self.daemon);
+            choice::resolve(&daemon.speech_dir, &daemon.overrides)
+        };
+        let (model, models) = match resolved {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                let error = format!("{error:#}");
+                tracing::warn!(%error, "dictation can't start");
+                lock(&self.daemon).error.clone_from(&error);
+                self.notify(&emitter).await;
+                return Err(fdo::Error::Failed(error));
+            }
+        };
         let id = {
             let mut daemon = lock(&self.daemon);
+            daemon.model = model;
             // One dictation at a time: the one running ends with its text so
             // far.
             if let Some(previous) = daemon.active {
@@ -183,6 +219,7 @@ impl Manager {
                 .worker
                 .send(Job {
                     id,
+                    models,
                     options,
                     audio,
                     cancelled: cancelled.clone(),
@@ -239,6 +276,110 @@ impl Manager {
         )
     }
 
+    /// Every model on offer: id, name, description, languages, size in
+    /// bytes, and whether it is downloaded. Handy's recommendation first.
+    fn list_models(&self) -> Vec<WireModel> {
+        let dir = lock(&self.daemon).speech_dir.clone();
+        catalog::speech_models()
+            .iter()
+            .map(|model| {
+                (
+                    model.id.clone(),
+                    model.name.clone(),
+                    model.description.clone(),
+                    model.languages.clone(),
+                    model.file.size,
+                    model.is_in(&dir),
+                )
+            })
+            .collect()
+    }
+
+    /// Downloads a model, and the voice activity detector if it is missing.
+    /// `DownloadProgress` follows, then `DownloadFinished`.
+    async fn download(
+        &self,
+        #[zbus(connection)] connection: &Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        id: String,
+    ) -> fdo::Result<()> {
+        let model = catalog::speech_model(&id)
+            .ok_or_else(|| fdo::Error::InvalidArgs(format!("no model {id}")))?;
+        let (dir, cancelled) = {
+            let mut daemon = lock(&self.daemon);
+            if daemon.downloads.contains_key(&id) {
+                return Ok(());
+            }
+            let cancelled = Arc::new(AtomicBool::new(false));
+            daemon.downloads.insert(id.clone(), cancelled.clone());
+            (daemon.speech_dir.clone(), cancelled)
+        };
+        tokio::spawn(run_download(
+            connection.clone(),
+            self.daemon.clone(),
+            model,
+            dir,
+            cancelled,
+        ));
+        if let Err(error) = self.downloading_changed(&emitter).await {
+            tracing::warn!(%error, "announcing a property change failed");
+        }
+        Ok(())
+    }
+
+    /// Stops a download; `DownloadFinished` follows, not downloaded.
+    fn cancel_download(&self, id: &str) {
+        if let Some(cancelled) = lock(&self.daemon).downloads.get(id) {
+            cancelled.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Deletes a downloaded model.
+    fn remove(&self, id: &str) -> fdo::Result<()> {
+        let model = catalog::speech_model(id)
+            .ok_or_else(|| fdo::Error::InvalidArgs(format!("no model {id}")))?;
+        let dir = {
+            let daemon = lock(&self.daemon);
+            if daemon.downloads.contains_key(id) {
+                return Err(fdo::Error::Failed(format!("{} is downloading", model.name)));
+            }
+            daemon.speech_dir.clone()
+        };
+        match std::fs::remove_file(dir.join(&model.file.filename)) {
+            Ok(()) => {
+                tracing::info!(model = id, "model removed");
+                Ok(())
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(fdo::Error::Failed(error.to_string())),
+        }
+    }
+
+    /// How far a download got, in bytes.
+    #[zbus(signal)]
+    async fn download_progress(
+        emitter: &SignalEmitter<'_>,
+        id: &str,
+        done: u64,
+        total: u64,
+    ) -> zbus::Result<()>;
+
+    /// A download ended: `downloaded` when the model is now on disk, with
+    /// `error` saying why not when it failed. A cancelled one has neither.
+    #[zbus(signal)]
+    async fn download_finished(
+        emitter: &SignalEmitter<'_>,
+        id: &str,
+        downloaded: bool,
+        error: &str,
+    ) -> zbus::Result<()>;
+
+    /// The ids of the models downloading.
+    #[zbus(property)]
+    fn downloading(&self) -> Vec<String> {
+        lock(&self.daemon).downloads.keys().cloned().collect()
+    }
+
     #[zbus(property)]
     fn active_app(&self) -> String {
         let daemon = lock(&self.daemon);
@@ -255,6 +396,7 @@ impl Manager {
     async fn notify(&self, emitter: &SignalEmitter<'_>) {
         let results = [
             self.state_changed(emitter).await,
+            self.model_changed(emitter).await,
             self.error_changed(emitter).await,
             self.active_session_changed(emitter).await,
             self.active_app_changed(emitter).await,
@@ -345,6 +487,77 @@ async fn on_event(connection: &Connection, daemon: &Mutex<Daemon>, event: Event)
         notify(connection).await?;
     }
     Ok(())
+}
+
+/// Downloads `model` (and the VAD first, when it is missing), reporting on
+/// the manager.
+async fn run_download(
+    connection: Connection,
+    daemon: Arc<Mutex<Daemon>>,
+    model: &'static catalog::Model,
+    dir: PathBuf,
+    cancelled: Arc<AtomicBool>,
+) {
+    let (progress_tx, mut progress) = tokio::sync::mpsc::unbounded_channel();
+    let fetch = tokio::task::spawn_blocking(move || -> Result<bool> {
+        let vad = catalog::vad();
+        if !vad.is_in(&dir) && !download::fetch(vad, &dir, &cancelled, |_, _| {})? {
+            return Ok(false);
+        }
+        if model.is_in(&dir) {
+            return Ok(true);
+        }
+        let mut last: Option<Instant> = None;
+        download::fetch(model, &dir, &cancelled, |done, total| {
+            if done == total || last.is_none_or(|at| at.elapsed() >= PROGRESS_EVERY) {
+                last = Some(Instant::now());
+                let _ = progress_tx.send((done, total));
+            }
+        })
+    });
+    let emitter = SignalEmitter::new(&connection, PATH).expect("the manager's path is valid");
+    while let Some((done, total)) = progress.recv().await {
+        if let Err(error) = Manager::download_progress(&emitter, &model.id, done, total).await {
+            tracing::warn!(%error, "signalling download progress failed");
+        }
+    }
+    let (downloaded, error) = match fetch.await {
+        Ok(Ok(true)) => {
+            tracing::info!(model = %model.id, "model downloaded");
+            (true, String::new())
+        }
+        Ok(Ok(false)) => {
+            tracing::info!(model = %model.id, "download cancelled");
+            (false, String::new())
+        }
+        Ok(Err(error)) => (false, format!("{error:#}")),
+        Err(error) => (false, error.to_string()),
+    };
+    if !error.is_empty() {
+        tracing::warn!(model = %model.id, %error, "download failed");
+    }
+    lock(&daemon).downloads.remove(&model.id);
+    let results = [
+        Manager::download_finished(&emitter, &model.id, downloaded, &error).await,
+        downloading_changed(&connection).await,
+    ];
+    for error in results.into_iter().filter_map(Result::err) {
+        tracing::warn!(%error, "announcing the end of a download failed");
+    }
+}
+
+/// The downloads changed: tell watchers.
+async fn downloading_changed(connection: &Connection) -> zbus::Result<()> {
+    let manager = connection
+        .object_server()
+        .interface::<_, Manager>(PATH)
+        .await?;
+    let result = manager
+        .get()
+        .await
+        .downloading_changed(manager.signal_emitter())
+        .await;
+    result
 }
 
 /// Cancels the dictations of every caller that leaves the bus.

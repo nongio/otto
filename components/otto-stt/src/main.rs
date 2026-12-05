@@ -11,7 +11,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 
 mod capture;
+mod catalog;
+mod choice;
 mod dictation;
+mod download;
 mod engine;
 mod gate;
 mod levels;
@@ -26,19 +29,13 @@ mod worker;
 /// The sample rate of everything the recogniser and the VAD take.
 pub(crate) const SAMPLE_RATE: u32 = 16_000;
 
-/// The default model: Parakeet Unified English 0.6B, as chosen in Handy.
-const DEFAULT_MODEL: &str = "parakeet-unified-en-0.6b-Q8_0.gguf";
-/// Silero VAD v6.2, as Handy ships it.
-const VAD_MODEL: &str = "silero-vad-v6.2-F32.gguf";
-
 const USAGE: &str = "usage: otto-stt [--model <gguf>] [--vad <gguf>]\n       otto-stt --wav <file> [--model <gguf>] [--vad <gguf>] [--language <code|auto>] [--word <custom word>]...";
 
 fn main() -> Result<()> {
     otto_foundations::logging::init("otto_stt=info");
 
     let mut wav_path = None;
-    let mut model = None;
-    let mut vad_model = None;
+    let mut overrides = choice::Overrides::default();
     let mut options = dictation::Options::default();
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
@@ -48,8 +45,8 @@ fn main() -> Result<()> {
         };
         match arg.to_str() {
             Some("--wav") => wav_path = Some(PathBuf::from(value()?)),
-            Some("--model") => model = Some(PathBuf::from(value()?)),
-            Some("--vad") => vad_model = Some(PathBuf::from(value()?)),
+            Some("--model") => overrides.model = Some(PathBuf::from(value()?)),
+            Some("--vad") => overrides.vad = Some(PathBuf::from(value()?)),
             Some("--language") => options.language = value()?.to_string_lossy().into_owned(),
             Some("--word") => options
                 .custom_words
@@ -58,13 +55,10 @@ fn main() -> Result<()> {
         }
     }
     let speech_dir = speech_dir()?;
-    let models = worker::Models {
-        model: model.unwrap_or_else(|| speech_dir.join(DEFAULT_MODEL)),
-        vad: vad_model.unwrap_or_else(|| speech_dir.join(VAD_MODEL)),
-    };
 
     match wav_path {
         Some(wav_path) => {
+            let (_, models) = choice::resolve(&speech_dir, &overrides)?;
             let text = dictate_wav(&wav_path, &models, &options)?;
             println!("{text}");
             Ok(())
@@ -73,7 +67,7 @@ fn main() -> Result<()> {
             .enable_all()
             .build()
             .context("starting the async runtime")?
-            .block_on(service::serve(models)),
+            .block_on(service::serve(speech_dir, overrides)),
     }
 }
 
