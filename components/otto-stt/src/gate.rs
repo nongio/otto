@@ -59,12 +59,23 @@ pub(crate) struct Gate<'a> {
     policy: VadPolicy,
     /// Every sample kept, for a decode of the whole recording at stop.
     samples: Vec<f32>,
+    /// Whether any speech got through yet.
+    heard: bool,
+    /// Frames dropped as noise since the last speech.
+    quiet_frames: usize,
+    /// How long the detector keeps passing frames after speech ends.
+    hangover_ms: u64,
 }
 
 impl<'a> Gate<'a> {
     /// A gate over `vad`, reset for a new recording with the hangover
     /// `policy` asks for, so nothing carries over from the last one.
     pub(crate) fn new(vad: &'a mut CaptureVad, policy: VadPolicy) -> Self {
+        let hangover_ms = match policy {
+            VadPolicy::Streaming => VAD_STREAMING_HANGOVER_MS,
+            VadPolicy::Offline => VAD_OFFLINE_HANGOVER_MS,
+            VadPolicy::Disabled => 0,
+        };
         if policy != VadPolicy::Disabled {
             let hangover = match policy {
                 VadPolicy::Streaming => vad.streaming_hangover_frames,
@@ -77,7 +88,18 @@ impl<'a> Gate<'a> {
             vad,
             policy,
             samples: Vec::new(),
+            heard: false,
+            quiet_frames: 0,
+            hangover_ms,
         }
+    }
+
+    /// How long it has been quiet since the last speech, counting the
+    /// hangover the detector still passed on; `None` until someone spoke.
+    pub(crate) fn silence_ms(&self) -> Option<u64> {
+        let frame_ms = self.frame_samples() as u64 * 1000 / u64::from(SAMPLE_RATE);
+        (self.heard && self.quiet_frames > 0)
+            .then(|| self.hangover_ms + self.quiet_frames as u64 * frame_ms)
     }
 
     /// Samples per detector frame: the size [`Gate::push`] takes.
@@ -100,8 +122,15 @@ impl<'a> Gate<'a> {
                 .push_frame(frame)
                 .unwrap_or(VadFrame::Speech(frame))
             {
-                VadFrame::Speech(speech) => self.samples.extend_from_slice(speech),
-                VadFrame::Noise => return None,
+                VadFrame::Speech(speech) => {
+                    self.heard = true;
+                    self.quiet_frames = 0;
+                    self.samples.extend_from_slice(speech);
+                }
+                VadFrame::Noise => {
+                    self.quiet_frames += 1;
+                    return None;
+                }
             }
         }
         Some(&self.samples[start..])

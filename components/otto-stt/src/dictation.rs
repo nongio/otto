@@ -17,6 +17,9 @@ use crate::policy::{live_decode, LiveDecode};
 use crate::text::{apply_custom_words, normalize_transcription_output, remove_filler_words};
 use crate::SAMPLE_RATE;
 
+/// How long a pause after speech ends a dictation, unless asked otherwise.
+pub(crate) const STOP_AFTER_SILENCE_MS: u64 = 2000;
+
 /// Handy's default custom-word match threshold.
 pub(crate) const WORD_CORRECTION_THRESHOLD: f64 = 0.18;
 
@@ -30,6 +33,8 @@ pub(crate) struct Options {
     pub(crate) word_correction_threshold: f64,
     pub(crate) filler_word_removal: bool,
     pub(crate) long_form_chunking: bool,
+    /// The pause after speech that stops listening, in ms; 0 never stops.
+    pub(crate) stop_after_silence_ms: u64,
 }
 
 impl Default for Options {
@@ -41,6 +46,7 @@ impl Default for Options {
             word_correction_threshold: WORD_CORRECTION_THRESHOLD,
             filler_word_removal: true,
             long_form_chunking: true,
+            stop_after_silence_ms: STOP_AFTER_SILENCE_MS,
         }
     }
 }
@@ -49,7 +55,9 @@ impl Default for Options {
 ///
 /// `next_frame` yields the microphone in frames of `frame_samples` samples
 /// (the last one zero-padded) and `None` at stop. `on_text` gets the settled
-/// and tentative text each time the model changes them. Once `cancelled`
+/// and tentative text each time the model changes them. After speech, a
+/// pause of `options.stop_after_silence_ms` ends the recording as a stop
+/// would, and `on_silence` is called. Once `cancelled`
 /// answers true after the last frame, nothing more is decoded and the result
 /// is `None`.
 ///
@@ -62,6 +70,7 @@ pub(crate) fn run(
     options: &Options,
     mut next_frame: impl FnMut(usize) -> Option<Vec<f32>>,
     mut on_text: impl FnMut(&str, &str),
+    mut on_silence: impl FnMut(),
     cancelled: impl Fn() -> bool,
 ) -> Result<Option<String>> {
     let mode = live_decode(engine.traits, options.long_form_chunking);
@@ -72,6 +81,16 @@ pub(crate) fn run(
     };
     let mut gate = Gate::new(vad, policy);
     let frame_samples = gate.frame_samples();
+    let limit = options.stop_after_silence_ms;
+    // The next frame, or `None` at stop or once the pause is long enough.
+    let mut next_frame = move |gate: &Gate<'_>| {
+        if limit > 0 && gate.silence_ms().is_some_and(|ms| ms >= limit) {
+            tracing::info!(ms = limit, "stopped after a pause");
+            on_silence();
+            return None;
+        }
+        next_frame(frame_samples)
+    };
 
     let language = engine.language_for(&options.language);
     let vocabulary = if engine.supports_vocabulary {
@@ -97,7 +116,7 @@ pub(crate) fn run(
         {
             Ok(mut stream) => {
                 let mut failed = false;
-                while let Some(frame) = next_frame(frame_samples) {
+                while let Some(frame) = next_frame(&gate) {
                     let Some(speech) = gate.push(&frame) else {
                         continue;
                     };
@@ -126,7 +145,7 @@ pub(crate) fn run(
             }
             Err(e) => {
                 tracing::warn!(error = %e, "stream failed to start; decoding at stop");
-                while let Some(frame) = next_frame(frame_samples) {
+                while let Some(frame) = next_frame(&gate) {
                     let _ = gate.push(&frame);
                 }
             }
@@ -134,7 +153,7 @@ pub(crate) fn run(
     } else {
         // Chunked decoding while recording isn't ported yet: these models
         // are decoded once at stop.
-        while let Some(frame) = next_frame(frame_samples) {
+        while let Some(frame) = next_frame(&gate) {
             let _ = gate.push(&frame);
         }
     }

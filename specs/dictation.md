@@ -81,6 +81,12 @@ final text, cleaned of filler words and stutters, then replaces what was typed
 while listening if the two differ; the dimmed words and the equaliser
 disappear, and the ordinary caret comes back.
 
+**Stopping after a pause.** Once something was said, two seconds without
+speech stop the dictation as the stop key would: otto-stt's voice detector
+decides what is speech, so room noise doesn't keep it going. Nothing stops a
+dictation in which nothing was said yet. A client can pass
+`stop_after_silence` (milliseconds, `u`) to `Start`; 0 turns it off.
+
 **Cancelling.** When dictation is cancelled, the microphone closes and every
 character the dictation typed is removed. The rest of the field is left as it
 was, with the caret where dictation started. The selection removed at the start

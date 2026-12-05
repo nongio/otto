@@ -97,10 +97,15 @@ fn dictate_wav(
 
     let started = std::time::Instant::now();
     let mut position = 0;
+    // A recording is transcribed whole, pauses and all.
+    let options = dictation::Options {
+        stop_after_silence_ms: 0,
+        ..options.clone()
+    };
     let text = dictation::run(
         &mut engine,
         &mut vad,
-        options,
+        &options,
         |frame_samples| {
             let rest = pcm.get(position..).filter(|r| !r.is_empty())?;
             let take = rest.len().min(frame_samples);
@@ -110,6 +115,7 @@ fn dictate_wav(
             Some(frame)
         },
         |settled, tentative| eprintln!("… {settled}\x1b[2m{tentative}\x1b[0m"),
+        || {},
         || false,
     )?
     .unwrap_or_default();

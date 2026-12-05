@@ -452,7 +452,9 @@ impl SessionObject {
 /// Turns one event from the capture or the recogniser into signals.
 async fn on_event(connection: &Connection, daemon: &Mutex<Daemon>, event: Event) -> Result<()> {
     let (id, ended) = match &event {
-        Event::Levels { id, .. } | Event::Words { id, .. } => (*id, false),
+        Event::Levels { id, .. } | Event::Words { id, .. } | Event::Silent { id } => {
+            (*id, false)
+        }
         Event::Finished { id, .. } | Event::Failed { id, .. } => (*id, true),
     };
     let path = session_path(id);
@@ -462,6 +464,10 @@ async fn on_event(connection: &Connection, daemon: &Mutex<Daemon>, event: Event)
         Event::Words {
             settled, tentative, ..
         } => SessionObject::words(&emitter, &settled, &tentative).await?,
+        Event::Silent { .. } => {
+            lock(daemon).stop(id);
+            notify(connection).await?;
+        }
         Event::Finished { text, .. } => {
             let text = text.unwrap_or_default();
             tracing::info!(id, %text, "dictation finished");
@@ -627,6 +633,9 @@ fn parse_options(mut raw: HashMap<String, OwnedValue>) -> fdo::Result<(Options, 
         if !language.is_empty() {
             options.language = language;
         }
+    }
+    if let Some(ms) = take::<u32>(&mut raw, "stop_after_silence", "u")? {
+        options.stop_after_silence_ms = u64::from(ms);
     }
     let app = take::<String>(&mut raw, "app", "s")?.unwrap_or_default();
     Ok((options, app))
