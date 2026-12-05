@@ -16,10 +16,14 @@ use otto_kit::typography::styles;
 
 /// The bar's height. Room for a control a finger can hit and a track a
 /// pointer can.
-pub const HEIGHT: f32 = 44.0;
-const INSET: f32 = 12.0;
-const BUTTON: f32 = 28.0;
-const CLOCK_W: f32 = 52.0;
+pub const HEIGHT: f32 = 34.0;
+const INSET: f32 = 8.0;
+const BUTTON: f32 = 24.0;
+const CLOCK_W: f32 = 46.0;
+const RADIUS: f32 = 10.0;
+/// Space between the picture and the bar, so the bar's rounded corners
+/// stand clear of the stage.
+const GAP: f32 = 4.0;
 const TRACK_H: f32 = 4.0;
 const KNOB: f32 = 12.0;
 
@@ -66,7 +70,7 @@ pub struct TransportState {
 pub fn layout(bounds: Rect) -> TransportLayout {
     let bar = Rect::from_ltrb(
         bounds.left,
-        bounds.bottom - HEIGHT,
+        (bounds.bottom - HEIGHT + GAP).min(bounds.bottom),
         bounds.right,
         bounds.bottom,
     );
@@ -78,8 +82,8 @@ pub fn layout(bounds: Rect) -> TransportLayout {
         BUTTON,
         BUTTON,
     );
-    let elapsed = Rect::from_xywh(play.right + 6.0, bar.top, CLOCK_W, HEIGHT);
-    let remaining = Rect::from_xywh(mute.left - 6.0 - CLOCK_W, bar.top, CLOCK_W, HEIGHT);
+    let elapsed = Rect::from_xywh(play.right + 6.0, bar.top, CLOCK_W, bar.height());
+    let remaining = Rect::from_xywh(mute.left - 6.0 - CLOCK_W, bar.top, CLOCK_W, bar.height());
     let track = Rect::from_ltrb(
         elapsed.right + 6.0,
         cy - TRACK_H / 2.0,
@@ -145,11 +149,11 @@ pub fn draw(canvas: &Canvas, layout: &TransportLayout, state: &TransportState, t
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
 
-    // A dark scrim rather than the theme's material: the bar sits over
-    // video, whose colours it cannot know, and white glyphs over a dark
-    // band read on any of them.
-    paint.set_color(alpha(Color::from_argb(0xA0, 0x10, 0x10, 0x12)));
-    canvas.draw_rect(layout.bar, &paint);
+    // A dark pill rather than the theme's material: it sits under video,
+    // whose colours it cannot know, and white glyphs on dark read beside
+    // any of them.
+    paint.set_color(alpha(Color::from_argb(0xF0, 0x10, 0x10, 0x12)));
+    canvas.draw_rrect(RRect::new_rect_xy(layout.bar, RADIUS, RADIUS), &paint);
 
     let ink = alpha(Color::WHITE);
     let dim = alpha(Color::from_argb(0x80, 0xFF, 0xFF, 0xFF));
