@@ -3,6 +3,7 @@ mod audio_route;
 mod audio_viz;
 mod dbus_service;
 mod dialog;
+mod dictation;
 mod dock_overlays;
 mod mpris;
 mod music;
@@ -17,7 +18,7 @@ use std::time::Duration;
 
 use otto_kit::accessibility::{A11yTree, Action, ActionRequest, Role};
 use otto_kit::protocols::otto_surface_style_v1::{ClipMode, ContentsGravity};
-use otto_kit::skia::Rect;
+use otto_kit::skia::{Canvas, Rect};
 use otto_kit::surfaces::{LayerShellSurface, SubsurfaceSurface};
 use otto_kit::{App, AppContext, AppRunner, ObjectId};
 use smithay_client_toolkit::compositor::Region;
@@ -42,6 +43,7 @@ fn action_focus(id: u64, key: &str) -> otto_kit::focus::FocusId {
 }
 use crate::dbus_service::{DialogService, IslandService, DBUS_NAME};
 use crate::dialog::{DialogHit, DialogId, DialogResponse, DialogView, Presence, Shape};
+use crate::dictation::DictationMonitor;
 use crate::dock_overlays::DockOverlays;
 use crate::music::MusicMonitor;
 use crate::renderer::{
@@ -146,6 +148,16 @@ impl Island {
     fn is_music(&self) -> bool {
         self.app_id == music::MUSIC_APP_ID
     }
+
+    fn is_dictation(&self) -> bool {
+        self.app_id == dictation::DICTATION_APP_ID
+    }
+
+    /// Music and dictation: an island that is there while something runs,
+    /// not news. It arrives as a pill and rests as one.
+    fn is_running(&self) -> bool {
+        self.is_music() || self.is_dictation()
+    }
 }
 
 /// An island's audio visualiser.
@@ -245,6 +257,8 @@ struct IslandApp {
     dock_overlays: DockOverlays,
     /// MPRIS playback and the audio level behind the music island.
     music_monitor: MusicMonitor,
+    /// otto-stt, behind the Dictation island.
+    dictation: DictationMonitor,
     /// The music control last pressed, for press feedback.
     music_pressed: Option<(music::MusicAction, std::time::Instant)>,
     /// Last visualiser frame.
@@ -254,7 +268,7 @@ struct IslandApp {
 }
 
 impl IslandApp {
-    fn new(state: SharedState, music_monitor: MusicMonitor) -> Self {
+    fn new(state: SharedState, music_monitor: MusicMonitor, dictation: DictationMonitor) -> Self {
         Self {
             state,
             layer_surface: None,
@@ -279,6 +293,7 @@ impl IslandApp {
             dialog_circle_x: LAYER_W as f32 / 2.0,
             dock_overlays: DockOverlays::new(),
             music_monitor,
+            dictation,
             music_pressed: None,
             visualiser_last_frame: std::time::Instant::now(),
             music_last_full_redraw: std::time::Instant::now(),
@@ -401,8 +416,9 @@ impl IslandApp {
                 continue;
             };
             tracing::info!(app_id = %activity.app_id, id = activity.id, "island created");
-            let is_music = activity.app_id == music::MUSIC_APP_ID;
-            let visualiser = if is_music {
+            let is_running = activity.app_id == music::MUSIC_APP_ID
+                || activity.app_id == dictation::DICTATION_APP_ID;
+            let visualiser = if is_running {
                 Self::create_visualiser(&surface)
             } else {
                 None
@@ -415,9 +431,9 @@ impl IslandApp {
                 mode: IslandMode::Mini,
                 created_at: activity.created_at,
                 // A new notification announces itself Expanded for a few
-                // seconds, then settles back into its app's stack. Music is
-                // not news: it arrives as a pill.
-                peek_until: (!is_music)
+                // seconds, then settles back into its app's stack. Music and
+                // dictation are not news: they arrive as a pill.
+                peek_until: (!is_running)
                     .then(|| std::time::Instant::now() + Duration::from_secs(ARRIVAL_READ_SECS)),
                 last_layout: (0.0, 0.0, 0.0, 0.0),
                 last_content: None,
@@ -472,8 +488,8 @@ impl IslandApp {
         // ring still reads, so it takes its turn like everything else.
         let compact_id = self.hovered_island.or(self.focused_island).or(arriving);
 
-        // Music rests as a pill and only drops to a dot to make room for
-        // another island that is open or being looked at.
+        // Music and dictation rest as a pill and only drop to a dot to make
+        // room for another island that is open or being looked at.
         let row_is_free = compact_id.is_none()
             && expand_id.is_none()
             && !self.islands.iter().any(|i| i.mode == IslandMode::Expanded);
@@ -484,7 +500,7 @@ impl IslandApp {
                 // User-opened: only user interaction (click / focus loss) closes it.
             } else if id == expand_id {
                 island.mode = IslandMode::Expanded;
-            } else if id == compact_id || (row_is_free && island.is_music()) {
+            } else if id == compact_id || (row_is_free && island.is_running()) {
                 island.mode = IslandMode::Compact;
             } else {
                 island.mode = IslandMode::Mini;
@@ -569,6 +585,9 @@ impl IslandApp {
                 let island = &self.islands[idx];
                 let (w, h) = match island.mode {
                     _ if island.is_music() => music::MusicActivityRenderer::mode_size(island.mode),
+                    _ if island.is_dictation() => {
+                        DictationMonitor::mode_size(island.mode, &title_of(island))
+                    }
                     IslandMode::Mini => (MINI_H, MINI_H),
                     IslandMode::Compact => (renderer::pill_width(&title_of(island)), COMPACT_H),
                     IslandMode::Expanded => {
@@ -711,12 +730,23 @@ impl IslandApp {
             };
             if self.islands[idx].last_content.as_ref() != Some(&content) {
                 let is_music = self.islands[idx].is_music();
+                let is_dictation = self.islands[idx].is_dictation();
                 let surface = &mut self.islands[idx].surface;
                 match mode {
                     _ if is_music => draw_content(surface, w, h, |canvas| {
                         if let Some(mr) = &music {
                             mr.draw_without_eq(canvas, mode, w, h);
                         }
+                    }),
+                    _ if is_dictation => draw_content(surface, w, h, |canvas| {
+                        dictation::draw_without_bars(
+                            canvas,
+                            mode,
+                            &activity.icon,
+                            &activity.title,
+                            w,
+                            h,
+                        );
                     }),
                     IslandMode::Mini => draw_content(surface, w, h, |canvas| {
                         renderer::draw_mini(canvas, &activity.icon, activity.progress, w, h);
@@ -765,8 +795,9 @@ impl IslandApp {
 
             // The bars move with their island: snapped to the target while the
             // island is still springing, they would stick out of it.
+            let is_dictation = self.islands[idx].is_dictation();
             if let Some(visualiser) = self.islands[idx].visualiser.as_mut() {
-                let (eq_w, eq_h, eq_x, eq_y) = music::MusicActivityRenderer::eq_layout(mode, w, h);
+                let (eq_w, eq_h, eq_x, eq_y) = bars_layout(is_dictation, mode, w, h);
                 let eq_target = (eq_w, eq_h, eq_x + eq_w / 2.0, eq_y + eq_h / 2.0);
                 match visualiser.last_layout {
                     Some(last) if last == eq_target => {}
@@ -995,6 +1026,13 @@ impl IslandApp {
         };
 
         self.last_interaction = std::time::Instant::now();
+
+        // The Dictation island is the microphone's off switch.
+        if self.islands[idx].is_dictation() {
+            tracing::info!("dictation island clicked: stopping");
+            self.dictation.stop();
+            return;
+        }
 
         // Mini → Compact → Expanded is just growth; nothing is dismissed until
         // the notification is actually open.
@@ -1711,13 +1749,37 @@ impl IslandApp {
 
     /// Whether a track is playing and its island is on screen.
     fn music_playing_on_screen(&self) -> bool {
-        self.music_monitor.is_playing() && self.islands.iter().any(|i| i.visualiser.is_some())
+        self.music_monitor.is_playing()
+            && self
+                .islands
+                .iter()
+                .any(|i| i.is_music() && i.visualiser.is_some())
     }
 
     /// Whether the bars are moving, which is what keeps the visualiser
     /// ticking. A track on another device shows a still glyph instead.
     fn music_bars_moving(&self) -> bool {
         self.music_playing_on_screen() && !self.music_monitor.plays_elsewhere()
+    }
+
+    /// Redraw the Dictation island's bars whenever a reading arrived.
+    fn redraw_dictation(&mut self) {
+        let moved = self.dictation.step_bars();
+        for island in self.islands.iter_mut().filter(|i| i.is_dictation()) {
+            let mode = island.mode;
+            let (w, h, _, _) = island.last_layout;
+            let Some(visualiser) = island.visualiser.as_mut() else {
+                continue;
+            };
+            if !moved && visualiser.drawn {
+                continue;
+            }
+            let (bars_w, bars_h, _, _) = DictationMonitor::bars_layout(mode, w, h);
+            let dictation = &self.dictation;
+            draw_visualiser(visualiser, bars_w, bars_h, |canvas| {
+                dictation.draw_bars(canvas, mode, bars_w, bars_h);
+            });
+        }
     }
 
     /// Redraw the live parts of the music island: the bars at ~24 fps on their
@@ -1750,7 +1812,7 @@ impl IslandApp {
             self.music_monitor.step_bars();
         }
         if let Some(mr) = self.music_monitor.renderer() {
-            for island in &mut self.islands {
+            for island in self.islands.iter_mut().filter(|i| i.is_music()) {
                 let mode = island.mode;
                 let (w, h, _, _) = island.last_layout;
                 let Some(visualiser) = island.visualiser.as_mut() else {
@@ -1760,28 +1822,9 @@ impl IslandApp {
                     continue;
                 }
                 let (eq_w, eq_h, _, _) = music::MusicActivityRenderer::eq_layout(mode, w, h);
-                let buf_w = music::EQ_BUF_W as f32;
-                let buf_h = music::EQ_BUF_H as f32;
-                let bars = otto_kit::skia::Rect::from_xywh(
-                    (buf_w - eq_w) / 2.0,
-                    (buf_h - eq_h) / 2.0,
-                    eq_w,
-                    eq_h,
-                );
-                // A frame of the same layout changes only the bars. After a
-                // layout change the whole buffer goes out, so bars drawn at
-                // the old size don't linger outside the new rect.
-                if visualiser.drawn {
-                    visualiser.surface.base_surface().add_frame_damage(&[bars]);
-                }
-                visualiser.surface.draw(|canvas| {
-                    canvas.clear(otto_kit::skia::Color::TRANSPARENT);
-                    canvas.save();
-                    canvas.translate((bars.left, bars.top));
+                draw_visualiser(visualiser, eq_w, eq_h, |canvas| {
                     mr.draw_eq_only(canvas, mode, eq_w, eq_h);
-                    canvas.restore();
                 });
-                visualiser.drawn = true;
             }
         }
         if !playing {
@@ -1806,6 +1849,37 @@ impl IslandApp {
             }
         }
     }
+}
+
+/// Where an island's bars go, relative to its top-left: (w, h, x, y).
+fn bars_layout(is_dictation: bool, mode: IslandMode, w: f32, h: f32) -> (f32, f32, f32, f32) {
+    if is_dictation {
+        DictationMonitor::bars_layout(mode, w, h)
+    } else {
+        music::MusicActivityRenderer::eq_layout(mode, w, h)
+    }
+}
+
+/// Draw bars `w` by `h` centred in a visualiser's buffer; `draw` gets the
+/// canvas with its origin at the bars' top-left.
+fn draw_visualiser(visualiser: &mut Visualiser, w: f32, h: f32, draw: impl FnOnce(&Canvas)) {
+    let buf_w = music::EQ_BUF_W as f32;
+    let buf_h = music::EQ_BUF_H as f32;
+    let bars = otto_kit::skia::Rect::from_xywh((buf_w - w) / 2.0, (buf_h - h) / 2.0, w, h);
+    // A frame of the same layout changes only the bars. After a layout
+    // change the whole buffer goes out, so bars drawn at the old size don't
+    // linger outside the new rect.
+    if visualiser.drawn {
+        visualiser.surface.base_surface().add_frame_damage(&[bars]);
+    }
+    visualiser.surface.draw(|canvas| {
+        canvas.clear(otto_kit::skia::Color::TRANSPARENT);
+        canvas.save();
+        canvas.translate((bars.left, bars.top));
+        draw(canvas);
+        canvas.restore();
+    });
+    visualiser.drawn = true;
 }
 
 impl App for IslandApp {
@@ -2025,6 +2099,9 @@ impl App for IslandApp {
         // Create, update or dismiss the music activity to match the player.
         self.music_monitor.sync_to_island(&self.state);
         self.redraw_music(now);
+        // And the Dictation activity to match otto-stt.
+        self.dictation.sync_to_island(&self.state);
+        self.redraw_dictation();
 
         // Poll for withdrawn dialogs (caller aborted the request). This marks
         // state dirty when one is pruned so the panel is dismissed below.
@@ -2487,7 +2564,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         audio_route::AudioStreams::start(),
     );
 
-    let app = IslandApp::new(state, music_monitor);
+    let app = IslandApp::new(state, music_monitor, DictationMonitor::start());
     AppRunner::new(app).run()?;
 
     Ok(())

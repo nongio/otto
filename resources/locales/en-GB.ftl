@@ -2417,6 +2417,8 @@ peek-error-timeout = this file took too long to preview
 # track plays on a phone or a network speaker and nothing plays on this
 # computer. Beside a small glyph, in about 200 px at 10 px.
 islands-music-elsewhere = Playing on another device
+islands-dictation-app = { $app } is listening
+islands-dictation = Listening
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is

@@ -192,6 +192,10 @@ to use it. Fields in otto-kit apps and otto-dictate use it.
   bus, otto-stt cancels its dictation.
 - When otto-stt can't be reached or the dictation fails, dictation ends and
   the field keeps whatever had already been typed.
+- While otto-stt listens, whichever app asked, the top bar shows a
+  microphone and the island a Dictation activity with the app's name and the
+  bars; clicking either stops the dictation (see the top bar and dynamic
+  island specs).
 
 **When the engine is unreachable.** A pass that cannot reach the server, gets
 an error back, or gets an answer with no timed words counts as a pass that

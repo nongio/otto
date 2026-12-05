@@ -23,6 +23,7 @@ pub mod desktop_appearance;
 pub mod desktop_entry;
 #[cfg(feature = "dictation")]
 pub mod dictation;
+pub mod dictation_status;
 pub mod dnd;
 pub mod filetype;
 pub mod focus;

@@ -155,6 +155,12 @@ finish.
 An activity behaves like a notification from then on: it gets its own bubble in
 the row.
 
+## Dictation
+
+While you dictate, in any app, the island shows the app that is listening and
+bars that move with your voice. Click it to stop: the app types what you said.
+It goes away as soon as the microphone is off.
+
 ## Permission dialogs
 
 When an application asks to share your screen, the request can surface as an

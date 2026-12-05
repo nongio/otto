@@ -255,6 +255,29 @@ like that (a player reports Playing a moment before its stream runs) the bars gi
 to a still cast glyph in the accent colour, and the open island adds "Playing on
 another device". No capture stream is open then. A paused track keeps what it showed.
 
+### Dictation activity
+
+While otto-stt (`org.otto.Dictation1`) is listening, whichever app started the
+dictation, the island shows a live activity for it (`dictation.rs`):
+- **Mini**: three bars in a circle, in the recording red.
+- **Compact**: the listening app's icon, "Files is listening" (or "Listening" when
+  the app didn't say), and five thin bars, one per speech band.
+
+It never opens: a click on it, at any size, calls `Stop` on the manager's
+`ActiveSession`, and the app types what was said. The words stay in the field or
+balloon, where they can be corrected. Like music, it arrives as a pill rather than
+announcing itself, rests as one, and drops to a dot only to make room. It goes when
+`State` leaves `listening`: the last words being worked out don't keep it up.
+
+The status comes from `otto_kit::dictation_status`, shared with the top bar's
+microphone: it follows the manager's properties through `PropertiesChanged` and
+the service's owner, and reads them only while otto-stt is on the bus, so the
+island never starts it. The bars follow the current session's `Levels` signal
+(about 24 a second) through otto-kit's dictation `Bars`, the same equaliser the
+field and the balloon draw, on the same child subsurface as the music bars. They
+redraw only when a reading arrives. An island is dictation by its `app_id`
+(`org.otto.dictation`).
+
 ## Constraints & Edge Cases
 
 - **Multi-output:** the island appears on the primary output. Layer-shell scene
