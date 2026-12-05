@@ -941,6 +941,8 @@ first time, that thread stays to follow `DownloadProgress` and
   Portuguese, Russian, Ukrainian, Chinese), each by its own name, written as
   `language`. Without one in the file it shows the language a dictation would
   use, the one `LANG` names.
+- **Sounds** is a switch for `sounds`: a sound as the microphone opens and
+  closes. Off when unset.
 - **Models** lists every model on offer, Handy's recommendation first, each
   with its description and download size:
   - not downloaded: **Download**. While it downloads, the detail says how much

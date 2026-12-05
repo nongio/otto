@@ -2104,6 +2104,8 @@ settings-dictation-download-failed = 下载未完成：{ $error }
 settings-dictation-language = 语言
 settings-dictation-language-auto = 自动
 settings-dictation-language-detail = 所说的语言。支持多种语言的模型在“自动”下会自行识别。
+settings-dictation-sounds = 声音
+settings-dictation-sounds-detail = 麦克风打开时和关闭时各播放一个提示音
 settings-dictation-autostart = 登录时启动听写
 settings-dictation-autostart-detail = 像顶栏一样随会话启动 otto-dictate，下次登录时生效
 

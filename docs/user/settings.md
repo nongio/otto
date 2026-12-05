@@ -176,6 +176,8 @@ stop.
 
 - **Model** is the speech model dictation uses, picked from the ones you've
   downloaded. Parakeet Unified English 0.6B is the default.
+- **Sounds** plays a sound when the microphone opens and another when it
+  closes. It's off unless you turn it on.
 - **Language** is the language you speak, or **Automatic** to let the model
   tell. The `OTTO_DICTATE_LANGUAGE` environment variable wins over it.
 - **Models** lists the models on offer, the recommended one first, with their

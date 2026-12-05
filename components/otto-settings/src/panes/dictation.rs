@@ -36,6 +36,8 @@ use crate::settings_client::Value;
 const MODEL_ID: &str = "dictation.model";
 /// The Language pop-up.
 const LANGUAGE_ID: &str = "dictation.language";
+/// The switch for the sounds the microphone makes opening and closing.
+const SOUNDS_ID: &str = "dictation.sounds";
 /// The Start dictation at login switch.
 const AUTOSTART_ID: &str = "dictation.autostart";
 /// What a model's row id starts with; the model's id follows.
@@ -75,6 +77,8 @@ struct DictationFile {
     /// A catalogue id; whether otto-stt offers it is otto-stt's to say.
     model: Option<String>,
     language: Option<String>,
+    /// `sounds`: whether starting and stopping play a sound; off when unset.
+    sounds: bool,
 }
 
 /// Read what the pane shows of `text`. A file that does not parse shows as
@@ -92,6 +96,10 @@ fn read_file(text: &str) -> DictationFile {
     DictationFile {
         model: string("model"),
         language: string("language").map(|language| language.to_ascii_lowercase()),
+        sounds: doc
+            .get("sounds")
+            .and_then(|item| item.as_bool())
+            .unwrap_or(false),
     }
 }
 
@@ -503,6 +511,11 @@ pub fn apply(id: &str, value: &Value) -> bool {
             true
         }
         (AUTOSTART_ID, _) => true,
+        (SOUNDS_ID, Value::Bool(on)) => {
+            write("sounds", (*on).into());
+            true
+        }
+        (SOUNDS_ID, _) => true,
         _ => false,
     }
 }
@@ -660,6 +673,12 @@ pub fn build() -> Pane {
                     LANGUAGE_ID,
                 )
                 .detail(otto_kit::t!("settings-dictation-language-detail")),
+                row(
+                    otto_kit::t!("settings-dictation-sounds"),
+                    Control::Toggle(file.sounds),
+                    SOUNDS_ID,
+                )
+                .detail(otto_kit::t!("settings-dictation-sounds-detail")),
             ]),
             Group {
                 title: Some(otto_kit::t!("settings-dictation-models").into()),
@@ -686,6 +705,8 @@ mod tests {
         assert_eq!(file.model.as_deref(), Some("whisper-small"));
         assert_eq!(file.language.as_deref(), Some("it"));
         assert_eq!(chosen_model(&file), "whisper-small");
+        assert!(!file.sounds, "off when unset");
+        assert!(read_file("sounds = true").sounds);
         // Unset, or a file that does not parse, is otto-stt's default.
         assert_eq!(read_file("model = "), DictationFile::default());
         assert_eq!(chosen_model(&DictationFile::default()), DEFAULT_MODEL);

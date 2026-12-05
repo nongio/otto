@@ -2129,6 +2129,8 @@ settings-dictation-download-failed = Il download non è terminato: { $error }
 settings-dictation-language = Lingua
 settings-dictation-language-auto = Automatica
 settings-dictation-language-detail = La lingua parlata. I modelli multilingue la riconoscono da soli in Automatica.
+settings-dictation-sounds = Suoni
+settings-dictation-sounds-detail = Un suono quando il microfono si apre e un altro quando si chiude
 settings-dictation-autostart = Avvia la dettatura all'accesso
 settings-dictation-autostart-detail = Avvia otto-dictate con la sessione, come la barra in alto. Vale dal prossimo accesso
 

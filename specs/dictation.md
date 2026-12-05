@@ -189,11 +189,14 @@ Dictation's settings are a file of its own,
 ```toml
 model = "parakeet-unified-en-0.6b"   # a catalogue id
 language = "auto"                    # auto, or an ISO 639-1 code
+sounds = true                        # a sound as the microphone opens and closes
 ```
 
 - Every key is optional. `OTTO_DICTATE_LANGUAGE` overrides `language`; without
   either, the language comes from the system locale. Without `model`, otto-stt
-  uses the default.
+  uses the default. `sounds` is off unless set: then otto-stt plays Handy's
+  marimba sounds (bundled) as the microphone opens, and as it closes on a stop
+  or a pause. A cancel closes it silently.
 - The file is read as each dictation starts, by otto-stt and the apps alike,
   so a change applies to the next dictation without restarting anything.
 - A file that does not parse, or a key of the wrong type, sets nothing.

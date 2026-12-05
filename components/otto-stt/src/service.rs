@@ -34,6 +34,7 @@ use crate::choice::{self, Overrides};
 use crate::dictation::Options;
 use crate::download;
 use crate::levels::Levels;
+use crate::sounds::{self, Sound};
 use crate::worker::{self, Event, Job};
 
 /// How often a download says how far it got.
@@ -118,6 +119,8 @@ struct Session {
     caller: Caller,
     /// The microphone, until the dictation stops.
     capture: Option<Capture>,
+    /// Whether the microphone opening and closing make a sound.
+    sounds: bool,
     cancelled: Arc<AtomicBool>,
 }
 
@@ -135,6 +138,9 @@ impl Daemon {
         if let Some(session) = self.sessions.get_mut(&id) {
             if session.capture.take().is_some() {
                 tracing::info!(id, "dictation stopped");
+                if session.sounds {
+                    sounds::play(Sound::Stop);
+                }
             }
         }
     }
@@ -216,6 +222,10 @@ impl Manager {
                 let _ = audio_tx.send(samples.to_vec());
             });
             let cancelled = Arc::new(AtomicBool::new(false));
+            let sounds = sounds::wanted();
+            if sounds {
+                sounds::play(Sound::Start);
+            }
             daemon
                 .worker
                 .send(Job {
@@ -233,6 +243,7 @@ impl Manager {
                     owner,
                     caller,
                     capture: Some(capture),
+                    sounds,
                     cancelled,
                 },
             );

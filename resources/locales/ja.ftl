@@ -2100,6 +2100,8 @@ settings-dictation-download-failed = ダウンロードが完了しませんで�
 settings-dictation-language = 言語
 settings-dictation-language-auto = 自動
 settings-dictation-language-detail = 話す言語。複数の言語に対応したモデルは、自動にすると言語を判別します。
+settings-dictation-sounds = サウンド
+settings-dictation-sounds-detail = マイクがオンになるときとオフになるときに音を鳴らします
 settings-dictation-autostart = ログイン時に音声入力を起動
 settings-dictation-autostart-detail = トップバーと同じく、セッションと一緒に otto-dictate を起動します。次回のログインから有効になります
 

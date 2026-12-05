@@ -2198,6 +2198,8 @@ settings-dictation-download-failed = Загрузка не завершилас�
 settings-dictation-language = Язык
 settings-dictation-language-auto = Автоматически
 settings-dictation-language-detail = Язык речи. Многоязычные модели определяют его сами в режиме «Автоматически».
+settings-dictation-sounds = Звуки
+settings-dictation-sounds-detail = Звук, когда микрофон включается, и другой, когда выключается
 settings-dictation-autostart = Запускать диктовку при входе
 settings-dictation-autostart-detail = Запускает otto-dictate вместе с сеансом, как верхнюю панель. Действует со следующего входа
 

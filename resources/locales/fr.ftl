@@ -2134,6 +2134,8 @@ settings-dictation-download-failed = Le téléchargement n’a pas abouti : { $e
 settings-dictation-language = Langue
 settings-dictation-language-auto = Automatique
 settings-dictation-language-detail = La langue parlée. Les modèles multilingues la reconnaissent eux-mêmes en Automatique.
+settings-dictation-sounds = Sons
+settings-dictation-sounds-detail = Un son quand le micro s’ouvre et un autre quand il se ferme
 settings-dictation-autostart = Lancer la dictée à l’ouverture de session
 settings-dictation-autostart-detail = Lance otto-dictate avec la session, comme la barre du haut. S’applique à la prochaine ouverture de session
 

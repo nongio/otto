@@ -2646,6 +2646,8 @@ settings-dictation-language = Language
 # Lets the model work out the language itself.
 settings-dictation-language-auto = Automatic
 settings-dictation-language-detail = The language spoken. Models that hear several languages work it out on Automatic.
+settings-dictation-sounds = Sounds
+settings-dictation-sounds-detail = A sound when the microphone opens and another when it closes
 settings-dictation-autostart = Start dictation at login
 settings-dictation-autostart-detail = Starts otto-dictate with the session, like the top bar. It applies at the next login
 

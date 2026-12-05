@@ -21,6 +21,7 @@ mod levels;
 mod policy;
 mod service;
 mod soundex;
+mod sounds;
 mod text;
 mod vad;
 mod wav;
