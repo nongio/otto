@@ -49,8 +49,14 @@ pub(super) struct Client {
 
 impl Client {
     /// Asks otto-stt to start listening, in `language` (`auto` or an ISO
-    /// 639-1 code), favouring the `vocabulary` names.
-    pub(super) fn start(language: String, vocabulary: Vec<String>, wake: Arc<UnixStream>) -> Self {
+    /// 639-1 code), favouring the `vocabulary` names, for `app` (a desktop
+    /// id).
+    pub(super) fn start(
+        language: String,
+        vocabulary: Vec<String>,
+        app: String,
+        wake: Arc<UnixStream>,
+    ) -> Self {
         let (commands, commands_rx) = unbounded_channel();
         let (heard_tx, heard) = mpsc::channel();
         thread::Builder::new()
@@ -66,7 +72,9 @@ impl Client {
                     .enable_all()
                     .build();
                 let result = match runtime {
-                    Ok(runtime) => runtime.block_on(run(&language, vocabulary, commands_rx, &tell)),
+                    Ok(runtime) => {
+                        runtime.block_on(run(&language, vocabulary, &app, commands_rx, &tell))
+                    }
                     Err(error) => Err(error.into()),
                 };
                 if let Err(error) = result {
@@ -91,6 +99,7 @@ impl Client {
 async fn run(
     language: &str,
     vocabulary: Vec<String>,
+    app: &str,
     mut commands: UnboundedReceiver<Command>,
     tell: &impl Fn(Heard),
 ) -> zbus::Result<()> {
@@ -108,6 +117,7 @@ async fn run(
     let options = HashMap::from([
         ("language", Value::from(language)),
         ("vocabulary", Value::from(vocabulary)),
+        ("app", Value::from(app)),
     ]);
     let path = manager.start(options).await?;
     let session = DictationSessionProxy::builder(&connection)

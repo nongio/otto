@@ -112,6 +112,8 @@ pub struct Dictation {
     client: Option<Client>,
     /// The part of otto-stt's settled text already typed.
     settled: String,
+    /// The desktop id of the app the text goes to, for otto-stt to show.
+    app: String,
 }
 
 impl Dictation {
@@ -167,6 +169,7 @@ impl Dictation {
             vocabulary: Vocabulary::default(),
             client: None,
             settled: String::new(),
+            app: own_app_id(),
         };
         dictation.mark(input);
         tracing::info!("dictation started");
@@ -180,6 +183,13 @@ impl Dictation {
     pub fn set_vocabulary(&mut self, vocabulary: Vocabulary) {
         tracing::info!(hotwords = %vocabulary.hotwords(MAX_HOTWORDS), "dictation vocabulary");
         self.vocabulary = vocabulary;
+    }
+
+    /// The desktop id of the app the text goes to, when it isn't this one:
+    /// an input method types into another app. Set it before the first
+    /// [`Self::update`].
+    pub fn set_app(&mut self, app_id: impl Into<String>) {
+        self.app = app_id.into();
     }
 
     /// The socket that becomes readable when a pass comes back.
@@ -290,6 +300,7 @@ impl Dictation {
             Client::start(
                 self.engine.language.clone(),
                 self.vocabulary.names(MAX_HOTWORDS),
+                self.app.clone(),
                 self.wake_tx.clone(),
             )
         })
@@ -491,6 +502,15 @@ impl Dictation {
             }
         }
     }
+}
+
+/// This app's desktop id: Otto's apps are installed under their program's
+/// name.
+fn own_app_id() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .unwrap_or_default()
 }
 
 /// Whether the character before the caret is not a space, so what is typed
