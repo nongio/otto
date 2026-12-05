@@ -1,56 +1,49 @@
 //! The dictation pane.
 //!
 //! Dictation runs inside otto-kit apps (the launcher's Ctrl+D) and the
-//! otto-dictate input method, not in the compositor, so it serves no setting
-//! on the bus. Its settings are its own file, `dictation.toml` in Otto's
-//! config folder, which otto-kit's `dictation::Config` reads as each
-//! dictation starts (see `specs/dictation.md`). This pane writes it with
-//! `toml_edit`, one key at a time, so comments and keys it does not show stay
-//! as they were. A change applies to the next dictation; nothing reloads.
+//! otto-dictate input method, on otto-stt's speech models, not in the
+//! compositor, so it serves no setting on the bus. Its settings are its own
+//! file, `dictation.toml` in Otto's config folder: `model`, read by otto-stt
+//! as each dictation starts, and `language`, read by otto-kit (see
+//! `specs/dictation.md`). This pane writes it with `toml_edit`, one key at a
+//! time, so comments and keys it does not show stay as they were. A change
+//! applies to the next dictation; nothing reloads.
 //!
-//! The engine is also a systemd user unit, `otto-stt-<engine>.service`. The
-//! units conflict, so starting one stops the others; picking an engine
-//! enables and starts its unit and disables the rest, so the next login
-//! brings back the same one. The server row says how the picked engine's
-//! unit is doing, asked on a thread while the pane is on screen, the way the
-//! Agents pane watches its service.
+//! The models are otto-stt's (`org.otto.Dictation1`): it lists Handy's
+//! catalogue, downloads and removes them. While the pane is on screen a
+//! thread follows its download signals.
 //!
 //! *Start dictation at login* is otto-dictate's XDG autostart entry, see
 //! [`set_autostart`].
 
 // Rust guideline compliant 2026-02-21
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
+use otto_kit::dbus::dictation::{DictationProxyBlocking, WireModel, SERVICE};
 use otto_kit::desktop_file;
 use toml_edit::DocumentMut;
 
 use crate::discovery::Choice;
-use crate::model::{untitled, Control, Pane, Row};
+use crate::model::{untitled, Control, Group, Pane, Row};
 use crate::settings_client::Value;
 
-/// The Engine pop-up. Like every identifier here it is the pane's own: the
+/// The Model pop-up. Like every identifier here it is the pane's own: the
 /// settings store has never heard of it.
-const ENGINE_ID: &str = "dictation.engine";
+const MODEL_ID: &str = "dictation.model";
 /// The Language pop-up.
 const LANGUAGE_ID: &str = "dictation.language";
-/// The Hotword boost slider.
-const BOOST_ID: &str = "dictation.hotwords_boost";
 /// The Start dictation at login switch.
 const AUTOSTART_ID: &str = "dictation.autostart";
-/// The speech server row, keyed by an identifier so its press cannot be
-/// taken for another pane's row of the same label.
-const SERVER_ID: &str = "dictation.server";
+/// What a model's row id starts with; the model's id follows.
+const MODEL_ROW: &str = "dictation.models.";
 
-/// The engines `dictation.toml` names, the default first. Each is served by
-/// `otto-stt-<engine>.service`.
-const ENGINES: [&str; 3] = ["parakeet", "whisper", "crispasr"];
-
-/// The engine that takes hotwords, and so the one the boost is shown for.
-const HOTWORD_ENGINE: &str = "crispasr";
+/// The model otto-stt uses when `dictation.toml` names none.
+const DEFAULT_MODEL: &str = "parakeet-unified-en-0.6b";
 
 /// The languages the pop-up offers after Automatic: those Otto has a
 /// catalogue for, by their ISO 639-1 code and their own name. A language
@@ -70,21 +63,8 @@ const LANGUAGES: [(&str, &str); 11] = [
     ("zh", "中文"),
 ];
 
-/// What `language` says to let the engine detect the language.
+/// What `language` says to let the model detect the language.
 const AUTO: &str = "auto";
-
-/// The boost when the file sets none, otto-kit's own default.
-const DEFAULT_BOOST: f32 = 4.0;
-/// The slider's range. Past about 6 CrispASR garbles the words around a
-/// name, so the top of the range is already too much; it is there to try.
-const BOOSTS: (f32, f32) = (1.0, 8.0);
-/// The slider moves in steps of this much.
-const BOOST_STEP: f32 = 0.5;
-
-/// The unit that serves `engine`.
-fn unit(engine: &str) -> String {
-    format!("otto-stt-{engine}.service")
-}
 
 // ---------------------------------------------------------------------------
 // dictation.toml
@@ -93,14 +73,13 @@ fn unit(engine: &str) -> String {
 /// What the pane shows of `dictation.toml`, each key `None` when unset.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct DictationFile {
-    /// One of [`ENGINES`]; an engine the pane does not know is ignored.
-    engine: Option<&'static str>,
+    /// A catalogue id; whether otto-stt offers it is otto-stt's to say.
+    model: Option<String>,
     language: Option<String>,
-    hotwords_boost: Option<f32>,
 }
 
 /// Read what the pane shows of `text`. A file that does not parse shows as
-/// unset, as otto-kit reads it.
+/// unset, as otto-stt and otto-kit read it.
 fn read_file(text: &str) -> DictationFile {
     let Ok(doc) = text.parse::<DocumentMut>() else {
         return DictationFile::default();
@@ -108,21 +87,17 @@ fn read_file(text: &str) -> DictationFile {
     let string = |key: &str| {
         doc.get(key)
             .and_then(|item| item.as_str())
-            .map(|value| value.trim().to_ascii_lowercase())
+            .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
     };
     DictationFile {
-        engine: string("engine").and_then(|engine| ENGINES.into_iter().find(|e| *e == engine)),
-        language: string("language"),
-        hotwords_boost: doc.get("hotwords_boost").and_then(|item| {
-            item.as_float()
-                .or_else(|| item.as_integer().map(|n| n as f64))
-                .map(|n| n as f32)
-        }),
+        model: string("model"),
+        language: string("language").map(|language| language.to_ascii_lowercase()),
     }
 }
 
-/// `$XDG_CONFIG_HOME/otto/dictation.toml`, the file otto-kit reads.
+/// `$XDG_CONFIG_HOME/otto/dictation.toml`, the file otto-stt and otto-kit
+/// read.
 fn config_path() -> Option<PathBuf> {
     otto_kit::xdg::otto_config_file("dictation.toml")
 }
@@ -229,209 +204,194 @@ pub fn take_dirty() -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// The engines' units
+// otto-stt's models
 // ---------------------------------------------------------------------------
 
-/// What systemd says about one engine's unit.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Service {
-    /// Not asked yet.
-    Checking,
-    Running,
-    Stopped,
-    /// Stopped by an error rather than by someone.
-    Failed,
-    /// No such unit: the engine is not installed.
-    Missing,
-    /// No `systemctl` to ask: a session without systemd.
-    Unmanaged,
+/// One model on offer, as otto-stt lists it.
+#[derive(Debug, Clone, PartialEq)]
+struct Model {
+    id: String,
+    name: String,
+    description: String,
+    size: u64,
+    downloaded: bool,
 }
 
-/// One engine's unit as last seen.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Unit {
-    service: Service,
-    /// Enabled to start with the session.
-    enabled: bool,
-}
-
-impl Unit {
-    const CHECKING: Unit = Unit {
-        service: Service::Checking,
-        enabled: false,
-    };
-}
-
-/// Read `systemctl show -p Id,LoadState,ActiveState,UnitFileState` for the
-/// engines' units: one block per unit, separated by a blank line, each
-/// known by its `Id`. An engine with no block keeps `Checking`.
-fn parse_units(show: &str) -> [Unit; 3] {
-    let mut units = [Unit::CHECKING; 3];
-    for block in show.split("\n\n") {
-        let value = |key: &str| {
-            block
-                .lines()
-                .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
-                .unwrap_or_default()
-        };
-        let Some(index) = ENGINES.iter().position(|e| unit(e) == value("Id")) else {
-            continue;
-        };
-        let service = match (value("LoadState"), value("ActiveState")) {
-            ("not-found", _) => Service::Missing,
-            (_, "active" | "reloading" | "activating") => Service::Running,
-            (_, "failed") => Service::Failed,
-            _ => Service::Stopped,
-        };
-        units[index] = Unit {
-            service,
-            enabled: value("UnitFileState").starts_with("enabled"),
-        };
-    }
-    units
-}
-
-fn units() -> &'static Mutex<[Unit; 3]> {
-    static UNITS: OnceLock<Mutex<[Unit; 3]>> = OnceLock::new();
-    UNITS.get_or_init(|| Mutex::new([Unit::CHECKING; 3]))
-}
-
-/// Ask systemd about every engine's unit, and wake the window if the answer
-/// changed. Returns whether there is a systemd to ask.
-fn refresh_units() -> bool {
-    let names: Vec<String> = ENGINES.iter().map(|e| unit(e)).collect();
-    let found = match std::process::Command::new("systemctl")
-        .args([
-            "--user",
-            "show",
-            "-p",
-            "Id,LoadState,ActiveState,UnitFileState",
-        ])
-        .args(&names)
-        .output()
-    {
-        Ok(output) if output.status.success() => {
-            parse_units(&String::from_utf8_lossy(&output.stdout))
+impl From<WireModel> for Model {
+    fn from((id, name, description, _languages, size, downloaded): WireModel) -> Self {
+        Self {
+            id,
+            name,
+            description,
+            size,
+            downloaded,
         }
-        // There, but with no user manager to answer; or not there at all.
-        _ => {
-            [Unit {
-                service: Service::Unmanaged,
-                enabled: false,
-            }; 3]
-        }
-    };
-    let managed = found[0].service != Service::Unmanaged;
-    let mut units = units().lock().unwrap();
-    if *units != found {
-        *units = found;
-        drop(units);
-        wake();
     }
-    managed
 }
 
-/// The engine the pane shows as picked: the file's, else the one running,
-/// else the one enabled, else the default. `install.sh` picks an engine
-/// without writing the file, and the pane should show the one it picked.
-fn current_engine(file: &DictationFile, units: &[Unit; 3]) -> &'static str {
-    file.engine
-        .or_else(|| {
-            let index = units
-                .iter()
-                .position(|u| u.service == Service::Running)
-                .or_else(|| units.iter().position(|u| u.enabled))?;
-            Some(ENGINES[index])
-        })
-        .unwrap_or(ENGINES[0])
+/// What otto-stt last said about its models.
+#[derive(Debug, Clone, Default)]
+struct Models {
+    /// `None` until asked; `Some(Err)` when otto-stt couldn't be reached.
+    list: Option<Result<Vec<Model>, String>>,
+    /// Downloads in progress: bytes done and the total.
+    downloading: HashMap<String, (u64, u64)>,
+    /// Why the last download of a model failed.
+    failed: HashMap<String, String>,
 }
 
-/// How often the units are asked about while the pane is on screen.
-const POLL: std::time::Duration = std::time::Duration::from_secs(5);
+fn models() -> &'static Mutex<Models> {
+    static MODELS: OnceLock<Mutex<Models>> = OnceLock::new();
+    MODELS.get_or_init(Default::default)
+}
 
-/// Whether the pane is on screen.
-static SHOWN: AtomicBool = AtomicBool::new(false);
-/// Whether a watcher thread is running.
-static WATCHING: AtomicBool = AtomicBool::new(false);
+fn bus() -> Result<zbus::blocking::Connection, String> {
+    static BUS: OnceLock<Result<zbus::blocking::Connection, String>> = OnceLock::new();
+    BUS.get_or_init(|| zbus::blocking::Connection::session().map_err(|e| e.to_string()))
+        .clone()
+}
 
-/// Tell the pane whether it is on screen, which starts and stops keeping the
-/// units' state current: a poll every five seconds on a thread of its own,
-/// as the Agents pane does, so the draw path never runs a process and a
-/// hidden pane asks nothing.
+fn proxy() -> Result<DictationProxyBlocking<'static>, String> {
+    DictationProxyBlocking::new(&bus()?).map_err(|e| e.to_string())
+}
+
+/// Ask otto-stt for its models and the downloads running, starting it if
+/// it isn't running.
+fn refresh_models() {
+    let answer = proxy().and_then(|proxy| {
+        let list = proxy.list_models().map_err(|e| e.to_string())?;
+        let downloading = proxy.downloading().unwrap_or_default();
+        Ok((list, downloading))
+    });
+    let mut models = models().lock().unwrap();
+    match answer {
+        Ok((list, downloading)) => {
+            models.list = Some(Ok(list.into_iter().map(Model::from).collect()));
+            models
+                .downloading
+                .retain(|id, _| downloading.contains(id));
+            for id in downloading {
+                models.downloading.entry(id).or_insert((0, 0));
+            }
+        }
+        Err(error) => {
+            eprintln!("dictation: can't list otto-stt's models: {error}");
+            models.list = Some(Err(error));
+        }
+    }
+    drop(models);
+    wake();
+}
+
+/// Follow otto-stt's download signals for as long as the app runs. Started
+/// once, when the pane is first shown; it blocks on the bus between signals.
+fn follow_downloads() -> Result<(), String> {
+    let connection = bus()?;
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(SERVICE)
+        .and_then(|rule| rule.interface("org.otto.Dictation1"))
+        .map_err(|e| e.to_string())?
+        .build();
+    let signals = zbus::blocking::MessageIterator::for_match_rule(rule, &connection, None)
+        .map_err(|e| e.to_string())?;
+    for message in signals {
+        let Ok(message) = message else { continue };
+        let header = message.header();
+        match header.member().map(|m| m.as_str()) {
+            Some("DownloadProgress") => {
+                if let Ok((id, done, total)) = message.body().deserialize::<(String, u64, u64)>() {
+                    let mut models = models().lock().unwrap();
+                    models.failed.remove(&id);
+                    models.downloading.insert(id, (done, total));
+                    drop(models);
+                    wake();
+                }
+            }
+            Some("DownloadFinished") => {
+                if let Ok((id, downloaded, error)) =
+                    message.body().deserialize::<(String, bool, String)>()
+                {
+                    finished(&id, downloaded, error);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// A download ended. The first model downloaded becomes the one dictation
+/// uses when the one picked isn't on disk.
+fn finished(id: &str, downloaded: bool, error: String) {
+    let mut models = models().lock().unwrap();
+    models.downloading.remove(id);
+    if !error.is_empty() {
+        models.failed.insert(id.to_owned(), error);
+    }
+    let mut take_it = false;
+    if let Some(Ok(list)) = models.list.as_mut() {
+        if let Some(model) = list.iter_mut().find(|m| m.id == id) {
+            model.downloaded |= downloaded;
+        }
+        let chosen = chosen_model(&dictation_file());
+        take_it = downloaded && !list.iter().any(|m| m.id == chosen && m.downloaded);
+    }
+    drop(models);
+    if take_it {
+        write("model", id.into());
+    }
+    wake();
+}
+
+/// Run `call` on otto-stt on a thread of its own, then list the models
+/// again.
+fn ask(call: impl FnOnce(&DictationProxyBlocking<'static>) -> zbus::Result<()> + Send + 'static) {
+    let spawned = std::thread::Builder::new()
+        .name("dictation-models".into())
+        .spawn(move || {
+            match proxy() {
+                Ok(proxy) => {
+                    if let Err(error) = call(&proxy) {
+                        eprintln!("dictation: otto-stt refused: {error}");
+                    }
+                }
+                Err(error) => eprintln!("dictation: can't reach otto-stt: {error}"),
+            }
+            refresh_models();
+        });
+    if let Err(err) = spawned {
+        eprintln!("dictation: could not ask otto-stt: {err}");
+    }
+}
+
+/// Tell the pane whether it is on screen. Showing it lists the models
+/// again, and the first time starts following the downloads.
 pub fn set_shown(shown: bool) {
-    SHOWN.store(shown, Ordering::Relaxed);
-    // Without systemd the answer cannot change, so it is not asked again.
-    let unmanaged = units().lock().unwrap()[0].service == Service::Unmanaged;
-    if !shown || unmanaged || WATCHING.swap(true, Ordering::Relaxed) {
+    static SHOWN: AtomicBool = AtomicBool::new(false);
+    static FOLLOWING: AtomicBool = AtomicBool::new(false);
+    if !shown {
+        SHOWN.store(false, Ordering::Relaxed);
         return;
     }
-    let spawned = std::thread::Builder::new()
-        .name("dictation-units".into())
-        .spawn(|| loop {
-            if !refresh_units() {
-                WATCHING.store(false, Ordering::Relaxed);
-                return;
-            }
-            std::thread::sleep(POLL);
-            if !SHOWN.load(Ordering::Relaxed) {
-                WATCHING.store(false, Ordering::Relaxed);
-                // Shown again between the check and the store, with no
-                // thread started for it: this one carries on.
-                if SHOWN.load(Ordering::Relaxed) && !WATCHING.swap(true, Ordering::Relaxed) {
-                    continue;
-                }
-                return;
-            }
-        });
-    if let Err(err) = spawned {
-        WATCHING.store(false, Ordering::Relaxed);
-        eprintln!("dictation: could not watch the engines: {err}");
+    if SHOWN.swap(true, Ordering::Relaxed) {
+        return;
     }
-}
-
-/// Run `systemctl --user` with each of `calls` in turn on a thread of its
-/// own, then look at the units again at once rather than on the next poll.
-fn systemctl(calls: Vec<Vec<String>>) {
+    let follow = !FOLLOWING.swap(true, Ordering::Relaxed);
     let spawned = std::thread::Builder::new()
-        .name("dictation-systemctl".into())
+        .name("dictation-models".into())
         .spawn(move || {
-            for args in calls {
-                match std::process::Command::new("systemctl")
-                    .arg("--user")
-                    .args(&args)
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status()
-                {
-                    Ok(status) if status.success() => {}
-                    Ok(status) => {
-                        eprintln!("dictation: systemctl {} failed: {status}", args.join(" "))
-                    }
-                    Err(err) => eprintln!("dictation: could not run systemctl: {err}"),
+            refresh_models();
+            if follow {
+                if let Err(error) = follow_downloads() {
+                    eprintln!("dictation: can't follow downloads: {error}");
                 }
+                FOLLOWING.store(false, Ordering::Relaxed);
             }
-            let _ = refresh_units();
         });
     if let Err(err) = spawned {
-        eprintln!("dictation: could not run systemctl: {err}");
+        eprintln!("dictation: could not list the models: {err}");
     }
-}
-
-/// What switching to `engine` asks of systemd: the others disabled, so the
-/// next login starts the same one, then its unit enabled and started, which
-/// stops whichever other one was running through `Conflicts=`. One call per
-/// unit, so an engine that is not installed does not stop the rest.
-fn switch_calls(engine: &str) -> Vec<Vec<String>> {
-    ENGINES
-        .iter()
-        .filter(|other| **other != engine)
-        .map(|other| vec!["disable".to_string(), unit(other)])
-        .chain(std::iter::once(vec![
-            "enable".to_string(),
-            "--now".to_string(),
-            unit(engine),
-        ]))
-        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -553,13 +513,9 @@ fn autostart_now() -> bool {
 // The pane
 // ---------------------------------------------------------------------------
 
-fn engine_label(engine: &str) -> String {
-    match engine {
-        "whisper" => otto_kit::t!("settings-dictation-engine-whisper"),
-        "crispasr" => otto_kit::t!("settings-dictation-engine-crispasr"),
-        _ => otto_kit::t!("settings-dictation-engine-parakeet"),
-    }
-    .to_string()
+/// The model dictation uses: the file's, else otto-stt's default.
+fn chosen_model(file: &DictationFile) -> String {
+    file.model.clone().unwrap_or_else(|| DEFAULT_MODEL.into())
 }
 
 fn language_label(language: &str) -> String {
@@ -582,15 +538,33 @@ fn current_language(file: &DictationFile) -> String {
         .unwrap_or_else(|| AUTO.into())
 }
 
-/// The choices for one of the pane's pop-ups, or `None` for any other.
+/// The models otto-stt listed, or none when it hasn't or couldn't.
+fn listed() -> Vec<Model> {
+    match &models().lock().unwrap().list {
+        Some(Ok(list)) => list.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// A model's name, or its id while the list isn't in.
+fn model_label(id: &str) -> String {
+    listed()
+        .into_iter()
+        .find(|model| model.id == id)
+        .map_or_else(|| id.to_string(), |model| model.name)
+}
+
+/// The choices for one of the pane's pop-ups, or `None` for any other. The
+/// Model pop-up offers the downloaded models.
 pub fn menu_choices(id: &str) -> Option<Vec<Choice>> {
     match id {
-        ENGINE_ID => Some(
-            ENGINES
-                .iter()
-                .map(|engine| Choice {
-                    label: engine_label(engine),
-                    value: (*engine).to_string(),
+        MODEL_ID => Some(
+            listed()
+                .into_iter()
+                .filter(|model| model.downloaded)
+                .map(|model| Choice {
+                    label: model.name,
+                    value: model.id,
                 })
                 .collect(),
         ),
@@ -610,7 +584,7 @@ pub fn menu_choices(id: &str) -> Option<Vec<Choice>> {
 /// What one of the pane's pop-ups shows for `value`, or `None` for any other.
 pub fn display(id: &str, value: &str) -> Option<String> {
     match id {
-        ENGINE_ID => Some(engine_label(value)),
+        MODEL_ID => Some(model_label(value)),
         LANGUAGE_ID => Some(language_label(value)),
         _ => None,
     }
@@ -620,10 +594,9 @@ pub fn display(id: &str, value: &str) -> Option<String> {
 /// the pane's, taken or not.
 pub fn choose(id: &str, value: &str) -> bool {
     match id {
-        ENGINE_ID => {
-            if let Some(engine) = ENGINES.into_iter().find(|e| *e == value) {
-                write("engine", engine.into());
-                systemctl(switch_calls(engine));
+        MODEL_ID => {
+            if listed().iter().any(|model| model.id == value && model.downloaded) {
+                write("model", value.into());
             }
             true
         }
@@ -637,69 +610,75 @@ pub fn choose(id: &str, value: &str) -> bool {
     }
 }
 
-/// `value` on the slider's steps and inside its range.
-fn snap_boost(value: f32) -> f32 {
-    ((value / BOOST_STEP).round() * BOOST_STEP).clamp(BOOSTS.0, BOOSTS.1)
-}
-
-/// Take a value from the pane's switch or slider. Returns whether `id` was
-/// the pane's. A drag sends a value per motion; only one that lands on
-/// another step is written.
+/// Take a value from the pane's switch. Returns whether `id` was the pane's.
 pub fn apply(id: &str, value: &Value) -> bool {
     match (id, value) {
         (AUTOSTART_ID, Value::Bool(on)) => {
             set_autostart(*on);
             true
         }
-        (BOOST_ID, Value::Double(boost)) => {
-            set_boost(*boost as f32);
-            true
-        }
-        (BOOST_ID, Value::Int(boost)) => {
-            set_boost(*boost as f32);
-            true
-        }
-        (AUTOSTART_ID | BOOST_ID, _) => true,
+        (AUTOSTART_ID, _) => true,
         _ => false,
     }
 }
 
-fn set_boost(boost: f32) {
-    let boost = snap_boost(boost);
-    if Some(boost) != dictation_file().hotwords_boost {
-        write("hotwords_boost", f64::from(boost).into());
-    }
+fn download_label() -> &'static str {
+    otto_kit::t!("settings-dictation-download")
+}
+fn cancel_label() -> &'static str {
+    otto_kit::t!("settings-dictation-cancel")
+}
+fn use_label() -> &'static str {
+    otto_kit::t!("settings-dictation-use")
+}
+fn remove_label() -> &'static str {
+    otto_kit::t!("settings-dictation-remove")
 }
 
-fn start_label() -> &'static str {
-    otto_kit::t!("settings-dictation-start")
-}
-fn restart_label() -> &'static str {
-    otto_kit::t!("settings-dictation-restart")
+/// A row's buttons, made once.
+fn buttons(labels: fn() -> Vec<&'static str>, cell: &'static OnceLock<Vec<&'static str>>) -> &'static [&'static str] {
+    cell.get_or_init(labels)
 }
 
-fn start_buttons() -> &'static [&'static str] {
-    static BUTTONS: OnceLock<Vec<&'static str>> = OnceLock::new();
-    BUTTONS.get_or_init(|| vec![start_label()])
+fn download_buttons() -> &'static [&'static str] {
+    static CELL: OnceLock<Vec<&'static str>> = OnceLock::new();
+    buttons(|| vec![download_label()], &CELL)
+}
+fn cancel_buttons() -> &'static [&'static str] {
+    static CELL: OnceLock<Vec<&'static str>> = OnceLock::new();
+    buttons(|| vec![cancel_label()], &CELL)
+}
+fn downloaded_buttons() -> &'static [&'static str] {
+    static CELL: OnceLock<Vec<&'static str>> = OnceLock::new();
+    buttons(|| vec![use_label(), remove_label()], &CELL)
 }
 
-fn restart_buttons() -> &'static [&'static str] {
-    static BUTTONS: OnceLock<Vec<&'static str>> = OnceLock::new();
-    BUTTONS.get_or_init(|| vec![restart_label()])
-}
-
-/// A press on the server row's button: start or restart the picked engine.
+/// A press on a model row's button.
 pub fn press(row: &str, button: &str) {
-    if row != SERVER_ID {
+    let Some(id) = row.strip_prefix(MODEL_ROW).map(str::to_owned) else {
         return;
-    }
-    let engine = current_engine(&dictation_file(), &units().lock().unwrap());
-    let verb = match button {
-        b if b == start_label() => "start",
-        b if b == restart_label() => "restart",
-        _ => return,
     };
-    systemctl(vec![vec![verb.to_string(), unit(engine)]]);
+    if button == download_label() {
+        models().lock().unwrap().failed.remove(&id);
+        ask(move |proxy| proxy.download(&id));
+    } else if button == cancel_label() {
+        ask(move |proxy| proxy.cancel_download(&id));
+    } else if button == use_label() {
+        write("model", id.into());
+    } else if button == remove_label() {
+        ask(move |proxy| proxy.remove(&id));
+    }
+}
+
+/// `text` as a `&'static str`, kept once however often it is asked for: rows
+/// want `'static` labels and identifiers, and these come from otto-stt's
+/// catalogue, which is a few dozen models.
+fn intern(text: String) -> &'static str {
+    static INTERNED: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    let mut interned = INTERNED.get_or_init(Default::default).lock().unwrap();
+    interned
+        .entry(text)
+        .or_insert_with_key(|text| text.clone().leak())
 }
 
 /// A row this pane routes to itself, bound to one of its identifiers without
@@ -710,89 +689,94 @@ fn row(label: &'static str, control: Control, id: &'static str) -> Row {
     row
 }
 
-/// The row saying whether the picked engine's server is up, with the button
-/// that fixes it when it is not.
-fn server_row(engine: &str, unit_state: Unit) -> Row {
-    let name = unit(engine);
-    let (control, detail) = match unit_state.service {
-        Service::Checking => (
-            Control::Value(String::new()),
-            otto_kit::t_owned!("settings-dictation-server-checking"),
-        ),
-        Service::Running => (
-            Control::Button(restart_buttons()),
-            otto_kit::t_owned!("settings-dictation-server-running"),
-        ),
-        Service::Stopped => (
-            Control::Button(start_buttons()),
-            otto_kit::t_owned!("settings-dictation-server-stopped"),
-        ),
-        Service::Failed => (
-            Control::Button(start_buttons()),
-            otto_kit::t_owned!("settings-dictation-server-failed", unit = name.as_str()),
-        ),
-        Service::Missing => (
-            Control::Value(String::new()),
-            otto_kit::t_owned!("settings-dictation-server-missing", engine = engine),
-        ),
-        Service::Unmanaged => (
-            Control::Value(String::new()),
-            otto_kit::t_owned!("settings-dictation-server-unmanaged"),
-        ),
+/// One model's row: what it is, and what can be done with it now.
+fn model_row(model: &Model, chosen: &str, state: &Models) -> Row {
+    let size = otto_kit::format::file_size(model.size);
+    let (control, detail) = if let Some(&(done, total)) = state.downloading.get(&model.id) {
+        let total = if total == 0 { model.size } else { total };
+        (
+            Control::Button(cancel_buttons()),
+            otto_kit::t_owned!(
+                "settings-dictation-downloading",
+                done = otto_kit::format::file_size(done),
+                total = otto_kit::format::file_size(total)
+            ),
+        )
+    } else if model.downloaded {
+        let control = if model.id == chosen {
+            Control::Value(otto_kit::t!("settings-dictation-in-use").to_string())
+        } else {
+            Control::Button(downloaded_buttons())
+        };
+        (control, format!("{} · {size}", model.description))
+    } else if let Some(error) = state.failed.get(&model.id) {
+        (
+            Control::Button(download_buttons()),
+            otto_kit::t_owned!("settings-dictation-download-failed", error = error.as_str()),
+        )
+    } else {
+        (
+            Control::Button(download_buttons()),
+            format!("{} · {size}", model.description),
+        )
     };
     row(
-        otto_kit::t!("settings-dictation-server"),
+        intern(model.name.clone()),
         control,
-        SERVER_ID,
+        intern(format!("{MODEL_ROW}{}", model.id)),
     )
     .detail(detail)
 }
 
 pub fn build() -> Pane {
     let file = dictation_file();
-    let units = *units().lock().unwrap();
-    let engine = current_engine(&file, &units);
-    let index = ENGINES.iter().position(|e| *e == engine).unwrap_or(0);
+    let chosen = chosen_model(&file);
+    let state = models().lock().unwrap().clone();
 
-    let mut rows = vec![
-        row(
-            otto_kit::t!("settings-dictation-engine"),
-            Control::Select(engine.to_string()),
-            ENGINE_ID,
-        )
-        .detail(otto_kit::t!("settings-dictation-engine-detail")),
-        server_row(engine, units[index]),
-        row(
-            otto_kit::t!("settings-dictation-language"),
-            Control::Select(current_language(&file)),
-            LANGUAGE_ID,
-        )
-        .detail(otto_kit::t!("settings-dictation-language-detail")),
-    ];
-    // Only CrispASR takes hotwords; for the others the boost does nothing.
-    if engine == HOTWORD_ENGINE {
-        let boost = snap_boost(file.hotwords_boost.unwrap_or(DEFAULT_BOOST));
-        rows.push(
-            row(
-                otto_kit::t!("settings-dictation-hotwords-boost"),
-                Control::Slider {
-                    value: boost,
-                    min: BOOSTS.0,
-                    max: BOOSTS.1,
-                    readout: format!("{boost:.1}"),
-                },
-                BOOST_ID,
-            )
-            .detail(otto_kit::t!("settings-dictation-hotwords-boost-detail")),
-        );
-    }
+    let mut model = row(
+        otto_kit::t!("settings-dictation-model"),
+        Control::Select(chosen.clone()),
+        MODEL_ID,
+    );
+    let model_rows = match &state.list {
+        None => vec![Row::new(
+            otto_kit::t!("settings-dictation-models-checking"),
+            Control::Value(String::new()),
+        )],
+        Some(Err(_)) => {
+            model.inactive = true;
+            vec![Row::new(
+                otto_kit::t!("settings-dictation-models-unavailable"),
+                Control::Value(String::new()),
+            )]
+        }
+        Some(Ok(list)) => {
+            match list.iter().find(|m| m.id == chosen) {
+                Some(m) if m.downloaded => model = model.detail(m.description.clone()),
+                _ => model = model.detail(otto_kit::t!("settings-dictation-model-missing")),
+            }
+            list.iter().map(|m| model_row(m, &chosen, &state)).collect()
+        }
+    };
 
     Pane {
         name: otto_kit::t!("settings-pane-dictation"),
         icon: "microphone",
         intro: Some(otto_kit::t!("settings-dictation-intro")),
         groups: vec![
-            untitled(rows),
+            untitled(vec![
+                model,
+                row(
+                    otto_kit::t!("settings-dictation-language"),
+                    Control::Select(current_language(&file)),
+                    LANGUAGE_ID,
+                )
+                .detail(otto_kit::t!("settings-dictation-language-detail")),
+            ]),
+            Group {
+                title: Some(otto_kit::t!("settings-dictation-models").into()),
+                rows: model_rows,
+            },
             untitled(vec![row(
                 otto_kit::t!("settings-dictation-autostart"),
                 Control::Toggle(autostart_now()),
@@ -802,114 +786,40 @@ pub fn build() -> Pane {
         ],
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const FILE: &str = "# Speech to text.\n# The engine, kept in step with its unit.\nengine = \"whisper\" # by Settings\nlanguage = \"it\"\nurl = \"http://box:8080/inference\"\n";
+    const FILE: &str = "# Speech to text.\n# The model, picked in Settings.\nmodel = \"whisper-small\" # by Settings\nlanguage = \"it\"\nurl = \"http://box:8080/inference\"\n";
 
     #[test]
     fn reads_the_keys_it_shows() {
         let file = read_file(FILE);
-        assert_eq!(file.engine, Some("whisper"));
+        assert_eq!(file.model.as_deref(), Some("whisper-small"));
         assert_eq!(file.language.as_deref(), Some("it"));
-        assert_eq!(file.hotwords_boost, None);
-        assert_eq!(read_file("hotwords_boost = 5").hotwords_boost, Some(5.0));
-        // An engine it does not know, or a file that does not parse, is unset.
-        assert_eq!(read_file("engine = \"vosk\"").engine, None);
-        assert_eq!(read_file("engine = "), DictationFile::default());
+        assert_eq!(chosen_model(&file), "whisper-small");
+        // Unset, or a file that does not parse, is otto-stt's default.
+        assert_eq!(read_file("model = "), DictationFile::default());
+        assert_eq!(chosen_model(&DictationFile::default()), DEFAULT_MODEL);
     }
 
     #[test]
     fn writing_a_key_keeps_comments_and_the_rest() {
-        let text = with_key(FILE, "engine", "crispasr".into()).unwrap();
+        let text = with_key(FILE, "model", "canary-180m-flash".into()).unwrap();
         assert!(
-            text.contains(
-                "# The engine, kept in step with its unit.\nengine = \"crispasr\" # by Settings\n"
-            ),
+            text.contains("# The model, picked in Settings.\nmodel = \"canary-180m-flash\" # by Settings\n"),
             "{text}"
         );
         assert!(text.contains("url = \"http://box:8080/inference\""));
-        let text = with_key(&text, "hotwords_boost", 5.5.into()).unwrap();
         let file = read_file(&text);
-        assert_eq!(file.engine, Some("crispasr"));
+        assert_eq!(file.model.as_deref(), Some("canary-180m-flash"));
         assert_eq!(file.language.as_deref(), Some("it"));
-        assert_eq!(file.hotwords_boost, Some(5.5));
         // Into a file that is not there yet, and never over one that is broken.
         assert_eq!(
             with_key("", "language", "auto".into()).unwrap(),
             "language = \"auto\"\n"
         );
-        assert!(with_key("engine = ", "language", "auto".into()).is_err());
-    }
-
-    #[test]
-    fn reads_the_units_systemd_reports() {
-        let show = "Id=otto-stt-parakeet.service\nLoadState=loaded\nActiveState=inactive\nUnitFileState=disabled\n\n\
-                    Id=otto-stt-whisper.service\nLoadState=not-found\nActiveState=inactive\nUnitFileState=\n\n\
-                    Id=otto-stt-crispasr.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\n";
-        let units = parse_units(show);
-        assert_eq!(
-            units[0],
-            Unit {
-                service: Service::Stopped,
-                enabled: false
-            }
-        );
-        assert_eq!(units[1].service, Service::Missing);
-        assert_eq!(
-            units[2],
-            Unit {
-                service: Service::Running,
-                enabled: true
-            }
-        );
-        let failed =
-            parse_units("Id=otto-stt-whisper.service\nLoadState=loaded\nActiveState=failed\n");
-        assert_eq!(failed[1].service, Service::Failed);
-        assert_eq!(failed[0], Unit::CHECKING);
-    }
-
-    #[test]
-    fn the_picked_engine_is_the_files_then_the_one_running() {
-        let mut units = [Unit::CHECKING; 3];
-        assert_eq!(
-            current_engine(&DictationFile::default(), &units),
-            "parakeet"
-        );
-        units[1].enabled = true;
-        assert_eq!(current_engine(&DictationFile::default(), &units), "whisper");
-        units[2].service = Service::Running;
-        assert_eq!(
-            current_engine(&DictationFile::default(), &units),
-            "crispasr"
-        );
-        let file = DictationFile {
-            engine: Some("parakeet"),
-            ..DictationFile::default()
-        };
-        assert_eq!(current_engine(&file, &units), "parakeet");
-    }
-
-    #[test]
-    fn switching_disables_the_others_then_starts_the_one() {
-        assert_eq!(
-            switch_calls("whisper"),
-            [
-                vec!["disable", "otto-stt-parakeet.service"],
-                vec!["disable", "otto-stt-crispasr.service"],
-                vec!["enable", "--now", "otto-stt-whisper.service"],
-            ]
-        );
-    }
-
-    #[test]
-    fn the_boost_snaps_to_its_steps() {
-        assert_eq!(snap_boost(4.2), 4.0);
-        assert_eq!(snap_boost(4.3), 4.5);
-        assert_eq!(snap_boost(0.0), BOOSTS.0);
-        assert_eq!(snap_boost(20.0), BOOSTS.1);
+        assert!(with_key("model = ", "language", "auto".into()).is_err());
     }
 
     const INSTALLED: &str = "[Desktop Entry]\nType=Application\nName=Dictation\nExec=/home/u/.local/bin/otto-dictate\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n";
@@ -970,6 +880,8 @@ mod tests {
         assert_eq!(language_label("it"), "Italiano");
         assert_eq!(language_label("nl"), "nl");
         assert_eq!(display(LANGUAGE_ID, "de").as_deref(), Some("Deutsch"));
+        // A model shows by its id until otto-stt has listed it.
+        assert_eq!(display(MODEL_ID, "whisper-small").as_deref(), Some("whisper-small"));
         assert_eq!(display("theme_scheme", "dark"), None);
         assert!(!choose("theme_scheme", "dark"));
     }

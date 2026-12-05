@@ -2615,37 +2615,35 @@ settings-users-invalid-name = Account names start with a lower-case letter and u
 settings-users-name-taken = There's already an account with that name
 settings-users-password-missing = Type a password for the account
 
-## Settings › Dictation: speech typed into a text field, recognised by a
-## speech server on this computer.
+## Settings › Dictation: speech typed into a text field, recognised on this
+## computer by a speech model that is downloaded here.
 
 settings-pane-dictation = Dictation
 # Ctrl+D is the launcher's key; otto-dictate toggle is a command, left as is.
 settings-dictation-intro = Speech typed into a text field, recognised on this computer. Ctrl+D dictates in the launcher; in other apps, a shortcut bound to otto-dictate toggle does.
-# The speech-to-text engine. Parakeet, Whisper and CrispASR are names.
-settings-dictation-engine = Engine
-settings-dictation-engine-detail = Picking one starts its speech server and stops the others
-settings-dictation-engine-parakeet = Parakeet
-settings-dictation-engine-whisper = Whisper (English only)
-settings-dictation-engine-crispasr = CrispASR
-# Whether the picked engine's server is running, with Start or Restart.
-settings-dictation-server = Speech server
-settings-dictation-server-checking = Checking…
-settings-dictation-server-running = Running
-settings-dictation-server-stopped = Stopped. Dictation hears nothing until it starts.
-# $unit is the server's systemd unit, such as otto-stt-parakeet.service.
-settings-dictation-server-failed = Stopped after an error. journalctl --user -u { $unit } says why.
-# $engine is the engine as the install script takes it, such as parakeet.
-settings-dictation-server-missing = Not installed. components/otto-dictate/engines/install.sh { $engine } sets it up.
-settings-dictation-server-unmanaged = Can't tell: this system has no systemctl
-settings-dictation-start = Start
-settings-dictation-restart = Restart
+# The speech model dictation runs on; the pop-up lists the downloaded ones.
+settings-dictation-model = Model
+settings-dictation-model-missing = Not downloaded yet. Download it below, or pick another.
+# The list of speech models that can be downloaded.
+settings-dictation-models = Models
+settings-dictation-models-checking = Checking…
+# otto-stt is the speech service, a program name.
+settings-dictation-models-unavailable = The speech service, otto-stt, isn't installed or didn't start.
+settings-dictation-download = Download
+settings-dictation-cancel = Cancel
+# Makes this downloaded model the one dictation uses.
+settings-dictation-use = Use
+settings-dictation-remove = Remove
+# Shown in place of the buttons on the model dictation uses.
+settings-dictation-in-use = In use
+# $done and $total are sizes, such as 120 MB and 731 MB.
+settings-dictation-downloading = Downloading… { $done } of { $total }
+# $error is the reason, as the download reported it.
+settings-dictation-download-failed = The download didn't finish: { $error }
 settings-dictation-language = Language
-# Lets the engine work out the language itself.
+# Lets the model work out the language itself.
 settings-dictation-language-auto = Automatic
-settings-dictation-language-detail = The language spoken. Parakeet and CrispASR detect it themselves.
-# How strongly the engine favours the names a field expects (hotwords).
-settings-dictation-hotwords-boost = Hotword boost
-settings-dictation-hotwords-boost-detail = How strongly the names a field expects are favoured. Above 6, the words around a name start to garble.
+settings-dictation-language-detail = The language spoken. Models that hear several languages work it out on Automatic.
 settings-dictation-autostart = Start dictation at login
 # ~/.config/autostart is a folder and xdg_autostart a configuration key; both
 # stay as they are.

@@ -917,38 +917,41 @@ agents replaces the system list.
 
 ### Dictation
 
-The dictation pane edits `$XDG_CONFIG_HOME/otto/dictation.toml`, the file the
-launcher and otto-dictate read as each dictation starts (see
+The dictation pane edits `$XDG_CONFIG_HOME/otto/dictation.toml`, the file
+otto-stt, the launcher and otto-dictate read as each dictation starts (see
 [dictation.md](./dictation.md#settings)), so a change applies to the next
 dictation and nothing is held for an Apply. Each change writes its one key
-with `toml_edit`, leaving comments and keys the pane does not show (`url`) as
-they were; a file that does not parse is left alone. Its intro says that
-Ctrl+D dictates in the launcher and that `otto-dictate toggle` can be bound to
-a shortcut for other apps. `otto-settings --pane dictation` opens on it.
+with `toml_edit`, leaving comments and keys the pane does not show as they
+were; a file that does not parse is left alone. Its intro says that Ctrl+D
+dictates in the launcher and that `otto-dictate toggle` can be bound to a
+shortcut for other apps. `otto-settings --pane dictation` opens on it.
 
-- **Engine** is a pop-up of Parakeet, Whisper (English only) and CrispASR. A
-  pick writes `engine`, then, on a thread of its own, runs `systemctl --user
-  disable` for the other engines' units and `enable --now` for
-  `otto-stt-<engine>.service`: the units conflict, so starting one stops the
-  others, and the next login starts the same one. Without an `engine` in the
-  file the pop-up shows the engine whose unit is running, else the one
-  enabled, else Parakeet, since `install.sh` picks one without writing the
-  file.
-- **Speech server** says whether the picked engine's unit is running, stopped,
-  stopped after an error (naming the `journalctl` line), not installed (naming
-  `install.sh` with the engine), or unknown without `systemctl`, with Start
-  when it is down and Restart when it is up. It is asked with `systemctl
-  --user show` every five seconds while the pane is on screen, on a thread of
-  its own, as the Agents pane asks about its service; a hidden pane asks
-  nothing.
+The models are otto-stt's: `ListModels` on `org.otto.Dictation1` gives Handy's
+curated catalogue with what is downloaded, which the pane asks for each time
+it is shown (starting otto-stt by bus activation), on a thread of its own. The
+first time, that thread stays to follow `DownloadProgress` and
+`DownloadFinished`.
+
+- **Model** is a pop-up of the downloaded models, by name, written as
+  `model` (a catalogue id). Its detail is the model's description, or says the
+  picked model isn't downloaded yet. Without one in the file it shows otto-stt's
+  default, Parakeet Unified English 0.6B.
 - **Language** is a pop-up of Automatic (`auto`) and the languages Otto has a
   catalogue for (English, German, Spanish, French, Italian, Japanese, Polish,
   Portuguese, Russian, Ukrainian, Chinese), each by its own name, written as
   `language`. Without one in the file it shows the language a dictation would
   use, the one `LANG` names.
-- **Hotword boost** is a slider from 1 to 8 in steps of 0.5, written as
-  `hotwords_boost`, shown only while the engine is CrispASR, the one that takes
-  hotwords.
+- **Models** lists every model on offer, Handy's recommendation first, each
+  with its description and download size:
+  - not downloaded: **Download**. While it downloads, the detail says how much
+    of how much, and **Cancel** stops it. A failed download says why, with
+    Download to try again.
+  - downloaded: **Use** writes it as `model`, **Remove** deletes it. The one in
+    use says so instead.
+  - The first model downloaded while the picked one isn't on disk becomes the
+    one in use.
+  - When otto-stt can't be reached, the group says the speech service isn't
+    installed or didn't start, and the Model pop-up is dimmed.
 - **Start dictation at login** is otto-dictate's XDG autostart entry,
   `$XDG_CONFIG_HOME/autostart/otto-dictate.desktop`, and touches no other.
   It is on when the user's entry, or failing one a system entry of the same
