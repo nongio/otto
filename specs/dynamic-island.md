@@ -266,10 +266,17 @@ and the island stays out of it; the top bar's microphone shows either.
 - **Compact**: the receiving app's icon, the words so far (until there are any,
   "Files is listening", or "Listening" when the app didn't say), and five thin
   bars, one per speech band. The pill grows with the words to its widest, then
-  shows the latest behind an ellipsis.
+  wraps them onto a second line and grows taller; past two lines it keeps the
+  latest, the first line starting with an ellipsis.
+
+A request to Ask (`ActiveApp` is `org.otto.Ask`) is the island's to send: when
+its dictation finishes, the final text stays up for two seconds so it can be read,
+then starts an Ask session (`otto-launcher --ask --send`). A click in those two
+seconds, or a new dictation, drops it.
 
 It never opens: a click on it, at any size, calls `Stop` on the manager's
-`ActiveSession`, and the app takes what was said. Like music, it arrives as a pill rather than
+`ActiveSession`, and the app takes what was said. It stays up while the last words
+are worked out for a dictation it shows. Like music, it arrives as a pill rather than
 announcing itself, rests as one, and drops to a dot only to make room. It goes when
 `State` leaves `listening`: the last words being worked out don't keep it up.
 

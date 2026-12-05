@@ -744,7 +744,6 @@ impl IslandApp {
                             mode,
                             &activity.icon,
                             &activity.title,
-                            w,
                             h,
                         );
                     }),

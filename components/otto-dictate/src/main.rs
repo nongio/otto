@@ -3,7 +3,7 @@
 //! Run it once; it binds `zwp_input_method_v2` and waits. `otto-dictate
 //! toggle` starts listening in the focused text field, and stops it again.
 //! `otto-dictate ask` starts listening for a request to Ask, and stops it
-//! again: what was said starts an Ask session.
+//! again: the island shows what was said and then starts an Ask session.
 //!
 //! While you speak, a balloon under the caret shows bars moving with your
 //! voice and the words heard so far: the words otto-stt's model committed
@@ -56,6 +56,7 @@ use wayland_protocols_misc::zwp_input_method_v2::client::{
 };
 
 use otto_kit::dictation::{App, Bars, Client, Heard};
+use otto_kit::dictation_status::ASK_APP;
 use otto_kit::protocols::otto_text_cursor_manager_v1::OttoTextCursorManagerV1;
 use otto_kit::protocols::otto_text_cursor_v1::{self, OttoTextCursorV1};
 use otto_kit::surfaces::scaling_protocols::{
@@ -91,8 +92,6 @@ const KEY_KP_ENTER: u32 = 96;
 /// Modifiers and lock keys, which never stop listening: the toggle shortcut
 /// itself starts with them.
 const MODIFIER_KEYS: [u32; 9] = [29, 97, 42, 54, 56, 100, 125, 126, 58];
-/// The app a request to Ask is dictated for, as the island names it.
-const ASK_APP: &str = "org.otto.Ask";
 
 /// What `otto-dictate` is asked over its socket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -526,15 +525,14 @@ impl State {
     }
 
     /// Put `text` into the field as one commit, with a space in front when
-    /// the caret follows a word; or, for a request to Ask, start a session
-    /// with it.
+    /// the caret follows a word. A request to Ask is the island's to send.
     fn commit(&mut self, text: String) {
         tracing::info!(%text, "final");
         if text.is_empty() {
             return;
         }
         if self.listening.as_ref().map(|l| l.target) == Some(Target::Ask) {
-            send_to_ask(&text);
+            // The island holds it up for a moment, then starts Ask on it.
             return;
         }
         let text =
@@ -686,21 +684,6 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
             }
             _ => {}
         }
-    }
-}
-
-/// Starts an Ask session with `text`, in the launcher.
-fn send_to_ask(text: &str) {
-    // After `--`, the request is words even if it looks like an option.
-    let spawned = std::process::Command::new("otto-launcher")
-        .args(["--ask", "--send", "--", text])
-        .spawn();
-    match spawned {
-        // Reaped on a thread of its own, so it never lingers as a zombie.
-        Ok(mut child) => {
-            thread::spawn(move || child.wait());
-        }
-        Err(error) => tracing::warn!(%error, "could not start a request in the launcher"),
     }
 }
 

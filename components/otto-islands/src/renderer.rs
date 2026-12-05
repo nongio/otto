@@ -86,34 +86,6 @@ pub fn pill_width(title: &str) -> f32 {
     (text_x + title_w + pad).clamp(MINI_H, PILL_MAX_W)
 }
 
-/// The end of `text` that fits a pill at its widest, behind an ellipsis
-/// when the start had to go: live words, where the latest matter.
-pub fn pill_tail(text: &str) -> String {
-    let pad = 8.0;
-    let text_x = pad + (COMPACT_H - pad * 2.0) + 6.0;
-    let max_w = PILL_MAX_W - text_x - pad;
-    let font = TextStyle {
-        family: "Inter",
-        weight: 600,
-        size: 11.0,
-    }
-    .font();
-    if font.measure_str(text, None).0 <= max_w {
-        return text.to_owned();
-    }
-    let available = max_w - font.measure_str("…", None).0;
-    // Drop whole characters from the front until the rest fits.
-    let mut start = 0;
-    for (i, _) in text.char_indices() {
-        if font.measure_str(&text[i..], None).0 <= available {
-            start = i;
-            break;
-        }
-        start = text.len();
-    }
-    format!("…{}", text[start..].trim_start())
-}
-
 /// The ring a live activity wears: the whole circle dim, the fraction done
 /// bright, starting at the top and going round clockwise. It is the same
 /// reading as the card's bar, in the space a bubble has.
@@ -399,7 +371,7 @@ pub fn draw_card(canvas: &Canvas, activity: &Activity, w: f32, h: f32) {
 
 // ---------------------------------------------------------------------------
 
-fn draw_app_icon(canvas: &Canvas, icon_name: &str, x: f32, y: f32, size: f32) {
+pub(crate) fn draw_app_icon(canvas: &Canvas, icon_name: &str, x: f32, y: f32, size: f32) {
     if !icon_name.is_empty() {
         // Rasterised in device pixels so it lands 1:1 on a scaled output.
         let scale = canvas.local_to_device_as_3x3().scale_x().abs().max(1.0);

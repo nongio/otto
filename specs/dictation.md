@@ -222,9 +222,10 @@ Dictation pane or the Start at login list.
 - With no text field focused, toggle does nothing.
 - `otto-dictate ask` dictates a request to Ask, and stops it again; the
   shipped configuration binds it to Ctrl+Alt+Shift+m. It needs no field and
-  takes no keys: the island shows the words, and when the dictation stops
-  what was said starts an Ask session (`otto-launcher --ask --send`). The app
-  given to otto-stt is `org.otto.Ask`.
+  takes no keys: the island shows the words, and when the dictation stops it
+  shows what was said for two seconds, then starts an Ask session with it
+  (`otto-launcher --ask --send`); a click on the island in those two seconds
+  drops it. The app given to otto-stt is `org.otto.Ask`.
 - When the focused field has no caret Otto knows the place of
   (`otto_text_cursor_v1` says `unavailable`, as for most terminals), there is
   no balloon: the island shows the words, and the keys work as below.

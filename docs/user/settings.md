@@ -171,15 +171,15 @@ the next dictation — `Ctrl+D` in the launcher, or `Ctrl+Alt+M` in other apps
 — with nothing to restart. Speech is recognised on this computer by otto-stt,
 Otto's speech service, with a model you download here. Dictation stops by
 itself after two seconds without speech. `Ctrl+Alt+Shift+M` dictates a
-request to Ask: the island shows your words, and Ask starts on them when you
-stop.
+request to Ask: the island shows your words, holds them up for two seconds
+when you stop (click it to drop them), then Ask starts on them.
 
 - **Model** is the speech model dictation uses, picked from the ones you've
   downloaded. Parakeet Unified English 0.6B is the default.
-- **Sounds** plays a sound when the microphone opens and another when it
-  closes. It's off unless you turn it on.
 - **Language** is the language you speak, or **Automatic** to let the model
   tell. The `OTTO_DICTATE_LANGUAGE` environment variable wins over it.
+- **Sounds** plays a sound when the microphone opens and another when it
+  closes. It's off unless you turn it on.
 - **Models** lists the models on offer, the recommended one first, with their
   size. **Download** fetches one (and **Cancel** stops it), **Use** makes a
   downloaded one the model, and **Remove** deletes it. Models are kept in

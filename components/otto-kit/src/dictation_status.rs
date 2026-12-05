@@ -11,7 +11,13 @@ use futures_util::StreamExt;
 use zbus::zvariant::OwnedObjectPath;
 use zbus::{Connection, MatchRule, MessageStream};
 
-use crate::dbus::dictation::{DictationProxy, DictationSessionProxy, Levels, Words, PATH, SERVICE};
+use crate::dbus::dictation::{
+    DictationProxy, DictationSessionProxy, Finished, Levels, Words, PATH, SERVICE,
+};
+
+/// The app a request to Ask is dictated for. The island shows its words,
+/// holds the final text up for a moment, then starts an Ask session on it.
+pub const ASK_APP: &str = "org.otto.Ask";
 
 /// Where the current dictation is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -154,6 +160,24 @@ pub async fn watch_words(
             Words::from_message(message).map(|w| w.args().map(|a| (a.settled, a.tentative)))
         {
             on_words(path, args.0, args.1);
+        }
+    })
+    .await
+}
+
+/// Calls `on_finished` with every dictation's final text and the session it
+/// belongs to, until the session bus goes away.
+///
+/// # Errors
+///
+/// When the signal can't be subscribed to.
+pub async fn watch_finished(
+    connection: &Connection,
+    mut on_finished: impl FnMut(&str, String),
+) -> zbus::Result<()> {
+    watch_sessions(connection, "Finished", |path, message| {
+        if let Some(Ok(text)) = Finished::from_message(message).map(|f| f.args().map(|a| a.text)) {
+            on_finished(path, text);
         }
     })
     .await
