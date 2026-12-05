@@ -46,6 +46,8 @@ else
 fi
 check "$portal" exec
 check /usr/share/polkit-1/actions/org.otto.settings.policy
+# The pkexec helper the policy names, wherever the format keeps helpers.
+check /usr/lib/otto/otto-system-config exec
 check /usr/share/polkit-1/actions/org.otto.network.policy
 check /usr/bin/otto-look exec
 # PDFium, which Studio fills and marks up PDFs with.

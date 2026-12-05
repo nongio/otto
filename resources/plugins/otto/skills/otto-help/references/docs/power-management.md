@@ -38,17 +38,17 @@ logind. Set your policy there instead.
 
 | Value | Behaviour |
 |-------|-----------|
-| `"auto"` | Turn off the internal panel, then suspend **unless** the session is still in use. Shown as **Sleep** in Settings |
-| `"disable_internal_screen"` | Turn off the internal panel and keep running. Never suspend, never lock. Shown as **Keep running** |
+| `"auto"` | Turn off the internal panel, then sleep the way [Sleep mode](#sleep-and-hibernate) says **unless** the session is still in use. Shown as **Sleep** in Settings |
+| `"disable_internal_screen"` | Turn off the internal panel and keep running. Never sleep, never lock. Shown as **Keep running** |
 
 Whether the machine wakes to the lock screen is `[lock] on_suspend` (on by
-default): every suspend locks first, the lid's included. The old value
+default): every sleep locks first, the lid's included. The old value
 `"lock"` is still read, as `"auto"` with `on_suspend = true`, which is what
 it always did; Otto logs a reminder to change it.
 
 ### What "still in use" means
 
-With `"auto"`, Otto does **not** suspend when either is true:
+With `"auto"`, Otto does **not** sleep when either is true:
 
 - **An external monitor is connected** (clamshell mode). The internal panel
   goes dark, the session keeps running on the external screen, and it does *not*
@@ -61,8 +61,9 @@ With `"auto"`, Otto does **not** suspend when either is true:
   A stream that merely exists but is paused, with nothing consuming it, does not
   block suspend.
 
-Otherwise the session is out of reach, and Otto suspends — because a laptop that
-keeps running in a bag gets hot.
+Otherwise the session is out of reach, and Otto puts the machine to sleep the
+way [Sleep mode](#sleep-and-hibernate) says, because a laptop that keeps
+running in a bag gets hot.
 
 ### Reopening
 
@@ -82,7 +83,7 @@ on_power_button = "lock"
 | Value | Behaviour |
 |-------|-----------|
 | `"lock"` | Launch the configured locker (the default) |
-| `"suspend"` | Suspend via logind |
+| `"suspend"` | Sleep the way [Sleep mode](#sleep-and-hibernate) says, via logind |
 | `"shutdown"` | Power off via logind |
 | `"ignore"` | Otto stays out of it: logind's `HandlePowerKey` decides, and the key reaches the focused application as `XF86PowerOff` |
 
@@ -100,52 +101,76 @@ The login screen, the lock screen and the Otto menu (the two dots at the far
 left of the top bar) each have a way to send the machine to sleep. The Otto
 menu also has **Restart…** and **Shut Down…**, which ask first.
 
-Sleeping suspends by default. Hold **Cmd** and the sleep button hibernates
-instead: on the login and lock screens its glyph changes, and in the Otto menu
-**Sleep** becomes **Hibernate**. Let go and it changes back.
+**Settings › Power › Sleep mode** says how the computer sleeps, wherever the
+sleep comes from: being left [idle](#idle), closing the lid, the power button
+set to sleep, and the sleep buttons.
 
-To make hibernating the default, with Cmd for a suspend, pick **Hibernate**
-under **Settings › Power › Sleep**, or:
+| Sleep mode | `sleep =` | What happens |
+|---|---|---|
+| **Suspend** | `"suspend"` | Memory stays powered. Waking is instant, but the battery keeps draining. |
+| **Suspend, then hibernate** (the default) | `"suspend_then_hibernate"` | Suspends, then hibernates after a while (see below), or sooner when the battery runs low. A laptop left closed for a day still has its battery. |
+| **Hibernate** | `"hibernate"` | Writes memory to disk and powers off. Waking takes longer. |
 
 ```toml
 [power_management]
-sleep = "hibernate"
+sleep = "suspend"
 ```
 
+With **Suspend, then hibernate** picked, a **Hibernate after** slider appears
+under it, from 10 minutes to 12 hours. It is systemd's `HibernateDelaySec`,
+which logind reads for the whole computer, so it is saved for everyone and
+asks for an administrator's password. Otto writes it to
+`/etc/systemd/sleep.conf.d/50-otto.conf`, which wins over a delay set in
+`/etc/systemd/sleep.conf`, and the slider shows whatever systemd's files say,
+whoever set it. In the file it is:
+
+```toml
+[power_management]
+hibernate_delay = 7200   # seconds; only saved system-wide
+```
+
+Hold **Cmd** and a sleep button hibernates straight away: on the login and
+lock screens its glyph changes, and in the Otto menu **Sleep** becomes
+**Hibernate**. Let go and it changes back. With **Hibernate** picked, Cmd
+suspends instead.
+
 Hibernating needs swap at least as large as your memory and a resume device
-the kernel knows about. When logind says the machine cannot hibernate, every
-sleep button suspends and Cmd does nothing. The login screen reads only
-`/etc/otto/config.toml`, so set it there too if you want it before logging in.
+the kernel knows about. When logind says the machine cannot hibernate (or
+suspend then hibernate), Settings doesn't offer that choice, the sleep buttons
+suspend, and Cmd does nothing. On such a machine the default suspends, and
+**Sleep mode** reads **Suspend** with a note that the computer can't
+hibernate. Closing the lid and the power button are
+stricter: they hibernate only when logind allows it without asking for a
+password, since nobody is there to type one, and suspend otherwise. The login
+screen reads only `/etc/otto/config.toml`, so set it there too if you want it
+before logging in.
 
 ## Idle
 
-When you stop using the computer, Otto can lock it, turn the screens off,
-suspend and hibernate, each after its own number of seconds. There is one set
-of timeouts for when you are plugged in and another for when you are on
-battery:
+When you stop using the computer, Otto can turn the screens off, lock it and
+put it to sleep, each after its own number of seconds. There is one set of
+timeouts for when you are on battery and another for when you are plugged in:
 
 ```toml
-[power_management.ac]
-lock = 0           # seconds; 0 is never
-screen_off = 600
-suspend = 0
-hibernate = 0
-
 [power_management.battery]
-lock = 0
-screen_off = 300
-suspend = 900
-hibernate = 0
+screen_off = 300   # seconds; 0 is never
+lock = 300
+sleep = 900
+
+[power_management.ac]
+screen_off = 600
+lock = 600
+sleep = 0
 ```
 
-These are the defaults: the screens go off after 10 minutes plugged in and 5
-on battery, and on battery the computer suspends after 15 minutes. Nothing
-locks on a timer unless you ask for it, though a suspend still wakes to the
+These are the defaults: the screens go off and the session locks after 5
+minutes on battery and 10 plugged in, and on battery the computer sleeps after
+15 minutes. Plugged in, it never sleeps on its own. A sleep also wakes to the
 lock screen (`[lock] on_suspend`). Any value other than `0` that is below 30
 seconds is read as 30.
 
-The same settings are under **Settings › Power**, in the *Plugged in* and *On
-battery* groups.
+The same settings are at the top of **Settings › Power**, in the *On battery*
+and *Plugged in* groups.
 
 ### How the count works
 
@@ -156,39 +181,35 @@ battery* groups.
   See [Lock Screen](lock-screen.md#idle-inhibitors) for which ones count.
 - Plugging in or unplugging switches to the other set straight away, *without*
   restarting the count: if you have been away 20 minutes and unplug, a
-  15-minute battery suspend happens right away.
+  15-minute battery sleep happens right away.
 - Coming back from sleep starts a new count, with the screens on.
 
 ### The stages
 
 | Stage | What happens |
 |-------|--------------|
-| `lock` | Launches the locker, as the lock shortcut does |
 | `screen_off` | Powers every display off. Windows, workspaces and monitor arrangement stay exactly as they are. Any key, click, touch or pointer motion turns them back on. |
-| `suspend` | Suspends through logind |
-| `hibernate` | Hibernates through logind |
+| `lock` | Launches the locker, as the lock shortcut does |
+| `sleep` | Sleeps the way [Sleep mode](#sleep-and-hibernate) says, through logind |
 
-Suspend and hibernate wait while someone is watching remotely (a screen share
-or a connected [remote desktop](remote-desktop.md) client), the same rule as
-closing the lid.
-
-The count stops while the computer sleeps, so **hibernate only fires if it
-comes before suspend** (or suspend is `0`). To suspend first and hibernate
-later, use systemd's `suspend-then-hibernate` and its `HibernateDelaySec`
-instead.
+Sleep waits while someone is watching remotely (a screen share or a connected
+[remote desktop](remote-desktop.md) client), the same rule as closing the lid.
+Like the lid, it hibernates only when logind allows it without a password, and
+suspends otherwise. To hibernate a while after an idle sleep, pick **Suspend,
+then hibernate**.
 
 Which set applies comes from UPower. Without UPower running, Otto uses the
 plugged-in set. Under `--winit` or `--x11`, `screen_off` does nothing: the
 host owns the screens.
 
 `[lock] auto_lock_timeout`, the single timeout Otto had before, is still read
-as `lock` for both sets while neither sets `lock`. Otto logs a reminder to move
-it.
+as `lock` for both sets while neither sets a `lock` of its own (one other than
+`0` or the default). Otto logs a reminder to move it.
 
 ## What is not implemented
 
 - **Dimming** before the screens go off.
-- **Hybrid sleep**, and hibernating from the lid.
+- **Hybrid sleep.**
 - **Battery-level policies**: no "suspend at 5%". UPower's
   `CriticalPowerAction` handles a nearly flat battery.
 - **Moving the dock and top bar to the external monitor** while the internal
@@ -213,12 +234,12 @@ not race, for example:
 [power_management.ac]
 lock = 0
 screen_off = 0
-suspend = 0
+sleep = 0
 
 [power_management.battery]
 lock = 0
 screen_off = 0
-suspend = 0
+sleep = 0
 ```
 
 ```sh
@@ -244,7 +265,7 @@ offered neither protocol.
 
 ## A couple of recipes
 
-**Laptop that suspends and wakes locked:**
+**Laptop that sleeps and wakes locked:**
 ```toml
 [power_management]
 manage_lid_switch = true
@@ -253,14 +274,14 @@ on_power_button = "lock"
 
 [power_management.battery]
 lock = 300
-suspend = 900
+sleep = 900
 
 [lock]
 locker_command = "otto-lock"
-on_suspend = true   # the default: every suspend locks first
+on_suspend = true   # the default: every sleep locks first
 ```
 
-**Machine that should never suspend (media box, always-on server with a display):**
+**Machine that should never sleep (media box, always-on server with a display):**
 ```toml
 [power_management]
 manage_lid_switch = true
@@ -268,12 +289,10 @@ on_lid_close = "disable_internal_screen"
 on_power_button = "ignore"
 
 [power_management.ac]
-suspend = 0
-hibernate = 0
+sleep = 0
 
 [power_management.battery]
-suspend = 0
-hibernate = 0
+sleep = 0
 ```
 
 ## Troubleshooting

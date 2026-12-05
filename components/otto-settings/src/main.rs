@@ -25,6 +25,7 @@ mod settings_client;
 mod sheet;
 mod sidebar_search;
 mod stepped;
+mod system_wide;
 mod theme_preview;
 mod view;
 mod wallpaper_preview;
@@ -793,7 +794,7 @@ fn released_on(settings: &Settings, held: view::Pressed, x: f32, y: f32, offset:
 /// Do what a button does, once it has been both pressed and released on.
 ///
 /// `editing` is for the one button that opens a field: an agent's Rename.
-fn activate(held: view::Pressed, editing: &Arc<Mutex<Option<Editing>>>) {
+fn activate(held: view::Pressed, editing: &Arc<Mutex<Option<Editing>>>, selected: usize) {
     match held {
         // Push buttons belong to the pane that drew them, and a row label is
         // unique within one, so both are offered the press and only the owner
@@ -813,6 +814,7 @@ fn activate(held: view::Pressed, editing: &Arc<Mutex<Option<Editing>>>) {
             panes::dictation::press(row, button);
             panes::keyboard_layouts::press(row, button);
             panes::network::press(row, button);
+            system_wide::press(row, button, model::panes().get(selected));
             if let Some((id, name)) = agents::take_rename() {
                 start_edit(
                     editing,
@@ -847,6 +849,11 @@ fn activate(held: view::Pressed, editing: &Arc<Mutex<Option<Editing>>>) {
         }
         view::Pressed::List { row, hit } => panes::startup::list_activate(row, hit),
         view::Pressed::RemoveRow(id) => {
+            // A setting's own row: its value overrides the system-wide one.
+            if settings_client::overridden_system_value(id).is_some() {
+                reset_to_system(id);
+                return;
+            }
             panes::keyboard_layouts::remove(id);
             panes::search::remove(id);
             panes::privacy::remove(id);
@@ -888,11 +895,8 @@ fn stop_recording() -> bool {
 /// Push one change to the compositor, reporting a refusal rather than letting
 /// the UI show a value that was never accepted.
 ///
-/// A sensitive setting (Lock & Login) waits on the user's password: the
-/// compositor holds the call while its own panel asks, for up to a minute. That
-/// wait happens on a thread of its own, so the window keeps drawing; the store
-/// is updated there when the answer comes and a redraw is requested, exactly
-/// as for a `Changed` signal.
+/// A system-only setting (the greeter's) is saved for everyone, which waits on
+/// an administrator's password; see [`system_wide::apply_system_only`].
 fn apply(id: &str, value: settings_client::Value) {
     // The Privacy pane's notification switches write the permission store,
     // not a setting.
@@ -924,34 +928,35 @@ fn apply(id: &str, value: settings_client::Value) {
     if panes::startup::apply(id, &value) {
         return;
     }
-    if settings_client::is_sensitive(id) {
-        let owned = id.to_string();
-        let spawned = std::thread::Builder::new()
-            .name("confirm-set".into())
-            .spawn(move || {
-                report(&owned, settings_client::set(&owned, value));
-                // Whatever a drag previewed is now either the stored value
-                // or refused; either way the store has the truth.
-                settings_client::take_preview(&owned);
-                settings_client::request_redraw();
-            });
-        if let Err(err) = spawned {
-            eprintln!("{id}: could not start the confirmation thread ({err})");
-        }
+    if settings_client::is_system_only(id) {
+        system_wide::apply_system_only(id, value);
         return;
     }
     report(id, settings_client::set(id, value));
 }
 
-/// A press or drag on a control. Applied at once — except a drag on a
-/// setting that asks for the password, which is only shown until release,
-/// so that one drag is one prompt rather than one per stop crossed.
+/// A press or drag on a control. Applied at once, except a drag on a
+/// system-wide setting, which is only shown until release: one drag is one
+/// password prompt rather than one per stop crossed.
 fn apply_or_preview(id: &str, value: settings_client::Value, dragging: bool) {
-    if dragging && settings_client::is_sensitive(id) {
+    if dragging && settings_client::is_system_only(id) {
         settings_client::preview(id, value);
         settings_client::request_redraw();
     } else {
         apply(id, value);
+    }
+}
+
+/// Drop the user's own value for `id`, so the system-wide one applies again.
+fn reset_to_system(id: &'static str) {
+    let spawned = std::thread::Builder::new()
+        .name("reset".into())
+        .spawn(move || {
+            report(id, settings_client::reset(id));
+            settings_client::request_redraw();
+        });
+    if let Err(err) = spawned {
+        eprintln!("{id}: could not start the reset ({err})");
     }
 }
 
@@ -1306,13 +1311,17 @@ fn text_input_style(dark: bool) -> TextInputStyle {
 /// The sheet that is up, whichever pane put it up: the users pane's, or the
 /// Network pane's sharing a Wi-Fi network.
 fn current_sheet() -> Option<panes::account::SheetView> {
-    panes::account::sheet().or_else(panes::network::sheet)
+    panes::account::sheet()
+        .or_else(panes::network::sheet)
+        .or_else(system_wide::sheet)
 }
 
 /// Close the sheet that is up: Cancel, Escape.
 fn close_sheet() {
     if panes::account::sheet().is_some() {
         panes::account::close_sheet();
+    } else if system_wide::is_open() {
+        system_wide::close_sheet();
     } else {
         panes::network::close_sheet();
     }
@@ -1323,6 +1332,8 @@ fn close_sheet() {
 fn submit_sheet() {
     if panes::account::sheet().is_some() {
         panes::account::submit();
+    } else if system_wide::is_open() {
+        system_wide::submit();
     } else {
         panes::network::close_sheet();
     }
@@ -1396,6 +1407,10 @@ fn press_sheet(
         sheet::SheetHit::Action => {
             commit_edit(editing);
             submit_sheet();
+        }
+        sheet::SheetHit::Check => {
+            commit_edit(editing);
+            system_wide::toggle_lock();
         }
         sheet::SheetHit::Card | sheet::SheetHit::Outside => {
             commit_edit(editing);
@@ -1925,7 +1940,8 @@ impl SettingsApp {
             if step != 0.0 {
                 return false;
             }
-            activate(view::Pressed::RemoveRow(handle), &self.editing);
+            let shown_pane = *self.selected.lock().unwrap();
+            activate(view::Pressed::RemoveRow(handle), &self.editing, shown_pane);
             return true;
         }
 
@@ -2005,12 +2021,14 @@ impl SettingsApp {
                 // Keyed by the row's handle, as `view::button_hit` keys a
                 // click: the label for most button rows, and the identifier
                 // for the Agents pane's, whose labels repeat per agent.
+                let shown_pane = *self.selected.lock().unwrap();
                 activate(
                     view::Pressed::Button {
                         row: focused.id.unwrap_or(focused.label),
                         button,
                     },
                     &self.editing,
+                    shown_pane,
                 );
             }
             // A text field takes the keyboard rather than doing something: the
@@ -3030,9 +3048,8 @@ impl App for SettingsApp {
                         if let Some(pane) = pane.borrow_mut().as_mut() {
                             pane.pointer_up();
                         }
-                        // A slider on a setting that asks for the password
-                        // was only previewed while it moved: it is sent now,
-                        // once, for one password prompt.
+                        // A system-wide slider was only previewed while it
+                        // moved: it is sent now, once.
                         if let Some(id) = dragging.lock().unwrap().take() {
                             if let Some(value) = settings_client::previewed(&id) {
                                 apply(&id, value);
@@ -3062,7 +3079,8 @@ impl App for SettingsApp {
                             );
                             let offset = pane_offset(&pane);
                             if released_on(&settings, held, x, y, offset) {
-                                activate(held, &editing_hit);
+                                let shown_pane = *selected.lock().unwrap();
+                                activate(held, &editing_hit, shown_pane);
                                 sync_key_capture(&capture_surface);
                             }
                             redraw.request_frame();

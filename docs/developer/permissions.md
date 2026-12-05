@@ -79,13 +79,14 @@ Otto is the session's polkit authentication agent:
   are released (`src/input/keyboard.rs`, `src/shell/mod.rs`,
   `src/input/popup_grab.rs`).
 
-Protected settings (`settings::schema::PROTECTED`: the locker, greeter,
-auto-lock, locking on suspend, the lid and power button) ask polkit for
-`org.otto.settings.lock` (`auth_self`) before `Set` or `Reset` applies them
-(`src/settings/polkit.rs`). The subject is the compositor's own process, so
-polkitd asks Otto's agent, which words the panel from the `otto.setting`,
-`otto.value` and `otto.label` details. The schema marks these settings with
-`confirm = "password"`, so Settings knows a `Set` may wait for the user.
+Saving a setting for every user (`SetSystem` on `org.otto.Settings`) runs
+`/usr/lib/otto/otto-system-config` through `pkexec`, behind the polkit action
+`org.otto.settings.system` (`auth_admin_keep`, with the
+`org.freedesktop.policykit.exec.path` annotation naming the helper). polkitd
+asks Otto's agent, which shows the panel for an administrator's password. The
+helper edits only `/etc/otto/config.toml`. A user's own settings ask for
+nothing: they are the user's file, which any program running as the user can
+already edit.
 
 ## Settings › Privacy
 

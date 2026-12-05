@@ -24,7 +24,8 @@ system service or file that owns them.
 | `panes/` | One module per pane. Some own a file, a service or a unit of their own (below). |
 | `view.rs`, `widgets.rs` | Draw the window, the sidebar and the row controls. |
 | `sidebar_search.rs` | The search field and its drop-down of matches, using the launcher's item list and ranking. |
-| `sheet.rs` | The Users pane's dialogs, on a subsurface above the pane. |
+| `sheet.rs` | The app's dialogs (the Users pane's, a shared network, Save System-Wide…), on a subsurface above the pane. |
+| `system_wide.rs` | Save System-Wide…: the row that ends each pane, its sheet, and the `SetSystem` call on a thread of its own. |
 | `discovery.rs`, `xkb_registry.rs` | The choices that depend on the machine: fonts, cursor, icon and sound themes, lock and greeter commands, and XKB layouts from `evdev.xml`. |
 | `pulse.rs` | The Sound pane's mixer, through `pactl`. |
 | `wallpaper_preview.rs`, `theme_preview.rs` | Previews of the wallpaper on the primary screen and of icon and cursor themes. |

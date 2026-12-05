@@ -40,7 +40,7 @@ Settings app is different: most of them apply straight away. See
 
 ### Which file gets written
 
-Changes made from the Settings app, or from the desktop itself such as dragging the dock handle, are written to the **highest-priority file that exists**, because that is the one whose values actually take effect. With no `otto_config.toml` around, that is `~/.config/otto/config.toml`, and it is created if it is not there yet. The system-wide `/etc/otto/config.toml` is never written.
+Changes made from the Settings app, or from the desktop itself such as dragging the dock handle, are written to the **highest-priority file that exists**, because that is the one whose values actually take effect. With no `otto_config.toml` around, that is `~/.config/otto/config.toml`, and it is created if it is not there yet. The system-wide `/etc/otto/config.toml` is only written by **Save System-Wide…** in Settings, after an administrator's password; it can also lock settings so users can't change them. See [System-wide settings](system-settings.md).
 
 This is worth knowing when a setting appears not to stick. A leftover `otto_config.toml` in the directory the session was started from (the current directory is the home directory for a normal login, and the checkout for `cargo run`) overrides `~/.config/otto/config.toml` for every key it sets, and quietly becomes the file the Settings app edits. Otto logs a warning at startup when the writable file is not your own config; delete the stray file, or the keys it repeats, to go back to configuring from `~/.config/otto`.
 
@@ -143,7 +143,7 @@ To *use* the desktop rather than configure it, start from the
 
 1. **Start with the example.** Copy `otto_config.example.toml` to `~/.config/otto/config.toml` and modify as needed.
 2. **Use XDG paths.** `~/.config/otto/config.toml` persists across updates.
-3. **System-wide defaults.** Administrators can set defaults in `/etc/otto/config.toml`.
+3. **System-wide defaults.** Administrators can set defaults, and lock them, in `/etc/otto/config.toml` ([System-wide settings](system-settings.md)).
 4. **Backend-specific settings.** Use `otto_config.winit.toml` in the current directory for development/testing.
 5. **Scaling.** Adjust `screen_scale` based on your display DPI (1.0 for 96 DPI, 2.0 for HiDPI).
 
@@ -155,7 +155,7 @@ To *use* the desktop rather than configure it, start from the
 - Ensure the config file is in one of the searched locations listed above.
 
 **An edit to `/etc/otto/config.toml` does nothing:**
-- The user config wins. Check whether `~/.config/otto/config.toml` sets the same key — a key present there shadows the system file even if you never typed it, since older builds copied the whole `[dock]` table into it (see [Dock](dock.md)).
+- The user config wins, unless the key is in the system file's `locked` list. Check whether `~/.config/otto/config.toml` sets the same key — a key present there shadows the system file even if you never typed it, since older builds copied the whole `[dock]` table into it (see [Dock](dock.md)).
 - Restart the session: config is only read at startup.
 
 **Icon/cursor theme not found:**

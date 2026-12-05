@@ -109,6 +109,9 @@ package() {
     install -Dm755 target/release/otto-authorize "$pkgdir/usr/bin/otto-authorize"
     install -Dm644 resources/polkit/org.otto.settings.policy \
         "$pkgdir/usr/share/polkit-1/actions/org.otto.settings.policy"
+    # Writes /etc/otto/config.toml through pkexec; the policy names this path.
+    install -Dm755 target/release/otto-system-config \
+        "$pkgdir/usr/lib/otto/otto-system-config"
     install -Dm644 resources/polkit/org.otto.network.policy \
         "$pkgdir/usr/share/polkit-1/actions/org.otto.network.policy"
     install -Dm755 target/release/otto-greeter "$pkgdir/usr/bin/otto-greeter"

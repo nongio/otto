@@ -142,10 +142,13 @@ pub struct Desc {
     /// one tied to other backends, such as the renderer under a windowed
     /// session.
     pub applies_here: bool,
-    /// The compositor asks for the user's password before applying a change
-    /// (`confirm = "password"`), so a `Set` can take as long as the user
-    /// takes to answer.
-    pub sensitive: bool,
+    /// Saved system-wide only (`scope = "system"`): a change goes through
+    /// `SetSystem`, which asks for an administrator's password.
+    pub system_only: bool,
+    /// The value `/etc/otto/config.toml` sets, when it sets one.
+    pub system_value: Option<Value>,
+    /// The system configuration locks the setting: it is read-only here.
+    pub locked: bool,
 }
 
 impl Desc {
@@ -173,8 +176,9 @@ struct Store {
     schema: HashMap<String, Desc>,
     values: HashMap<String, Value>,
     overridden: HashSet<String>,
-    /// A value shown but not yet sent: a slider on a setting that asks for
-    /// the password follows the pointer here, and is sent once, on release.
+    /// A value shown but not yet sent: a slider on a system-wide setting,
+    /// whose save asks for an administrator's password, follows the pointer
+    /// here and is sent once, on release.
     previews: HashMap<String, Value>,
 }
 
@@ -200,7 +204,7 @@ pub fn value(id: &str) -> Option<Value> {
         .cloned()
 }
 
-/// Show `value` for `id` without sending it — see [`Store::previews`].
+/// Show `value` for `id` without sending it. See [`Store::previews`].
 pub fn preview(id: &str, value: Value) {
     if let Ok(mut store) = store().write() {
         store.previews.insert(id.to_string(), value);
@@ -212,7 +216,7 @@ pub fn previewed(id: &str) -> Option<Value> {
     store().read().ok()?.previews.get(id).cloned()
 }
 
-/// Drop the preview for `id`, so the stored value shows again.
+/// Take the value previewed for `id`, if any, so the stored one shows again.
 pub fn take_preview(id: &str) -> Option<Value> {
     store().write().ok()?.previews.remove(id)
 }
@@ -273,9 +277,49 @@ pub fn display_choice(id: &str, value: &str) -> String {
     }
 }
 
-/// Whether a change to `id` waits on the user's password. See [`Desc::sensitive`].
-pub fn is_sensitive(id: &str) -> bool {
-    describe(id).is_some_and(|desc| desc.sensitive)
+/// Whether `id` is saved system-wide only. See [`Desc::system_only`].
+pub fn is_system_only(id: &str) -> bool {
+    describe(id).is_some_and(|desc| desc.system_only)
+}
+
+/// Whether the system configuration locks `id`. See [`Desc::locked`].
+pub fn is_locked(id: &str) -> bool {
+    describe(id).is_some_and(|desc| desc.locked)
+}
+
+/// The system-wide value `id` falls back to, when the user's own value differs
+/// from it. `None` when the user has no value of their own, the system sets
+/// none, or the two agree.
+pub fn overridden_system_value(id: &str) -> Option<Value> {
+    let store = store().read().ok()?;
+    let system = store.schema.get(id)?.system_value.clone()?;
+    (store.overridden.contains(id) && store.values.get(id) != Some(&system)).then_some(system)
+}
+
+/// A value as a row shows it in text: a choice by its name, a switch as On or
+/// Off, a list joined with commas.
+pub fn display_value(id: &str, value: &Value) -> String {
+    match value {
+        Value::Bool(true) => otto_kit::t_owned!("settings-value-on"),
+        Value::Bool(false) => otto_kit::t_owned!("settings-value-off"),
+        // A stepped setting's seconds read as its slider does: "10 minutes".
+        Value::Int(number) if crate::stepped::stops(id).is_some() => {
+            crate::stepped::label((*number).max(0) as u32)
+        }
+        Value::Int(number) => display_choice(id, &number.to_string()),
+        Value::Double(number) => {
+            let step = describe(id).and_then(|desc| desc.step);
+            match step {
+                Some(step) if step >= 1.0 => format!("{number:.0}"),
+                Some(step) if step >= 0.1 => format!("{number:.1}"),
+                _ => format!("{number:.2}"),
+            }
+        }
+        Value::Text(text) if text.is_empty() => otto_kit::t_owned!("settings-value-empty"),
+        Value::Text(text) => display_choice(id, text),
+        Value::List(items) if items.is_empty() => otto_kit::t_owned!("settings-value-empty"),
+        Value::List(items) => items.join(", "),
+    }
 }
 
 /// Ask for a redraw from any thread, the way the `Changed` listener does:
@@ -426,7 +470,12 @@ fn fetch_schema(connection: &SettingsProxyBlocking<'_>) -> zbus::Result<HashMap<
                     entry.get("applies_here").and_then(Value::from_zbus),
                     Some(Value::Bool(false))
                 ),
-                sensitive: string_field(&entry, "confirm").as_deref() == Some("password"),
+                system_only: string_field(&entry, "scope").as_deref() == Some("system"),
+                system_value: entry.get("system_value").and_then(Value::from_zbus),
+                locked: matches!(
+                    entry.get("locked").and_then(Value::from_zbus),
+                    Some(Value::Bool(true))
+                ),
                 id: id.clone(),
             };
             Some((id, desc))
@@ -571,6 +620,94 @@ pub fn set(id: &str, value: Value) -> SetOutcome {
         }
         Err(err) => SetOutcome::Failed(err.to_string()),
     }
+}
+
+/// Drop the user's own value for `id`, so the system-wide one (or the
+/// built-in one) applies again. Blocks on the bus.
+pub fn reset(id: &str) -> SetOutcome {
+    let Some(Some(connection)) = CONNECTION.get() else {
+        return SetOutcome::Failed("not connected to the compositor".into());
+    };
+    match connection.reset(id) {
+        Ok(status) => {
+            if let Ok(mut store) = store().write() {
+                store.overridden.remove(id);
+                // `Changed` brings the value too; this keeps the row from
+                // showing the old one until it does.
+                if let Some(system) = store.schema.get(id).and_then(|d| d.system_value.clone()) {
+                    store.values.insert(id.to_string(), system);
+                }
+            }
+            if status == "pending-restart" {
+                SetOutcome::PendingRestart
+            } else {
+                SetOutcome::Applied
+            }
+        }
+        Err(err) => SetOutcome::Failed(err.to_string()),
+    }
+}
+
+/// Why a system-wide save did not happen, as the app needs to present it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SystemRefusal {
+    /// The password dialog was dismissed.
+    Cancelled,
+    /// Anything else, with a message to show.
+    Failed(String),
+}
+
+/// Save `values` for every user, and lock or unlock settings, through the
+/// compositor's `SetSystem`. Blocks for as long as the administrator takes to
+/// answer the password dialog, so call it off the main thread.
+///
+/// On success the schema, values and overrides are fetched again: locks and
+/// system values are part of the schema, which `Changed` does not carry.
+pub fn set_system(
+    values: &[(String, Value)],
+    lock: &[String],
+    unlock: &[String],
+) -> Result<(), SystemRefusal> {
+    let Some(Some(connection)) = CONNECTION.get() else {
+        return Err(SystemRefusal::Failed(
+            "not connected to the compositor".into(),
+        ));
+    };
+    let variants: Vec<(&str, ZValue<'static>)> = values
+        .iter()
+        .map(|(id, value)| (id.as_str(), value.to_zbus()))
+        .collect();
+    let by_id: HashMap<&str, &ZValue<'_>> =
+        variants.iter().map(|(id, value)| (*id, value)).collect();
+    let lock: Vec<&str> = lock.iter().map(String::as_str).collect();
+    let unlock: Vec<&str> = unlock.iter().map(String::as_str).collect();
+
+    match connection.set_system(by_id, &lock, &unlock) {
+        Ok(_) => {
+            refresh(connection);
+            Ok(())
+        }
+        Err(zbus::Error::MethodError(name, _, _)) if name.as_str().ends_with("AccessDenied") => {
+            Err(SystemRefusal::Cancelled)
+        }
+        Err(zbus::Error::MethodError(_, Some(message), _)) => Err(SystemRefusal::Failed(message)),
+        Err(err) => Err(SystemRefusal::Failed(err.to_string())),
+    }
+}
+
+/// Fetch the schema, the values and the overrides again.
+fn refresh(connection: &SettingsProxyBlocking<'_>) {
+    let Ok(schema) = fetch_schema(connection) else {
+        return;
+    };
+    let values = fetch_values(connection).unwrap_or_default();
+    let overridden = fetch_overridden(connection).unwrap_or_default();
+    if let Ok(mut store) = store().write() {
+        store.schema = schema;
+        store.values = values;
+        store.overridden = overridden;
+    }
+    request_redraw();
 }
 
 /// Every keyboard shortcut in force, as (trigger, action) pairs, merged
@@ -741,7 +878,9 @@ mod commit_type_tests {
                 choice_labels: Vec::new(),
                 unavailable_choices: Vec::new(),
                 applies_here: true,
-                sensitive: false,
+                system_only: false,
+                system_value: None,
+                locked: false,
             },
         );
     }

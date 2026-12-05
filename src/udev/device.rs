@@ -1082,10 +1082,11 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             // expected to be `ignore` so we can gate it. Whether the session
             // locks first is `lock.on_suspend`, as for any suspend: logind
             // announces it and `src/lock.rs` holds it for the blank. (`Lock`
-            // is read as `Auto` when the configuration loads.)
+            // is read as `Auto` when the configuration loads.) It sleeps the
+            // way `power_management.sleep` says.
             if matches!(lid_action, LidCloseAction::Auto | LidCloseAction::Lock) {
-                tracing::info!("Lid closed - suspending via logind (systemctl suspend)");
-                crate::idle::system_sleep(crate::config::SleepAction::Suspend);
+                tracing::info!("Lid closed - sleeping via logind");
+                crate::power::sleep();
             }
         }
     }

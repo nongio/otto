@@ -85,14 +85,11 @@ Otto hands the locker its own connection (`WAYLAND_SOCKET`) rather than the
 session's display. Lockers built on `libwayland` or `wayland-rs` pick that up
 without being told.
 
-You can also change the locker, its options, the auto-lock timeout and locking
-on suspend in **Settings › Lock & Login**. These decide what you type your
-password into, so Otto asks for your password first, in its own panel, naming
-the change ("Change the program that locks your screen to “swaylock”?"). The
-same happens when a script changes them with `busctl`. The question goes
-through polkit, so it needs polkit installed; without it, edit `config.toml`
-instead, which works as before. The greeter and the lid and power-button
-actions ask the same way.
+You can also change the locker and its options in **Settings › Lock &
+Login**, and locking when the computer sleeps (**Lock when sleeping**) and the
+idle lock timeouts in **Settings › Power**. They are your own settings and save without a password. An
+administrator can set them for everyone, or lock them, in
+`/etc/otto/config.toml`; see [System-wide settings](system-settings.md).
 
 ## Using it
 
@@ -137,18 +134,22 @@ computer is plugged in and when it runs on battery:
 
 ```toml
 [power_management.ac]
-lock = 600   # seconds; 0 (the default) never auto-locks
+lock = 600   # seconds; 0 never auto-locks
 
 [power_management.battery]
 lock = 300
 ```
+
+These are the defaults: the session locks as the screens go off, after 10
+minutes plugged in and 5 on battery.
 
 Or pick them under **Settings › Power**. The countdown measures the absence of
 keyboard, pointer, touch and tablet input. Any input event resets it,
 regardless of what the compositor does with it afterwards.
 
 `[lock] auto_lock_timeout`, the setting Otto used before, still works while
-neither table sets `lock`, and logs a reminder to move it.
+neither table sets a `lock` of its own (one other than `0` or the default),
+and logs a reminder to move it.
 
 ### Idle inhibitors
 
@@ -214,7 +215,8 @@ asks logind to wait for it (a "delay" inhibitor, listed by
 `systemd-inhibit --list` as "Otto: lock before sleep"), so the machine goes to
 sleep only once the screen is blank, or after four seconds at most.
 
-This is on by default. To wake to your desktop instead, set:
+This is on by default, as **Lock when sleeping** in **Settings › Power**. To
+wake to your desktop instead, set:
 
 ```toml
 [lock]
@@ -255,8 +257,9 @@ with `Ctrl+Alt+F2`, log in, and check the logs.
 `/etc/pam.d/otto-lock` and that you have enrolled a finger
 (`fprintd-list $USER`).
 
-**The session never auto-locks.** `lock` under `[power_management.ac]` and
-`[power_management.battery]` defaults to `0`, which means never. If it is set and still does not fire, a client is probably holding
+**The session never auto-locks.** Check `lock` under `[power_management.ac]`
+and `[power_management.battery]`: `0` means never. If it is set and still does
+not fire, a client is probably holding
 an idle inhibitor; check for a paused-but-not-closed video.
 
 ## See also

@@ -41,16 +41,15 @@ pub fn is_applied_live(id: &str) -> bool {
             | "power_management.on_lid_close"
             | "power_management.on_power_button"
             | "power_management.sleep"
+            | "power_management.hibernate_delay"
             | "lock.locker_command"
             | "lock.locker_args"
             | "power_management.ac.lock"
             | "power_management.ac.screen_off"
-            | "power_management.ac.suspend"
-            | "power_management.ac.hibernate"
+            | "power_management.ac.sleep"
             | "power_management.battery.lock"
             | "power_management.battery.screen_off"
-            | "power_management.battery.suspend"
-            | "power_management.battery.hibernate"
+            | "power_management.battery.sleep"
             | "lock.on_suspend"
             | "accent_color"
             | "background_image"
@@ -383,6 +382,9 @@ pub fn apply_live<B: Backend + 'static>(state: &mut Otto<B>, id: &str) -> Result
         // Not the compositor's: the login and lock screens and the bar read
         // it from the config files as they draw their sleep buttons.
         "power_management.sleep" => Ok(()),
+        // Machine-wide and logind's: `otto-system-config` writes systemd's
+        // drop-in with it, and nothing in the session holds the value.
+        "power_management.hibernate_delay" => Ok(()),
         // `lock::locker_command` reads both at the moment something asks for
         // the session to be locked, so the next lock uses the new locker.
         "lock.locker_command" | "lock.locker_args" => Ok(()),
@@ -391,12 +393,10 @@ pub fn apply_live<B: Backend + 'static>(state: &mut Otto<B>, id: &str) -> Result
         // rather than being left to read themselves.
         "power_management.ac.lock"
         | "power_management.ac.screen_off"
-        | "power_management.ac.suspend"
-        | "power_management.ac.hibernate"
+        | "power_management.ac.sleep"
         | "power_management.battery.lock"
         | "power_management.battery.screen_off"
-        | "power_management.battery.suspend"
-        | "power_management.battery.hibernate" => {
+        | "power_management.battery.sleep" => {
             state.rearm_idle();
             Ok(())
         }
@@ -555,7 +555,8 @@ mod tests {
             "lock.locker_command",
             "lock.locker_args",
             "power_management.ac.lock",
-            "power_management.battery.suspend",
+            "power_management.battery.sleep",
+            "power_management.hibernate_delay",
             "lock.on_suspend",
             "topbar.show_app_menu",
             "topbar.show_clock",

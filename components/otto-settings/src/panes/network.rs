@@ -1002,6 +1002,7 @@ pub fn sheet() -> Option<crate::panes::account::SheetView> {
             password: reveal.share.password.clone(),
             qr: reveal.qr.clone(),
         }),
+        check: None,
     })
 }
 

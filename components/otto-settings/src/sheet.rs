@@ -2,7 +2,8 @@
 //! paragraph or a few fields, and the buttons that end it. Change Password,
 //! Reset Password, Add User and Delete User all take this shape, and so does
 //! the Network pane's sheet sharing a Wi-Fi network, which adds its password
-//! and a QR code under the paragraph.
+//! and a QR code under the paragraph, and Save System-Wide's, which adds a
+//! checkbox.
 //!
 //! Drawn on a subsurface of its own above the pane (see `main.rs`), because
 //! the pane already scrolls in subsurfaces stacked over the window's buffer —
@@ -48,6 +49,16 @@ pub struct SheetShare {
     pub qr: Option<QrCode>,
 }
 
+/// A checkbox on a sheet, under its fields.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SheetCheck {
+    pub label: String,
+    pub checked: bool,
+}
+
+/// The side of a sheet checkbox's box.
+const CHECK_BOX: f32 = 16.0;
+
 /// Where a press on the sheet landed.
 #[derive(Debug, PartialEq)]
 pub enum SheetHit {
@@ -59,6 +70,8 @@ pub enum SheetHit {
     Cancel,
     /// The default button.
     Action,
+    /// The checkbox, or its label.
+    Check,
     /// Somewhere else on the card.
     Card,
     /// The scrim: the window behind the sheet, which takes no press while it
@@ -77,6 +90,8 @@ struct Layout {
     qr: Option<Rect>,
     fields: Vec<Rect>,
     labels_cy: Vec<f32>,
+    /// The checkbox's line: its box and its label take a press.
+    check: Option<Rect>,
     message: Rect,
     cancel: Rect,
     action: Rect,
@@ -109,6 +124,7 @@ fn layout(width: f32, height: f32, view: &SheetView) -> Layout {
     } else {
         0.0
     };
+    let check_h = if view.check.is_some() { ROW_H } else { 0.0 };
     let card_h = PAD
         + TITLE_H
         + 8.0
@@ -116,6 +132,7 @@ fn layout(width: f32, height: f32, view: &SheetView) -> Layout {
         + password_h
         + qr_h
         + ROW_H * count as f32
+        + check_h
         + MESSAGE_H
         + widgets::CONTROL_H
         + PAD;
@@ -147,7 +164,12 @@ fn layout(width: f32, height: f32, view: &SheetView) -> Layout {
             widgets::CONTROL_H,
         )
     };
-    let message_top = rows_top + ROW_H * count as f32;
+    let check_top = rows_top + ROW_H * count as f32;
+    let check = view
+        .check
+        .is_some()
+        .then(|| Rect::from_xywh(card.left + PAD, check_top, CARD_W - PAD * 2.0, ROW_H));
+    let message_top = check_top + check_h;
     let buttons_cy = card.bottom - PAD - widgets::CONTROL_H / 2.0;
     let labels: &[&str] = if view.cancel {
         &[cancel_label(), view.action]
@@ -169,6 +191,7 @@ fn layout(width: f32, height: f32, view: &SheetView) -> Layout {
         qr,
         fields: (0..count).map(field).collect(),
         labels_cy: (0..count).map(row_cy).collect(),
+        check,
         message: Rect::from_xywh(card.left + PAD, message_top, CARD_W - PAD * 2.0, MESSAGE_H),
         cancel,
         action,
@@ -187,6 +210,9 @@ pub fn hit(width: f32, height: f32, view: &SheetView, x: f32, y: f32) -> SheetHi
     }
     if layout.action.contains(point) {
         return SheetHit::Action;
+    }
+    if layout.check.is_some_and(|rect| rect.contains(point)) {
+        return SheetHit::Check;
     }
     for (rect, field) in layout.fields.iter().zip(view.fields.iter()) {
         if rect.contains(point) {
@@ -319,6 +345,25 @@ pub fn paint(
         }
     }
 
+    if let (Some(rect), Some(check)) = (layout.check, view.check.as_ref()) {
+        let cy = rect.center_y();
+        let square = Rect::from_xywh(rect.left, cy - CHECK_BOX / 2.0, CHECK_BOX, CHECK_BOX);
+        widgets::checkbox(canvas, square, check.checked, &theme);
+        let label = otto_kit::typography::ellipsize(
+            &styles::BODY.font(),
+            &check.label,
+            rect.width() - CHECK_BOX - 8.0,
+        );
+        widgets::text_centered_y(
+            canvas,
+            &label,
+            square.right + 8.0,
+            cy,
+            styles::BODY,
+            theme.text_primary,
+        );
+    }
+
     if let Some((message, error)) = &view.message {
         let color = if *error {
             theme.accent_red
@@ -412,6 +457,7 @@ mod tests {
             cancellable: true,
             cancel: true,
             share: None,
+            check: None,
         }
     }
 
@@ -462,6 +508,27 @@ mod tests {
         assert!(l.cancel.is_empty());
         // Nothing of the password in what a log would print.
         assert!(!format!("{v:?}").contains("hunter22"));
+    }
+
+    #[test]
+    fn a_check_sits_under_the_fields_and_takes_a_press() {
+        let (w, h) = (900.0, 600.0);
+        let mut v = view(1, Some("Saved for everyone."));
+        v.check = Some(SheetCheck {
+            label: "Lock".into(),
+            checked: false,
+        });
+        let l = layout(w, h, &v);
+        let check = l.check.expect("room for the check");
+        assert!(check.top >= l.fields[0].bottom);
+        assert!(l.message.top >= check.bottom);
+        assert_eq!(
+            hit(w, h, &v, check.left + 4.0, check.center_y()),
+            SheetHit::Check
+        );
+        assert!(layout(w, h, &view(1, Some("Saved for everyone.")))
+            .check
+            .is_none());
     }
 
     #[test]

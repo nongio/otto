@@ -140,7 +140,8 @@ args = []
 # Locking after a stretch without input is the `lock` idle timeout, set per
 # power source under [power_management.ac] and [power_management.battery]
 # below. auto_lock_timeout, the single timeout it replaces, is deprecated: it
-# is still read, as `lock` for both, while neither table sets one.
+# is still read, as `lock` for both, while neither table sets one other than 0
+# or its default.
 
 # The desk: the files in your Desktop folder, shown behind the windows. Otto
 # runs it as `otto-files --desk`, restarts it if it crashes and stops it when
@@ -320,7 +321,8 @@ manage_lid_switch = true
 
 # What to do when laptop lid closes (default: "auto")
 # Options:
-#   "auto" - Normal laptop: disable screen, then suspend the system — unless an
+#   "auto" - Normal laptop: disable screen, then sleep the way `sleep` below
+#            says — unless an
 #            external monitor is connected (clamshell mode) or a remote client
 #            is actively consuming frames (RDP bridge / screenshare), in which
 #            case the system keeps running
@@ -333,7 +335,7 @@ on_lid_close = "auto"
 # What to do when the hardware power button is pressed (default: "lock")
 # Options:
 #   "lock"     - Launch the configured locker (see [lock] below)
-#   "suspend"  - Suspend the system via logind
+#   "suspend"  - Sleep the way `sleep` below says, via logind
 #   "shutdown" - Power the machine off via logind
 #   "ignore"   - Otto stays out of the way: systemd-logind's HandlePowerKey
 #                decides, and the key reaches the focused client as XF86PowerOff
@@ -343,40 +345,54 @@ on_lid_close = "auto"
 # holds the keyboard.
 on_power_button = "lock"
 
-# How the sleep buttons sleep (default: "suspend"): the login screen's, the
-# lock screen's and Sleep in the Otto menu. Holding Cmd takes the other way,
-# where the machine can hibernate (logind's CanHibernate: swap and a resume
-# device). Without it, sleeping is always a suspend.
+# How the computer sleeps (default: "suspend_then_hibernate"): when idle (the `sleep`
+# timeouts below), on lid close, from the power button's "suspend", and from
+# the sleep buttons (the login screen's, the lock screen's and Sleep in the
+# Otto menu).
+# Options:
+#   "suspend"                - Suspend to RAM
+#   "suspend_then_hibernate" - Suspend, then hibernate after hibernate_delay
+#                              (below), or sooner on low battery
+#   "hibernate"              - Write memory to swap and power off
+# Hibernating needs swap and a resume device (logind's CanHibernate /
+# CanSuspendThenHibernate). A way the machine cannot sleep falls back to a
+# suspend, the default included; the lid and the power button take it only when logind allows it
+# without a password prompt.
+# Holding Cmd on a sleep button hibernates instead, or suspends when this is
+# "hibernate".
 # The login screen reads only /etc/otto/config.toml.
-# Options: "suspend", "hibernate"
-sleep = "suspend"
+sleep = "suspend_then_hibernate"
+
+# How long a "suspend_then_hibernate" sleep stays suspended before it
+# hibernates, in seconds (default: 7200). Machine-wide: logind reads it as
+# systemd-sleep's HibernateDelaySec, so it is only saved system-wide, from
+# Settings > Power, which also writes /etc/systemd/sleep.conf.d/50-otto.conf.
+# Settings shows the value systemd's files hold, whoever set it.
+# hibernate_delay = 7200
 
 # Idle timeouts, in seconds without keyboard, pointer, touch or tablet input,
 # one table per power source. 0 is never; any other value below 30 is read as
 # 30. Each stage fires once per idle stretch, and any input starts a new one.
-#   lock       - launch the locker (see [lock] above)
 #   screen_off - power the displays off; any input powers them back on
-#   suspend    - suspend via logind, unless a remote client is watching
-#   hibernate  - hibernate via logind, the same way. The idle count stops while
-#                the machine sleeps, so this only fires if it comes before
-#                suspend (or suspend is 0)
+#   lock       - launch the locker (see [lock] above)
+#   sleep      - sleep the way `sleep` says (above), via logind, unless a
+#                remote client is watching
 # Clients that take an idle inhibitor (idle-inhibit-unstable-v1: video players,
 # presentations) hold every stage off and restart the count when they stop.
 # [power_management.ac] applies on mains power, on a machine with no battery
 # and when UPower is not running; [power_management.battery] when UPower says
 # the machine runs on battery. Plugging in or out switches table at once,
-# without restarting the count.
+# without restarting the count. The defaults lock as the screens go off, and
+# sleep on their own only on battery.
 [power_management.ac]
-lock = 0
 screen_off = 600
-suspend = 0
-hibernate = 0
+lock = 600
+sleep = 0
 
 [power_management.battery]
-lock = 0
 screen_off = 300
-suspend = 900
-hibernate = 0
+lock = 300
+sleep = 900
 
 # Accessibility
 [accessibility]

@@ -5714,6 +5714,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "otto-system-config"
+version = "1.10.0"
+dependencies = [
+ "libc",
+ "tempfile",
+ "toml_edit 0.25.12+spec-1.1.0",
+]
+
+[[package]]
 name = "otto-term-kit"
 version = "1.10.0"
 dependencies = [

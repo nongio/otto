@@ -112,6 +112,7 @@ crates = [
     "otto-agents",
     "otto-rdp",
     "otto-mixer",
+    "otto-system-config",
     "xdg-desktop-portal-otto",
 ]
 may_use = ["foundation", "service", "toolkit", "kit"]

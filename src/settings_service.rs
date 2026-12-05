@@ -19,7 +19,7 @@ use crate::settings::value::SettingValue;
 use crate::settings::{self, SetError};
 use crate::theme::ThemeScheme;
 
-/// The `Set`/`Reset` errors, as the five names the contract fixes.
+/// The `Set`/`Reset`/`SetSystem` errors, as the names the contract fixes.
 #[derive(Debug, zbus::DBusError)]
 #[zbus(prefix = "org.otto.Settings.Error")]
 pub enum SettingsFault {
@@ -35,6 +35,10 @@ pub enum SettingsFault {
     Unsupported(String),
     /// Valid, but the compositor could not apply it. Nothing was persisted.
     ApplyFailed(String),
+    /// The system configuration locks the setting.
+    Locked(String),
+    /// The setting is saved system-wide only, through `SetSystem`.
+    SystemOnly(String),
 }
 
 impl From<SetError> for SettingsFault {
@@ -45,6 +49,8 @@ impl From<SetError> for SettingsFault {
             SetError::OutOfRange(message) => SettingsFault::OutOfRange(message),
             SetError::Unsupported(message) => SettingsFault::Unsupported(message),
             SetError::ApplyFailed(message) => SettingsFault::ApplyFailed(message),
+            SetError::Locked(message) => SettingsFault::Locked(message),
+            SetError::SystemOnly(message) => SettingsFault::SystemOnly(message),
         }
     }
 }
@@ -180,11 +186,6 @@ impl SettingsInterface {
         let value = SettingValue::from_variant(&value).ok_or_else(|| {
             SettingsFault::InvalidType(format!("`{id}` was given a value of an unusable type"))
         })?;
-        // Setting a protected value to what it already is changes nothing,
-        // so there is nothing to confirm.
-        if settings::schema::is_protected(id) && settings::value_of(id).as_ref() != Some(&value) {
-            confirm(id).await?;
-        }
 
         let (response_tx, response_rx) = oneshot::channel();
         self.compositor_tx
@@ -205,9 +206,6 @@ impl SettingsInterface {
 
     /// Remove one setting from the writable configuration file.
     async fn reset(&self, id: &str) -> Result<String, SettingsFault> {
-        if settings::schema::is_protected(id) {
-            confirm(id).await?;
-        }
         let (response_tx, response_rx) = oneshot::channel();
         self.compositor_tx
             .send(CompositorCommand::ResetSetting {
@@ -222,6 +220,56 @@ impl SettingsInterface {
             .await
             .map_err(|_| SettingsFault::ApplyFailed("compositor did not answer".to_string()))??;
         Ok(status.wire_name().to_string())
+    }
+
+    /// Save settings for every user, in `/etc/otto/config.toml`, and lock or
+    /// unlock them there.
+    ///
+    /// Everything is checked against the schema first, as `Set` checks it.
+    /// Then `otto-system-config` runs through `pkexec`, which asks for an
+    /// administrator's password (polkit action `org.otto.settings.system`),
+    /// and the configuration is reloaded. Answers like `Set`.
+    async fn set_system(
+        &self,
+        values: HashMap<String, OwnedValue>,
+        lock: Vec<String>,
+        unlock: Vec<String>,
+    ) -> Result<String, SettingsFault> {
+        let mut parsed = Vec::with_capacity(values.len());
+        for (id, value) in &values {
+            let value = SettingValue::from_variant(value).ok_or_else(|| {
+                SettingsFault::InvalidType(format!("`{id}` was given a value of an unusable type"))
+            })?;
+            parsed.push((id.clone(), value));
+        }
+        // A stable order, so the file reads the same whichever way the
+        // dictionary came in.
+        parsed.sort_by(|a, b| a.0.cmp(&b.0));
+        let request = settings::system_request(&parsed, &lock, &unlock)?;
+
+        run_system_helper(&request.text).await?;
+        // The helper may have written systemd-sleep's drop-in: read it back
+        // before the reload announces what changed.
+        if values.contains_key("power_management.hibernate_delay") {
+            crate::power::read_hibernate_delay_now();
+        }
+        info!(
+            values = parsed.len(),
+            lock = lock.len(),
+            unlock = unlock.len(),
+            "system-wide settings saved"
+        );
+
+        let (response_tx, response_rx) = oneshot::channel();
+        self.compositor_tx
+            .send(CompositorCommand::ReloadSettings { response_tx })
+            .map_err(|err| {
+                SettingsFault::ApplyFailed(format!("compositor is not listening: {err}"))
+            })?;
+        response_rx
+            .await
+            .map_err(|_| SettingsFault::ApplyFailed("compositor did not answer".to_string()))??;
+        Ok(request.status.wire_name().to_string())
     }
 
     /// Every keyboard shortcut in force, as (trigger, action) pairs.
@@ -548,6 +596,11 @@ pub async fn register_settings_interface(
     connection: &Connection,
     compositor_tx: smithay::reexports::calloop::channel::Sender<CompositorCommand>,
 ) -> zbus::Result<()> {
+    // Ask logind early which ways of sleeping are possible, so the first
+    // describe already marks the ones that are not.
+    crate::power::probe_sleeps();
+    // And read systemd-sleep's hibernate delay, which the schema serves.
+    crate::power::refresh_hibernate_delay();
     connection
         .object_server()
         .at("/org/otto/Settings", SettingsInterface { compositor_tx })
@@ -599,12 +652,61 @@ pub async fn register_settings_interface(
     Ok(())
 }
 
-/// Ask polkit, and through it the user, before a protected setting changes
-/// (`src/settings/polkit.rs`).
-async fn confirm(id: &str) -> Result<(), SettingsFault> {
-    settings::polkit::authorize(id).await.map_err(|refusal| {
-        SettingsFault::ZBus(zbus::Error::FDO(Box::new(zbus::fdo::Error::AccessDenied(
-            format!("`{id}`: {refusal}"),
-        ))))
-    })
+/// The helper that writes `/etc/otto/config.toml`. A build for a system that
+/// installs it elsewhere sets `OTTO_SYSTEM_CONFIG_HELPER` at compile time; the
+/// polkit action's `exec.path` annotation has to name the same file.
+const SYSTEM_CONFIG_HELPER: &str = match option_env!("OTTO_SYSTEM_CONFIG_HELPER") {
+    Some(path) => path,
+    None => "/usr/lib/otto/otto-system-config",
+};
+
+/// `pkexec`'s exit status when the user dismissed the password dialog.
+const PKEXEC_DISMISSED: i32 = 126;
+/// `pkexec`'s exit status when it was not authorized or could not ask.
+const PKEXEC_NOT_AUTHORIZED: i32 = 127;
+
+/// Run the system configuration helper through `pkexec`, handing it
+/// `request` on stdin. Waits as long as the administrator takes to answer.
+async fn run_system_helper(request: &str) -> Result<(), SettingsFault> {
+    use tokio::io::AsyncWriteExt;
+
+    let mut child = tokio::process::Command::new("pkexec")
+        .arg(SYSTEM_CONFIG_HELPER)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|err| {
+            SettingsFault::Unsupported(format!(
+                "cannot run pkexec ({err}); system-wide settings need polkit"
+            ))
+        })?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(request.as_bytes()).await.map_err(|err| {
+            SettingsFault::ApplyFailed(format!("cannot hand the request to the helper: {err}"))
+        })?;
+        // Dropping stdin closes it, which is where the helper stops reading.
+    }
+    let output = child.wait_with_output().await.map_err(|err| {
+        SettingsFault::ApplyFailed(format!("the system configuration helper failed: {err}"))
+    })?;
+
+    match output.status.code() {
+        Some(0) => Ok(()),
+        Some(PKEXEC_DISMISSED) => Err(SettingsFault::ZBus(zbus::Error::FDO(Box::new(
+            zbus::fdo::Error::AccessDenied("the administrator password was not given".into()),
+        )))),
+        Some(PKEXEC_NOT_AUTHORIZED) => Err(SettingsFault::Unsupported(
+            "not authorized to change system-wide settings, or polkit could not ask".to_string(),
+        )),
+        code => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            Err(SettingsFault::ApplyFailed(format!(
+                "the system configuration helper failed ({}): {}",
+                code.map_or_else(|| "killed".to_string(), |code| format!("exit {code}")),
+                stderr.trim()
+            )))
+        }
+    }
 }

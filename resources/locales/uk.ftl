@@ -323,10 +323,10 @@ settings-sound-no-cards = Немає звукових карт
 ## Settings — Power
 
 settings-manage-lid-switch = Керувати перемикачем кришки
-settings-manage-lid-switch-detail = Otto присипляє систему при закритті кришки замість logind
+settings-manage-lid-switch-detail = Otto переводить комп’ютер у сон при закритті кришки замість logind
 settings-on-lid-close = Коли кришку закрито
-settings-on-lid-close-detail = Із зовнішнім дисплеєм або віддаленим підключенням комп'ютер не засинає
-settings-on-power-button = Коли натиснуто кнопку живлення
+settings-on-lid-close-detail = Засинає, як задано в «Режимі сну». Не засинає із зовнішнім дисплеєм або віддаленим підключенням
+settings-on-power-button = Кнопка живлення
 
 
 ## Settings — Lock & Login
@@ -364,8 +364,22 @@ settings-startup-menu-app = Застосунок або програма…
 settings-startup-menu-command = Команда…
 settings-startup-open-config = Відкрити файл конфігурації
 settings-lock-never = Ніколи
-# Under each Lock & Login row: the compositor asks for the password before it applies a change.
-settings-asks-for-password = Для зміни знадобиться пароль
+settings-value-on = Увімк.
+settings-value-off = Вимк.
+settings-value-empty = Немає
+settings-locked-by-admin = Встановлено адміністратором
+settings-saved-for-everyone = Зберігається для всіх на цьому комп’ютері, після пароля адміністратора
+settings-overrides-system = Замінює загальносистемне налаштування: { $value }
+settings-use-system-setting = Скинути
+settings-system-wide-row = Для всіх на цьому комп’ютері
+settings-system-wide-detail = Зробити ці налаштування початковими для всіх користувачів
+settings-system-wide-button = Зберегти для всієї системи…
+settings-system-wide-title = Зберегти налаштування «{ $pane }» для всіх
+settings-system-wide-body = Усі на цьому комп’ютері починають із цих налаштувань. Кожен може змінити їх для себе, якщо ти їх не заблокуєш.
+settings-system-wide-lock = Не дозволяти іншим користувачам їх змінювати
+settings-system-wide-save = Зберегти для всіх
+settings-system-wide-waiting = Очікування пароля адміністратора…
+settings-system-wide-cancelled = Нічого не збережено.
 settings-login-background-failed = Не вдалося змінити тло екрана входу
 settings-login-background-not-image = Це не зображення PNG, JPEG чи WebP
 settings-login-background-too-large = Більше за 20 МБ
@@ -572,7 +586,7 @@ settings-choice-lid-auto = Сон
 settings-choice-lid-disable-internal = Продовжувати роботу
 settings-choice-power-ignore = Нічого не робити
 settings-choice-power-lock = Блокувати екран
-settings-choice-power-suspend = Присипляти
+settings-choice-power-suspend = Сон
 settings-choice-power-shutdown = Вимикати комп'ютер
 settings-choice-widget-none = Немає
 settings-choice-widget-calendar = Календар
@@ -1278,9 +1292,9 @@ schema-audio-sound-theme-description = Назва звукової теми XDG.
 schema-power-management-manage-lid-switch-label = Керувати перемикачем кришки
 schema-power-management-manage-lid-switch-description = Дозволити Otto реагувати на кришку, а не залишати це на logind.
 schema-power-management-on-lid-close-label = Коли кришку закрито
-schema-power-management-on-lid-close-description = Що відбувається, коли закривають кришку ноутбука.
+schema-power-management-on-lid-close-description = Що відбувається, коли закривають кришку ноутбука. Засинає, як задано в «Режимі сну».
 schema-power-management-on-power-button-label = Коли натиснуто кнопку живлення
-schema-power-management-on-power-button-description = Що відбувається при натисканні апаратної кнопки живлення.
+schema-power-management-on-power-button-description = Що відбувається при натисканні апаратної кнопки живлення. Сон відповідає «Режиму сну».
 
 # --- lock ---
 schema-lock-locker-command-label = Команда екрана блокування
@@ -2974,15 +2988,19 @@ audio-engine-low-latency = Низька затримка
 
 ## Sleep, hibernate, restart and shut down
 
-settings-sleep = Сон
-settings-sleep-detail = Утримуйте Cmd на кнопці сну, щоб вибрати інший спосіб
+settings-sleep = Режим сну
+settings-sleep-detail = Для бездіяльності, кришки, кнопки живлення та пунктів «Сон» у меню
+settings-sleep-detail-hibernate = Для бездіяльності, кришки, кнопки живлення та пунктів «Сон» у меню. Після { $duration } сну переходить у гібернацію
+settings-sleep-detail-hibernate-unknown = Для бездіяльності, кришки, кнопки живлення та пунктів «Сон» у меню. Після заданого системою часу сну переходить у гібернацію
+settings-sleep-detail-no-hibernate = Цей комп’ютер не підтримує гібернацію, тому переходить у режим очікування
 settings-group-plugged-in = Від мережі
 settings-group-on-battery = Від батареї
+settings-group-sleep = Сон
 settings-screen-off-after = Вимикати екран після
-settings-suspend-after = Режим очікування після
+settings-sleep-after = Сон після
 settings-hibernate-after = Гібернація після
-settings-hibernate-after-detail = Лише якщо раніше за режим очікування
 settings-choice-sleep-suspend = Режим очікування
+settings-choice-sleep-suspend-then-hibernate = Режим очікування, потім гібернація
 settings-choice-sleep-hibernate = Гібернація
 bar-otto-sleep = Сон
 bar-otto-hibernate = Гібернація
@@ -2994,24 +3012,22 @@ bar-restart-grant = Перезавантажити
 bar-shutdown-title = Вимкнути зараз?
 bar-shutdown-body = Усе незбережене в застосунках буде втрачено.
 bar-shutdown-grant = Вимкнути
-schema-power-management-sleep-label = Сон
-schema-power-management-sleep-description = Як кнопки сну присипляють комп'ютер. З утримуваним Cmd — іншим способом.
+schema-power-management-sleep-label = Режим сну
+schema-power-management-sleep-description = Як засинає комп’ютер: під час бездіяльності, коли закрито кришку, від кнопки живлення та від кнопок сну. З утримуваним Cmd на кнопці сну — гібернація, або режим очікування, якщо вибрано гібернацію.
+schema-power-management-hibernate-delay-label = Гібернація після
+schema-power-management-hibernate-delay-description = Скільки комп’ютер спить перед гібернацією, коли «Режим сну» — режим очікування, потім гібернація.
 schema-power-management-ac-lock-label = Блокувати після
 schema-power-management-ac-lock-description = Секунди бездіяльності до блокування сеансу під час живлення від мережі. 0 вимикає блокування.
 schema-power-management-ac-screen-off-label = Вимикати екрани після
 schema-power-management-ac-screen-off-description = Секунди бездіяльності до вимкнення дисплеїв під час живлення від мережі. 0 — ніколи.
-schema-power-management-ac-suspend-label = Режим очікування після
-schema-power-management-ac-suspend-description = Секунди бездіяльності до переходу комп’ютера в режим очікування під час живлення від мережі. 0 — ніколи.
-schema-power-management-ac-hibernate-label = Гібернація після
-schema-power-management-ac-hibernate-description = Секунди бездіяльності до переходу комп’ютера в гібернацію під час живлення від мережі. Спрацьовує лише раніше за режим очікування. 0 — ніколи.
+schema-power-management-ac-sleep-label = Сон після
+schema-power-management-ac-sleep-description = Секунди бездіяльності до переходу комп’ютера в сон під час живлення від мережі, як задано в «Режимі сну». 0 — ніколи.
 schema-power-management-battery-lock-label = Блокувати після
 schema-power-management-battery-lock-description = Секунди бездіяльності до блокування сеансу під час живлення від батареї. 0 вимикає блокування.
 schema-power-management-battery-screen-off-label = Вимикати екрани після
 schema-power-management-battery-screen-off-description = Секунди бездіяльності до вимкнення дисплеїв під час живлення від батареї. 0 — ніколи.
-schema-power-management-battery-suspend-label = Режим очікування після
-schema-power-management-battery-suspend-description = Секунди бездіяльності до переходу комп’ютера в режим очікування під час живлення від батареї. 0 — ніколи.
-schema-power-management-battery-hibernate-label = Гібернація після
-schema-power-management-battery-hibernate-description = Секунди бездіяльності до переходу комп’ютера в гібернацію під час живлення від батареї. Спрацьовує лише раніше за режим очікування. 0 — ніколи.
+schema-power-management-battery-sleep-label = Сон після
+schema-power-management-battery-sleep-description = Секунди бездіяльності до переходу комп’ютера в сон під час живлення від батареї, як задано в «Режимі сну». 0 — ніколи.
 greeter-power-hibernate-denied = Гібернацію не дозволено
 greeter-power-hibernate-failed = Не вдалося перейти в гібернацію
 lock-power-hibernate-denied = Гібернацію не дозволено

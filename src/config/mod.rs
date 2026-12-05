@@ -373,6 +373,8 @@ impl Config {
         let layers = config_layers();
         let found_any_config = !layers.is_empty();
         let writable = without.map(|_| writable_config_path());
+        let system = get_system_config_path();
+        let mut locks: Vec<String> = Vec::new();
 
         for layer in layers {
             let content = match std::fs::read_to_string(&layer) {
@@ -391,7 +393,13 @@ impl Config {
                             remove_dotted(&mut value, key);
                         }
                     }
-                    merge_value(&mut merged, value);
+                    let is_system = system.as_ref() == Some(&layer);
+                    if merge_layer(&mut merged, value, is_system, &mut locks) {
+                        warn!(
+                            layer = %layer.display(),
+                            "`locked` is only read from {SYSTEM_CONFIG_FILE}; ignoring it here"
+                        );
+                    }
                     tracing::info!("Loaded config layer from {}", layer.display());
                 }
                 Err(err) => errors.push(format!("Failed to parse {}: {err}", layer.display())),
@@ -466,6 +474,65 @@ fn remove_dotted(doc: &mut toml::Value, path: &str) {
     }
 }
 
+/// The top-level key of the system configuration that lists locked settings.
+///
+/// `locked = ["dock.size", "lock.auto_lock_timeout"]` in
+/// [`SYSTEM_CONFIG_FILE`] makes those dotted keys the system's: the same key in
+/// any layer above it is dropped while merging. Anywhere else it is ignored,
+/// since a lock the user could write would lock nothing.
+pub const LOCKED_KEY: &str = "locked";
+
+/// Take [`LOCKED_KEY`] out of a parsed layer. Returns whether the layer had
+/// one, and the dotted keys it lists (entries that are not strings are
+/// skipped).
+fn take_locks(layer: &mut toml::Value) -> (bool, Vec<String>) {
+    let Some(entry) = layer
+        .as_table_mut()
+        .and_then(|table| table.remove(LOCKED_KEY))
+    else {
+        return (false, Vec::new());
+    };
+    let keys = match entry {
+        toml::Value::Array(items) => items
+            .into_iter()
+            .filter_map(|item| item.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    };
+    (true, keys)
+}
+
+/// The keys `doc` locks, when `doc` is the system configuration.
+pub fn locks_in(doc: &toml::Value) -> Vec<String> {
+    let mut doc = doc.clone();
+    take_locks(&mut doc).1
+}
+
+/// Merge one parsed layer into `merged`, applying system locks.
+///
+/// The system layer (`is_system`) sets `locks`; every other layer has the
+/// locked keys taken out before it is merged, so the system value stands.
+/// Returns true when a layer other than the system one carried `locked`,
+/// which is then ignored.
+fn merge_layer(
+    merged: &mut toml::Value,
+    mut layer: toml::Value,
+    is_system: bool,
+    locks: &mut Vec<String>,
+) -> bool {
+    let (had_locks, keys) = take_locks(&mut layer);
+    if is_system {
+        *locks = keys;
+        merge_value(merged, layer);
+        return false;
+    }
+    for key in locks.iter() {
+        remove_dotted(&mut layer, key);
+    }
+    merge_value(merged, layer);
+    had_locks
+}
+
 fn merge_value(base: &mut toml::Value, overrides: toml::Value) {
     match (base, overrides) {
         (toml::Value::Table(base_map), toml::Value::Table(override_map)) => {
@@ -499,13 +566,39 @@ fn in_working_directory(name: &str) -> PathBuf {
     }
 }
 
+/// The system-wide configuration: the lowest layer, written only by an
+/// administrator (through `otto-system-config`), and the only one that can
+/// lock a setting.
+pub const SYSTEM_CONFIG_FILE: &str = "/etc/otto/config.toml";
+
 fn get_system_config_path() -> Option<PathBuf> {
-    let path = PathBuf::from("/etc/otto/config.toml");
+    let path = PathBuf::from(SYSTEM_CONFIG_FILE);
     if path.exists() {
         Some(path)
     } else {
         None
     }
+}
+
+/// The system configuration as TOML, if there is one that parses.
+///
+/// Reads the file, so call it off the compositor thread or rarely.
+pub fn system_document() -> Option<toml::Value> {
+    let raw = std::fs::read_to_string(SYSTEM_CONFIG_FILE).ok()?;
+    match toml::from_str(&raw) {
+        Ok(doc) => Some(doc),
+        Err(err) => {
+            warn!(%err, "cannot parse {SYSTEM_CONFIG_FILE}");
+            None
+        }
+    }
+}
+
+/// The dotted keys the system configuration locks.
+pub fn system_locks() -> Vec<String> {
+    system_document()
+        .map(|doc| locks_in(&doc))
+        .unwrap_or_default()
 }
 
 /// An override for the user's configuration directory, set by the headless
@@ -1804,8 +1897,8 @@ pub struct LockConfig {
     pub locker_args: Vec<String>,
     /// Deprecated: the single idle lock timeout Otto had before the idle
     /// stages moved to `[power_management.ac]` and `[power_management.battery]`.
-    /// Still read, as the `lock` of both tables when neither sets one — see
-    /// [`PowerManagementConfig::idle_timeouts`].
+    /// Still read, as the `lock` of both tables when neither sets one of its
+    /// own — see [`PowerManagementConfig::legacy_lock_timeout`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_lock_timeout: Option<u64>,
     /// Lock the session before the computer suspends, however the suspend
@@ -1934,7 +2027,8 @@ pub struct PowerManagementConfig {
 
     /// What to do when laptop lid closes (default: "auto")
     /// Options:
-    ///   "auto" - Normal laptop: disable screen, then suspend via logind —
+    ///   "auto" - Normal laptop: disable screen, then sleep via logind the way
+    ///     `sleep` says —
     ///     unless an external monitor is connected or a remote client (RDP
     ///     bridge / screenshare) is actively consuming frames
     ///   "lock" - deprecated: read as "auto" with `lock.on_suspend` on, which
@@ -1949,12 +2043,24 @@ pub struct PowerManagementConfig {
     #[serde(default = "default_on_power_button")]
     pub on_power_button: PowerButtonAction,
 
-    /// How the sleep buttons sleep (default: "suspend"): the login and lock
-    /// screens' and the Otto menu's. Holding Cmd swaps to the other one where
-    /// the machine can hibernate. The compositor only carries the value; the
-    /// clients read it from the config files themselves (`otto_kit::power`).
+    /// How the computer sleeps (default: "suspend_then_hibernate"): when
+    /// idle, on lid close, from the
+    /// power button's `suspend`, and from the sleep buttons (the login and
+    /// lock screens' and the Otto menu's). Holding Cmd on a sleep button
+    /// hibernates at once, or suspends when hibernating is the preference.
+    /// A way the machine cannot sleep falls back to a suspend
+    /// (`otto_kit::power`). The clients read the value from the config files
+    /// themselves.
     #[serde(default)]
     pub sleep: SleepAction,
+
+    /// Seconds a `suspend_then_hibernate` sleep stays suspended before it
+    /// hibernates (default: 7200). Machine-wide: logind reads it from
+    /// systemd-sleep's `HibernateDelaySec`, which `otto-system-config` writes
+    /// to a `sleep.conf.d` drop-in alongside this key. What is in force is
+    /// read back from systemd's files (`crate::power::hibernate_delay`).
+    #[serde(default = "default_hibernate_delay")]
+    pub hibernate_delay: u32,
 
     /// Idle timeouts on AC power, on a machine with no battery, and whenever
     /// the power source cannot be told.
@@ -1988,10 +2094,8 @@ pub struct IdleTimeouts {
     pub lock: u64,
     /// Power the displays off.
     pub screen_off: u64,
-    /// Ask logind to suspend.
-    pub suspend: u64,
-    /// Ask logind to hibernate.
-    pub hibernate: u64,
+    /// Sleep the way `power_management.sleep` says.
+    pub sleep: u64,
 }
 
 impl IdleTimeouts {
@@ -2001,8 +2105,7 @@ impl IdleTimeouts {
         Self {
             lock: clamp(self.lock),
             screen_off: clamp(self.screen_off),
-            suspend: clamp(self.suspend),
-            hibernate: clamp(self.hibernate),
+            sleep: clamp(self.sleep),
         }
     }
 }
@@ -2013,7 +2116,7 @@ impl IdleTimeouts {
 macro_rules! idle_table {
     ($(#[$doc:meta])* $name:ident {
         lock: $lock:expr, screen_off: $screen_off:expr,
-        suspend: $suspend:expr, hibernate: $hibernate:expr $(,)?
+        sleep: $sleep:expr $(,)?
     }) => {
         $(#[$doc])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -2023,12 +2126,9 @@ macro_rules! idle_table {
             pub lock: u64,
             /// Seconds without input before the displays power off; `0` never.
             pub screen_off: u64,
-            /// Seconds without input before the machine suspends; `0` never.
-            pub suspend: u64,
-            /// Seconds without input before the machine hibernates; `0` never.
-            /// Only fires when it comes before `suspend`: the idle count stops
-            /// while the machine sleeps.
-            pub hibernate: u64,
+            /// Seconds without input before the machine sleeps the way
+            /// `power_management.sleep` says; `0` never.
+            pub sleep: u64,
         }
 
         impl Default for $name {
@@ -2036,8 +2136,7 @@ macro_rules! idle_table {
                 Self {
                     lock: $lock,
                     screen_off: $screen_off,
-                    suspend: $suspend,
-                    hibernate: $hibernate,
+                    sleep: $sleep,
                 }
             }
         }
@@ -2047,8 +2146,7 @@ macro_rules! idle_table {
                 IdleTimeouts {
                     lock: t.lock,
                     screen_off: t.screen_off,
-                    suspend: t.suspend,
-                    hibernate: t.hibernate,
+                    sleep: t.sleep,
                 }
             }
         }
@@ -2057,17 +2155,25 @@ macro_rules! idle_table {
 
 idle_table!(
     /// `[power_management.ac]`.
-    AcIdleTimeouts { lock: 0, screen_off: 600, suspend: 0, hibernate: 0 }
+    AcIdleTimeouts {
+        lock: 600,
+        screen_off: 600,
+        sleep: 0
+    }
 );
 idle_table!(
     /// `[power_management.battery]`.
-    BatteryIdleTimeouts { lock: 0, screen_off: 300, suspend: 900, hibernate: 0 }
+    BatteryIdleTimeouts {
+        lock: 300,
+        screen_off: 300,
+        sleep: 900
+    }
 );
 
 impl PowerManagementConfig {
     /// The idle timeouts in force on `source`, clamped, with the deprecated
     /// `lock.auto_lock_timeout` standing in for `lock` when neither table
-    /// locks.
+    /// sets a lock of its own.
     pub fn idle_timeouts(&self, source: PowerSource, lock: &LockConfig) -> IdleTimeouts {
         let mut timeouts: IdleTimeouts = match source {
             PowerSource::Ac => self.ac.into(),
@@ -2081,21 +2187,43 @@ impl PowerManagementConfig {
 
     /// The deprecated `lock.auto_lock_timeout`, when it is what applies: set
     /// to lock, and neither table locking of its own.
+    ///
+    /// A table locks of its own when its `lock` is neither `0` nor that
+    /// source's default. The default locks too, but a configuration written
+    /// before the tables existed carries the default, and its
+    /// `auto_lock_timeout` is what it asked for.
     pub fn legacy_lock_timeout(&self, lock: &LockConfig) -> Option<u64> {
+        let own = |lock: u64, default: u64| lock != 0 && lock != default;
+        let ac_locks = own(self.ac.lock, AcIdleTimeouts::default().lock);
+        let battery_locks = own(self.battery.lock, BatteryIdleTimeouts::default().lock);
         lock.auto_lock_timeout
-            .filter(|&t| t > 0 && self.ac.lock == 0 && self.battery.lock == 0)
+            .filter(|&t| t > 0 && !ac_locks && !battery_locks)
     }
 }
 
-/// Which way of sleeping the sleep buttons take.
+/// How the computer sleeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum SleepAction {
     /// Suspend to RAM.
-    #[default]
     Suspend,
+    /// Suspend to RAM, then hibernate after systemd-sleep's
+    /// `HibernateDelaySec`, or sooner when the battery runs low. The default:
+    /// where logind cannot hibernate, every caller suspends instead.
+    #[default]
+    SuspendThenHibernate,
     /// Write memory to disk and power off.
     Hibernate,
+}
+
+impl From<SleepAction> for otto_kit::power::PowerAction {
+    fn from(sleep: SleepAction) -> Self {
+        match sleep {
+            SleepAction::Suspend => Self::Suspend,
+            SleepAction::SuspendThenHibernate => Self::SuspendThenHibernate,
+            SleepAction::Hibernate => Self::Hibernate,
+        }
+    }
 }
 
 /// Action to take when laptop lid is closed
@@ -2103,7 +2231,8 @@ pub enum SleepAction {
 #[serde(rename_all = "snake_case")]
 #[derive(Default)]
 pub enum LidCloseAction {
-    /// Normal laptop behavior: disable screen, then suspend — unless an
+    /// Normal laptop behavior: disable screen, then sleep the way
+    /// `power_management.sleep` says — unless an
     /// external monitor is connected or a remote session is active
     #[default]
     Auto,
@@ -2126,7 +2255,7 @@ pub enum PowerButtonAction {
     /// Lock the session by launching the configured locker
     #[default]
     Lock,
-    /// Suspend the system (via logind)
+    /// Sleep the way `power_management.sleep` says (via logind)
     Suspend,
     /// Power the machine off (via logind)
     Shutdown,
@@ -2139,10 +2268,19 @@ impl Default for PowerManagementConfig {
             on_lid_close: default_on_lid_close(),
             on_power_button: default_on_power_button(),
             sleep: SleepAction::default(),
+            hibernate_delay: default_hibernate_delay(),
             ac: AcIdleTimeouts::default(),
             battery: BatteryIdleTimeouts::default(),
         }
     }
+}
+
+/// Two hours: long enough that a laptop closed for a meeting wakes at once,
+/// short enough that one left in a bag overnight keeps its battery.
+pub const DEFAULT_HIBERNATE_DELAY: u32 = 7200;
+
+fn default_hibernate_delay() -> u32 {
+    DEFAULT_HIBERNATE_DELAY
 }
 
 fn default_on_power_button() -> PowerButtonAction {
@@ -2707,19 +2845,17 @@ mod tests {
         assert_eq!(
             ac,
             IdleTimeouts {
-                lock: 0,
+                lock: 600,
                 screen_off: 600,
-                suspend: 0,
-                hibernate: 0
+                sleep: 0
             }
         );
         assert_eq!(
             battery,
             IdleTimeouts {
-                lock: 0,
+                lock: 300,
                 screen_off: 300,
-                suspend: 900,
-                hibernate: 0
+                sleep: 900
             }
         );
     }
@@ -2736,8 +2872,7 @@ mod tests {
             IdleTimeouts {
                 lock: 120,
                 screen_off: 300,
-                suspend: 900,
-                hibernate: 0
+                sleep: 900
             }
         );
         assert_eq!(config.power_management.ac, AcIdleTimeouts::default());
@@ -2771,10 +2906,21 @@ mod tests {
         .expect("parses");
         let pm = &config.power_management;
         assert_eq!(pm.legacy_lock_timeout(&config.lock), None);
-        assert_eq!(pm.idle_timeouts(PowerSource::Ac, &config.lock).lock, 0);
+        assert_eq!(pm.idle_timeouts(PowerSource::Ac, &config.lock).lock, 600);
         assert_eq!(
             pm.idle_timeouts(PowerSource::Battery, &config.lock).lock,
             60
+        );
+
+        // A table set to its default or to never does not lock of its own.
+        let config: Config = toml::from_str(
+            "[lock]\nauto_lock_timeout = 400\n[power_management.ac]\nlock = 600\n\
+             [power_management.battery]\nlock = 0\n",
+        )
+        .expect("parses");
+        assert_eq!(
+            config.power_management.legacy_lock_timeout(&config.lock),
+            Some(400)
         );
 
         let config: Config = toml::from_str("[lock]\nauto_lock_timeout = 0\n").expect("parses");
@@ -3733,5 +3879,82 @@ bookmarks = []
             )),
             "quitting rides on the always-on keys, not a shipped binding"
         );
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    fn layer(text: &str) -> toml::Value {
+        toml::from_str(text).expect("test layer parses")
+    }
+
+    fn merged(layers: &[(&str, bool)]) -> (toml::Value, Vec<bool>) {
+        let mut merged = toml::Value::try_from(Config::default()).expect("default is toml");
+        let mut locks = Vec::new();
+        let stray = layers
+            .iter()
+            .map(|(text, system)| merge_layer(&mut merged, layer(text), *system, &mut locks))
+            .collect();
+        (merged, stray)
+    }
+
+    #[test]
+    fn a_locked_key_keeps_the_system_value() {
+        let (merged, stray) = merged(&[
+            (
+                "locked = [\"dock.size\"]\n[dock]\nsize = 1.5\nautohide = false\n",
+                true,
+            ),
+            ("[dock]\nsize = 2.0\nautohide = true\n", false),
+        ]);
+        assert_eq!(stray, [false, false]);
+        assert_eq!(merged["dock"]["size"].as_float(), Some(1.5));
+        // A key the system does not lock is still the user's.
+        assert_eq!(merged["dock"]["autohide"].as_bool(), Some(true));
+        // `locked` itself never reaches the configuration.
+        assert!(merged.get(LOCKED_KEY).is_none());
+    }
+
+    #[test]
+    fn locked_outside_the_system_layer_is_ignored() {
+        let (merged, stray) = merged(&[
+            ("[dock]\nsize = 1.5\n", true),
+            ("locked = [\"dock.size\"]\n[dock]\nsize = 2.0\n", false),
+            ("[dock]\nsize = 0.75\n", false),
+        ]);
+        assert_eq!(stray, [false, true, false]);
+        assert_eq!(merged["dock"]["size"].as_float(), Some(0.75));
+        assert!(merged.get(LOCKED_KEY).is_none());
+    }
+
+    #[test]
+    fn a_lock_with_no_system_value_drops_the_user_value() {
+        let (merged, _) = merged(&[
+            ("locked = [\"dock.autohide\"]\n", true),
+            ("[dock]\nautohide = true\n", false),
+        ]);
+        assert_eq!(
+            merged["dock"]["autohide"].as_bool(),
+            Some(Config::default().dock.autohide)
+        );
+    }
+
+    #[test]
+    fn the_merged_layers_still_make_a_config() {
+        let (merged, _) = merged(&[
+            ("locked = [\"dock.size\", 3]\n[dock]\nsize = 1.5\n", true),
+            ("locked = []\n[dock]\nsize = 2.0\n", false),
+        ]);
+        let config: Config = merged.try_into().expect("locks do not break the config");
+        assert_eq!(config.dock.size, 1.5);
+    }
+
+    #[test]
+    fn locks_are_read_from_the_system_document() {
+        let doc = layer("locked = [\"dock.size\", 7, \"lock.on_suspend\"]\n");
+        assert_eq!(locks_in(&doc), ["dock.size", "lock.on_suspend"]);
+        assert!(locks_in(&layer("[dock]\nsize = 1.0\n")).is_empty());
     }
 }

@@ -322,10 +322,10 @@ settings-sound-no-cards = Brak kart dźwiękowych
 ## Settings — Power
 
 settings-manage-lid-switch = Obsługuj przełącznik pokrywy
-settings-manage-lid-switch-detail = Otto usypia po zamknięciu pokrywy zamiast logind
+settings-manage-lid-switch-detail = Otto usypia komputer po zamknięciu pokrywy zamiast logind
 settings-on-lid-close = Po zamknięciu pokrywy
-settings-on-lid-close-detail = Z ekranem zewnętrznym lub połączeniem zdalnym komputer nie zasypia
-settings-on-power-button = Po naciśnięciu przycisku zasilania
+settings-on-lid-close-detail = Usypia zgodnie z Trybem uśpienia. Nie zasypia przy ekranie zewnętrznym lub połączeniu zdalnym
+settings-on-power-button = Przycisk zasilania
 
 
 ## Settings — Lock & Login
@@ -335,7 +335,7 @@ settings-lock-after = Blokuj po
 settings-lock-screen = Ekran blokady
 settings-lock-screen-detail = Zacznie obowiązywać przy następnym zablokowaniu ekranu
 settings-lock-screen-arguments = Parametry ekranu blokady
-settings-lock-on-suspend = Blokuj, gdy komputer usypia
+settings-lock-on-suspend = Blokuj przy uśpieniu
 settings-group-login = Logowanie
 settings-greeter = Ekran logowania
 settings-greeter-detail = Zacznie obowiązywać po następnym zalogowaniu
@@ -363,8 +363,22 @@ settings-startup-menu-app = Aplikacja lub program…
 settings-startup-menu-command = Polecenie…
 settings-startup-open-config = Otwórz plik konfiguracji
 settings-lock-never = Nigdy
-# Under each Lock & Login row: the compositor asks for the password before it applies a change.
-settings-asks-for-password = Zmiana wymaga podania hasła
+settings-value-on = Włączone
+settings-value-off = Wyłączone
+settings-value-empty = Brak
+settings-locked-by-admin = Ustawione przez administratora
+settings-saved-for-everyone = Zapisywane dla wszystkich na tym komputerze, po podaniu hasła administratora
+settings-overrides-system = Zastępuje ustawienie systemowe: { $value }
+settings-use-system-setting = Przywróć
+settings-system-wide-row = Dla wszystkich na tym komputerze
+settings-system-wide-detail = Ustaw je jako początkowe dla każdego użytkownika
+settings-system-wide-button = Zapisz dla całego systemu…
+settings-system-wide-title = Zapisz ustawienia { $pane } dla wszystkich
+settings-system-wide-body = Wszyscy na tym komputerze zaczynają od tych ustawień. Mogą je zmienić dla siebie, chyba że je zablokujesz.
+settings-system-wide-lock = Nie pozwalaj innym użytkownikom ich zmieniać
+settings-system-wide-save = Zapisz dla wszystkich
+settings-system-wide-waiting = Oczekiwanie na hasło administratora…
+settings-system-wide-cancelled = Nic nie zostało zapisane.
 settings-login-background-failed = Nie udało się zmienić tła ekranu logowania
 settings-login-background-not-image = To nie jest obraz PNG, JPEG ani WebP
 settings-login-background-too-large = Większy niż 20 MB
@@ -1290,9 +1304,9 @@ schema-audio-sound-theme-description = Nazwa motywu dźwiękowego XDG. Puste wyk
 schema-power-management-manage-lid-switch-label = Obsługuj przełącznik pokrywy
 schema-power-management-manage-lid-switch-description = Otto reaguje na pokrywę zamiast pozostawiać to logind.
 schema-power-management-on-lid-close-label = Po zamknięciu pokrywy
-schema-power-management-on-lid-close-description = Co się dzieje po zamknięciu pokrywy laptopa.
+schema-power-management-on-lid-close-description = Co się dzieje po zamknięciu pokrywy laptopa. Usypia zgodnie z Trybem uśpienia.
 schema-power-management-on-power-button-label = Po naciśnięciu przycisku zasilania
-schema-power-management-on-power-button-description = Co się dzieje po naciśnięciu sprzętowego przycisku zasilania.
+schema-power-management-on-power-button-description = Co się dzieje po naciśnięciu sprzętowego przycisku zasilania. Uśpij działa według Trybu uśpienia.
 
 # --- lock ---
 schema-lock-locker-command-label = Polecenie ekranu blokady
@@ -2986,15 +3000,19 @@ audio-engine-low-latency = Niskie opóźnienie
 
 ## Sleep, hibernate, restart and shut down
 
-settings-sleep = Uśpij
-settings-sleep-detail = Przytrzymaj Cmd na przycisku uśpienia, aby użyć drugiego sposobu
+settings-sleep = Tryb uśpienia
+settings-sleep-detail = Dotyczy bezczynności, pokrywy, przycisku zasilania i poleceń uśpienia w menu
+settings-sleep-detail-hibernate = Dotyczy bezczynności, pokrywy, przycisku zasilania i poleceń uśpienia w menu. Po { $duration } uśpienia hibernuje
+settings-sleep-detail-hibernate-unknown = Dotyczy bezczynności, pokrywy, przycisku zasilania i poleceń uśpienia w menu. Po pewnym czasie uśpienia, ustalonym przez system, hibernuje
+settings-sleep-detail-no-hibernate = Ten komputer nie obsługuje hibernacji, więc przechodzi we wstrzymanie
 settings-group-plugged-in = Na zasilaczu
 settings-group-on-battery = Na baterii
+settings-group-sleep = Uśpienie
 settings-screen-off-after = Wyłączaj ekran po
-settings-suspend-after = Usypiaj po
+settings-sleep-after = Usypiaj po
 settings-hibernate-after = Hibernuj po
-settings-hibernate-after-detail = Tylko gdy wypada przed uśpieniem
 settings-choice-sleep-suspend = Wstrzymanie
+settings-choice-sleep-suspend-then-hibernate = Wstrzymanie, potem hibernacja
 settings-choice-sleep-hibernate = Hibernacja
 bar-otto-sleep = Uśpij
 bar-otto-hibernate = Hibernuj
@@ -3006,24 +3024,22 @@ bar-restart-grant = Uruchom ponownie
 bar-shutdown-title = Wyłączyć teraz?
 bar-shutdown-body = Niezapisane zmiany w aplikacjach zostaną utracone.
 bar-shutdown-grant = Wyłącz
-schema-power-management-sleep-label = Uśpienie
-schema-power-management-sleep-description = Jak usypiają przyciski uśpienia. Przytrzymanie Cmd wybiera drugi sposób.
+schema-power-management-sleep-label = Tryb uśpienia
+schema-power-management-sleep-description = Jak komputer usypia: przy bezczynności, po zamknięciu pokrywy, przyciskiem zasilania i przyciskami uśpienia. Przytrzymanie Cmd na przycisku uśpienia hibernuje, albo wstrzymuje, jeśli wybrano Hibernację.
+schema-power-management-hibernate-delay-label = Hibernuj po
+schema-power-management-hibernate-delay-description = Jak długo komputer pozostaje uśpiony przed hibernacją, gdy Tryb uśpienia to Wstrzymanie, potem hibernacja.
 schema-power-management-ac-lock-label = Blokuj po
 schema-power-management-ac-lock-description = Sekundy bez aktywności przed zablokowaniem sesji na zasilaczu. 0 oznacza brak blokady.
 schema-power-management-ac-screen-off-label = Wyłączaj ekrany po
 schema-power-management-ac-screen-off-description = Sekundy bez aktywności przed wyłączeniem ekranów na zasilaczu. 0 oznacza nigdy.
-schema-power-management-ac-suspend-label = Usypiaj po
-schema-power-management-ac-suspend-description = Sekundy bez aktywności przed uśpieniem komputera na zasilaczu. 0 oznacza nigdy.
-schema-power-management-ac-hibernate-label = Hibernuj po
-schema-power-management-ac-hibernate-description = Sekundy bez aktywności przed hibernacją komputera na zasilaczu. Działa tylko przed uśpieniem. 0 oznacza nigdy.
+schema-power-management-ac-sleep-label = Usypiaj po
+schema-power-management-ac-sleep-description = Sekundy bez aktywności przed uśpieniem komputera na zasilaczu, zgodnie z Trybem uśpienia. 0 oznacza nigdy.
 schema-power-management-battery-lock-label = Blokuj po
 schema-power-management-battery-lock-description = Sekundy bez aktywności przed zablokowaniem sesji na baterii. 0 oznacza brak blokady.
 schema-power-management-battery-screen-off-label = Wyłączaj ekrany po
 schema-power-management-battery-screen-off-description = Sekundy bez aktywności przed wyłączeniem ekranów na baterii. 0 oznacza nigdy.
-schema-power-management-battery-suspend-label = Usypiaj po
-schema-power-management-battery-suspend-description = Sekundy bez aktywności przed uśpieniem komputera na baterii. 0 oznacza nigdy.
-schema-power-management-battery-hibernate-label = Hibernuj po
-schema-power-management-battery-hibernate-description = Sekundy bez aktywności przed hibernacją komputera na baterii. Działa tylko przed uśpieniem. 0 oznacza nigdy.
+schema-power-management-battery-sleep-label = Usypiaj po
+schema-power-management-battery-sleep-description = Sekundy bez aktywności przed uśpieniem komputera na baterii, zgodnie z Trybem uśpienia. 0 oznacza nigdy.
 greeter-power-hibernate-denied = Hibernacja niedozwolona
 greeter-power-hibernate-failed = Nie udało się zahibernować
 lock-power-hibernate-denied = Hibernacja niedozwolona

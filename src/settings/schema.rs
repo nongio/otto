@@ -35,29 +35,27 @@ impl Apply {
     }
 }
 
-/// One row of the schema.
-/// The settings that decide what runs in front of the password, or whether
-/// the session locks at all. Changing one over the bus first asks polkit
-/// (`org.otto.settings.lock`), which shows the auth panel; see
-/// `src/settings/polkit.rs`.
-pub const PROTECTED: &[&str] = &[
-    "lock.locker_command",
-    "lock.locker_args",
-    "power_management.ac.lock",
-    "power_management.battery.lock",
-    "lock.on_suspend",
-    "login.greeter_command",
-    "login.greeter_args",
-    "power_management.manage_lid_switch",
-    "power_management.on_lid_close",
-    "power_management.on_power_button",
-];
-
-/// Whether changing `id` asks for the password.
-pub fn is_protected(id: &str) -> bool {
-    PROTECTED.contains(&id)
+/// Where a setting can be saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// The user's own configuration by default, or system-wide on request.
+    Any,
+    /// Only system-wide: something read where no user's configuration is,
+    /// such as the greeter, which runs before anyone has logged in. `Set` and
+    /// `Reset` refuse it; `SetSystem` writes it.
+    System,
 }
 
+impl Scope {
+    pub fn wire_name(self) -> &'static str {
+        match self {
+            Scope::Any => "any",
+            Scope::System => "system",
+        }
+    }
+}
+
+/// One row of the schema.
 pub struct SettingSpec {
     /// Dotted path, matching the configuration structure.
     pub id: &'static str,
@@ -87,16 +85,22 @@ pub struct SettingSpec {
     /// The backends (as [`crate::state::Backend::backend_name`] names them)
     /// the setting has any effect under. Empty means all of them.
     pub backends: &'static [&'static str],
+    /// Where the setting can be saved.
+    pub scope: Scope,
 }
 
 impl SettingSpec {
     /// The entries of `choices` this session cannot take: the ones this build
-    /// left out, plus a renderer that was asked for but could not come up on
-    /// this machine, so the session fell back (see
-    /// [`crate::renderer::vulkan_api::vulkan_fallback`]).
+    /// left out, a renderer that was asked for but could not come up on this
+    /// machine, so the session fell back (see
+    /// [`crate::renderer::vulkan_api::vulkan_fallback`]), and a way of
+    /// sleeping logind says the machine cannot take (see
+    /// [`crate::power::unavailable_sleeps`]).
     pub fn unavailable_now(&self) -> Vec<&'static str> {
-        #[cfg_attr(not(feature = "vulkan"), allow(unused_mut))]
         let mut out = self.unavailable_choices.to_vec();
+        if self.id == "power_management.sleep" {
+            out.extend(crate::power::unavailable_sleeps());
+        }
         #[cfg(feature = "vulkan")]
         if self.id == "rendering.renderer"
             && crate::renderer::vulkan_api::vulkan_fallback().is_some()
@@ -105,6 +109,15 @@ impl SettingSpec {
             out.push("vulkan");
         }
         out
+    }
+
+    /// Whether `value` is the default of a setting that falls back from it
+    /// rather than failing: the way of sleeping, which is a suspend where
+    /// logind cannot do what it says (see `otto_kit::power`). Such a default
+    /// stays storable even where it is unavailable, so a system-wide save
+    /// carrying the value in force is not refused.
+    fn default_that_falls_back(&self, value: &SettingValue) -> bool {
+        self.id == "power_management.sleep" && *value == crate::settings::default_of(self)
     }
 
     /// The values the setting takes in this session: `choices`, plus the
@@ -149,7 +162,7 @@ impl SettingSpec {
                     choices.join(", ")
                 )));
             }
-            if self.unavailable_now().contains(&text) {
+            if self.unavailable_now().contains(&text) && !self.default_that_falls_back(value) {
                 return Err(Invalid::Unavailable(format!(
                     "`{}` cannot be `{text}` here",
                     self.id
@@ -224,6 +237,15 @@ const fn spec(
         choice_labels: &[],
         unavailable_choices: &[],
         backends: &[],
+        scope: Scope::Any,
+    }
+}
+
+/// A setting that is only ever saved system-wide. See [`Scope::System`].
+const fn system_only(spec: SettingSpec) -> SettingSpec {
+    SettingSpec {
+        scope: Scope::System,
+        ..spec
     }
 }
 const fn ranged(
@@ -964,7 +986,7 @@ pub static SETTINGS: &[SettingSpec] = &[
     labelled_choice(
         "power_management.on_lid_close",
         "When the lid closes",
-        "What happens when the laptop lid is closed.",
+        "What happens when the laptop lid is closed. It sleeps the way Sleep mode says.",
         Live,
         &["auto", "disable_internal_screen"],
         &[
@@ -975,7 +997,8 @@ pub static SETTINGS: &[SettingSpec] = &[
     labelled_choice(
         "power_management.on_power_button",
         "When the power button is pressed",
-        "What happens when the hardware power button is pressed.",
+        "What happens when the hardware power button is pressed. Sleep follows Sleep \
+         mode.",
         Live,
         &["ignore", "lock", "suspend", "shutdown"],
         &[
@@ -987,12 +1010,32 @@ pub static SETTINGS: &[SettingSpec] = &[
     ),
     labelled_choice(
         "power_management.sleep",
-        "Sleep",
-        "How the sleep buttons sleep. Holding Cmd takes the other way.",
+        "Sleep mode",
+        "How the computer sleeps: when it is idle, when the lid closes, from the \
+         power button and from the sleep buttons. Holding Cmd on a sleep button \
+         hibernates instead, or suspends if this is Hibernate.",
         Live,
-        &["suspend", "hibernate"],
-        &["settings-choice-sleep-suspend", "settings-choice-sleep-hibernate"],
+        &["suspend", "suspend_then_hibernate", "hibernate"],
+        &[
+            "settings-choice-sleep-suspend",
+            "settings-choice-sleep-suspend-then-hibernate",
+            "settings-choice-sleep-hibernate",
+        ],
     ),
+    // Machine-wide: logind's SuspendThenHibernate reads systemd-sleep's
+    // `HibernateDelaySec`, which `otto-system-config` writes with it. The
+    // value served is the one in force, read back from systemd's files.
+    system_only(ranged(
+        "power_management.hibernate_delay",
+        Int,
+        "Hibernate after",
+        "How long the computer stays asleep before it hibernates, when Sleep mode \
+         is Suspend, then hibernate.",
+        Live,
+        600.0,
+        43200.0,
+        60.0,
+    )),
     ranged(
         "power_management.ac.lock",
         Int,
@@ -1014,20 +1057,10 @@ pub static SETTINGS: &[SettingSpec] = &[
         60.0,
     ),
     ranged(
-        "power_management.ac.suspend",
+        "power_management.ac.sleep",
         Int,
-        "Suspend after",
-        "Seconds without input before the computer suspends on AC power. 0 never.",
-        Live,
-        0.0,
-        86400.0,
-        60.0,
-    ),
-    ranged(
-        "power_management.ac.hibernate",
-        Int,
-        "Hibernate after",
-        "Seconds without input before the computer hibernates on AC power. Only fires before suspend. 0 never.",
+        "Sleep after",
+        "Seconds without input before the computer sleeps on AC power, the way Sleep mode says. 0 never.",
         Live,
         0.0,
         86400.0,
@@ -1054,20 +1087,10 @@ pub static SETTINGS: &[SettingSpec] = &[
         60.0,
     ),
     ranged(
-        "power_management.battery.suspend",
+        "power_management.battery.sleep",
         Int,
-        "Suspend after",
-        "Seconds without input before the computer suspends on battery. 0 never.",
-        Live,
-        0.0,
-        86400.0,
-        60.0,
-    ),
-    ranged(
-        "power_management.battery.hibernate",
-        Int,
-        "Hibernate after",
-        "Seconds without input before the computer hibernates on battery. Only fires before suspend. 0 never.",
+        "Sleep after",
+        "Seconds without input before the computer sleeps on battery, the way Sleep mode says. 0 never.",
         Live,
         0.0,
         86400.0,
@@ -1095,20 +1118,22 @@ pub static SETTINGS: &[SettingSpec] = &[
         "Lock the screen before the computer suspends, so it wakes to the lock screen.",
         Live,
     ),
-    spec(
+    // The greeter runs before anyone logs in, so it only ever reads the
+    // system-wide configuration.
+    system_only(spec(
         "login.greeter_command",
         Str,
         "Greeter command",
         "The greeter launched in login mode.",
         Restart,
-    ),
-    spec(
+    )),
+    system_only(spec(
         "login.greeter_args",
         StrList,
         "Greeter arguments",
         "Arguments passed to the greeter.",
         Restart,
-    ),
+    )),
     // ---- Search ----------------------------------------------------------
     spec(
         "search.folders",
@@ -1332,6 +1357,39 @@ mod tests {
                 .validate(&SettingValue::Str("vulkan".into()))
                 .is_ok(),
             cfg!(feature = "vulkan")
+        );
+    }
+
+    /// The default way of sleeping stays storable where logind cannot take
+    /// it, so a system-wide save of the value in force goes through; another
+    /// unavailable one is still refused.
+    #[test]
+    fn the_sleep_default_is_storable_where_unavailable() {
+        let sleep = lookup("power_management.sleep").expect("sleep is in the schema");
+        let value = |token: &str| SettingValue::Str(token.to_string());
+        assert_eq!(
+            crate::settings::default_of(sleep),
+            value("suspend_then_hibernate")
+        );
+        assert!(sleep.default_that_falls_back(&value("suspend_then_hibernate")));
+        assert!(!sleep.default_that_falls_back(&value("hibernate")));
+        assert!(sleep.validate(&value("suspend_then_hibernate")).is_ok());
+    }
+
+    #[test]
+    fn only_the_greeter_and_the_hibernate_delay_are_system_only() {
+        let system: Vec<&str> = SETTINGS
+            .iter()
+            .filter(|spec| spec.scope == Scope::System)
+            .map(|spec| spec.id)
+            .collect();
+        assert_eq!(
+            system,
+            [
+                "power_management.hibernate_delay",
+                "login.greeter_command",
+                "login.greeter_args"
+            ]
         );
     }
 

@@ -461,18 +461,21 @@ settings-network-vpn-import-no-nmcli = Not imported: nmcli is not installed
 ## Settings — Power
 
 settings-manage-lid-switch = Handle the lid switch
-settings-manage-lid-switch-detail = Otto suspends on lid close instead of logind
+settings-manage-lid-switch-detail = Otto puts the computer to sleep on lid close instead of logind
 settings-on-lid-close = When the lid closes
-settings-on-lid-close-detail = Stays awake with an external display or a remote viewer
-settings-on-power-button = When the power button is pressed
-settings-sleep = Sleep
-settings-sleep-detail = Hold Cmd on a sleep button to take the other way
+settings-on-lid-close-detail = It sleeps the way Sleep mode says. Stays awake with an external display or a remote viewer
+settings-on-power-button = Power button
+settings-sleep = Sleep mode
+settings-sleep-detail = For idle, the lid, the power button and the Sleep menu items
+settings-sleep-detail-hibernate = For idle, the lid, the power button and the Sleep menu items. Hibernates after { $duration } asleep
+settings-sleep-detail-hibernate-unknown = For idle, the lid, the power button and the Sleep menu items. Hibernates after a while asleep, set by the system
+settings-sleep-detail-no-hibernate = This computer can't hibernate, so it suspends
 settings-group-plugged-in = Plugged in
 settings-group-on-battery = On battery
-settings-screen-off-after = Turn screen off after
-settings-suspend-after = Suspend after
+settings-group-sleep = Sleep
+settings-screen-off-after = Turn off screen after
+settings-sleep-after = Sleep after
 settings-hibernate-after = Hibernate after
-settings-hibernate-after-detail = Only fires if it comes before Suspend
 
 
 ## Settings — Lock & Login
@@ -482,7 +485,7 @@ settings-lock-after = Lock after
 settings-lock-screen = Lock screen
 settings-lock-screen-detail = Applies the next time the screen locks
 settings-lock-screen-arguments = Lock screen arguments
-settings-lock-on-suspend = Lock when the computer sleeps
+settings-lock-on-suspend = Lock when sleeping
 settings-group-login = Login
 settings-greeter = Greeter
 settings-greeter-detail = Applies at the next login
@@ -510,8 +513,29 @@ settings-startup-menu-app = App or program…
 settings-startup-menu-command = Command…
 settings-startup-open-config = Open config file
 settings-lock-never = Never
-# Under each Lock & Login row: the compositor asks for the password before it applies a change.
-settings-asks-for-password = Changing this asks for your password
+# A setting's value in text, where a row shows it rather than a control.
+settings-value-on = On
+settings-value-off = Off
+settings-value-empty = None
+# Under a row the administrator has locked; the row can't be changed.
+settings-locked-by-admin = Set by your administrator
+# Under a row that is only ever saved for everyone (the greeter).
+settings-saved-for-everyone = Saved for everyone on this computer, after an administrator's password
+# Under a row whose value differs from the system-wide one. $value is the system-wide value.
+settings-overrides-system = Overrides the system-wide setting: { $value }
+# The button on such a row: drops your own value so the system-wide one applies.
+settings-use-system-setting = Reset
+# The last row of a pane, whose button saves the pane's settings for every user.
+settings-system-wide-row = For everyone on this computer
+settings-system-wide-detail = Make these the settings every user starts with
+settings-system-wide-button = Save System-Wide…
+# The sheet the button opens. $pane is the pane's name.
+settings-system-wide-title = Save { $pane } settings for everyone
+settings-system-wide-body = Everyone on this computer starts with these. They can still change them for themselves, unless you lock them.
+settings-system-wide-lock = Don't let other users change these
+settings-system-wide-save = Save for Everyone
+settings-system-wide-waiting = Waiting for an administrator's password…
+settings-system-wide-cancelled = Nothing was saved.
 # Under the login screen's Background image row when the last change did not go through.
 settings-login-background-failed = Couldn't change the login screen background
 settings-login-background-not-image = Not a PNG, JPEG or WebP image
@@ -714,9 +738,10 @@ settings-choice-lid-auto = Sleep
 settings-choice-lid-disable-internal = Keep running
 settings-choice-power-ignore = Do nothing
 settings-choice-power-lock = Lock the screen
-settings-choice-power-suspend = Suspend
+settings-choice-power-suspend = Sleep
 settings-choice-power-shutdown = Shut down
 settings-choice-sleep-suspend = Suspend
+settings-choice-sleep-suspend-then-hibernate = Suspend, then hibernate
 settings-choice-sleep-hibernate = Hibernate
 settings-choice-widget-none = None
 settings-choice-widget-calendar = Calendar
@@ -1400,8 +1425,9 @@ bar-otto-lock = Lock Screen
 # The keys that lock the screen, shown beside Lock Screen in the Otto menu.
 bar-otto-lock-shortcut = Ctrl+Alt+Esc
 bar-otto-log-out = Log Out
-# Sleep sends the machine to sleep at once; holding Cmd swaps it for
-# Hibernate (or back, when hibernating is the preferred sleep).
+# Sleep sends the machine to sleep at once, the way Sleep mode says (a
+# suspend, or a suspend that turns into hibernation later); holding Cmd swaps
+# it for Hibernate (or back, when hibernating is the preferred sleep).
 bar-otto-sleep = Sleep
 bar-otto-hibernate = Hibernate
 bar-otto-restart = Restart…
@@ -1602,27 +1628,25 @@ schema-audio-sound-theme-description = XDG sound theme name. Empty auto-detects.
 schema-power-management-manage-lid-switch-label = Handle the lid switch
 schema-power-management-manage-lid-switch-description = Let Otto act on the lid rather than leaving it to logind.
 schema-power-management-on-lid-close-label = When the lid closes
-schema-power-management-on-lid-close-description = What happens when the laptop lid is closed.
+schema-power-management-on-lid-close-description = What happens when the laptop lid is closed. It sleeps the way Sleep mode says.
 schema-power-management-on-power-button-label = When the power button is pressed
-schema-power-management-on-power-button-description = What happens when the hardware power button is pressed.
-schema-power-management-sleep-label = Sleep
-schema-power-management-sleep-description = How the sleep buttons sleep. Holding Cmd takes the other way.
+schema-power-management-on-power-button-description = What happens when the hardware power button is pressed. Sleep follows Sleep mode.
+schema-power-management-sleep-label = Sleep mode
+schema-power-management-sleep-description = How the computer sleeps: when it is idle, when the lid closes, from the power button and from the sleep buttons. Holding Cmd on a sleep button hibernates instead, or suspends if this is Hibernate.
+schema-power-management-hibernate-delay-label = Hibernate after
+schema-power-management-hibernate-delay-description = How long the computer stays asleep before it hibernates, when Sleep mode is Suspend, then hibernate.
 schema-power-management-ac-lock-label = Lock after
 schema-power-management-ac-lock-description = Seconds without input before the session locks on AC power. 0 never locks.
 schema-power-management-ac-screen-off-label = Turn screens off after
 schema-power-management-ac-screen-off-description = Seconds without input before the displays power off on AC power. 0 never.
-schema-power-management-ac-suspend-label = Suspend after
-schema-power-management-ac-suspend-description = Seconds without input before the computer suspends on AC power. 0 never.
-schema-power-management-ac-hibernate-label = Hibernate after
-schema-power-management-ac-hibernate-description = Seconds without input before the computer hibernates on AC power. Only fires before suspend. 0 never.
+schema-power-management-ac-sleep-label = Sleep after
+schema-power-management-ac-sleep-description = Seconds without input before the computer sleeps on AC power, the way Sleep mode says. 0 never.
 schema-power-management-battery-lock-label = Lock after
 schema-power-management-battery-lock-description = Seconds without input before the session locks on battery. 0 never locks.
 schema-power-management-battery-screen-off-label = Turn screens off after
 schema-power-management-battery-screen-off-description = Seconds without input before the displays power off on battery. 0 never.
-schema-power-management-battery-suspend-label = Suspend after
-schema-power-management-battery-suspend-description = Seconds without input before the computer suspends on battery. 0 never.
-schema-power-management-battery-hibernate-label = Hibernate after
-schema-power-management-battery-hibernate-description = Seconds without input before the computer hibernates on battery. Only fires before suspend. 0 never.
+schema-power-management-battery-sleep-label = Sleep after
+schema-power-management-battery-sleep-description = Seconds without input before the computer sleeps on battery, the way Sleep mode says. 0 never.
 
 # --- lock ---
 schema-lock-locker-command-label = Lock screen command

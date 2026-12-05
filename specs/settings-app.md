@@ -131,9 +131,13 @@ method names, types and error names are fixed by the wire contract):
 - **Set** — sets one setting to one value. Fails with a distinguishable error
   for: unknown identifier, wrong type, value out of range, and apply failure.
 - **Reset** — removes a setting from the user's configuration, so its value
-  reverts to whatever the lower configuration layers provide. This is distinct
+  reverts to whatever the lower configuration layers provide: the system-wide
+  value when there is one, the built-in default otherwise. This is distinct
   from setting it to its default value: after a reset, a later change to a
   lower layer is again visible.
+- **Set system-wide** — saves settings for every user in the system
+  configuration, and locks or unlocks them there (see
+  [User and system settings](#user-and-system-settings)).
 - **Changed signal** — emitted whenever any setting's effective value changes,
   carrying the identifiers and their new values. It is emitted for changes
   originating anywhere: this app, another client, an in-compositor interaction
@@ -196,6 +200,41 @@ before this session exists; the renderer is created once, when the backend
 brings the GPU up. Marking a
 setting `live` is a promise that it takes effect, and marking one `restart` is
 a promise that a restart is what it takes.
+
+### User and system settings
+
+A change saves to the user's own configuration, with no prompt. The user's
+file belongs to the user, and any program running as them can edit it, so a
+password in front of it would protect nothing.
+
+Any setting can also be saved system-wide, to `/etc/otto/config.toml`, which
+every user's session reads under their own file. Writing it needs an
+administrator's password: the compositor runs a small helper,
+`/usr/lib/otto/otto-system-config`, through `pkexec` behind the polkit action
+`org.otto.settings.system` (`auth_admin_keep`). The helper edits that file,
+and systemd-sleep's drop-in for the hibernate delay, and nothing else, keeping its comments, and replaces it in a single rename (0644,
+root-owned). There is no daemon.
+
+The schema gives every setting a scope: `any`, or `system` for the few that
+only mean something system-wide. The greeter's command and arguments are
+`system`: the greeter runs before anyone logs in and never reads a user's
+file. So is `power_management.hibernate_delay`, systemd-sleep's
+`HibernateDelaySec`, which logind applies to the whole machine; the helper
+writes it to `/etc/systemd/sleep.conf.d/50-otto.conf` as well (see
+[lid-power](./lid-power.md#hibernate-delay)). `Set` and `Reset` refuse a `system` setting; the app saves a change to
+one system-wide straight away, which asks for the password.
+
+The user's file wins over a system-wide value, unless the key is locked. The
+system configuration may list keys in a top-level `locked = [...]`; while the
+layers merge, a locked key (or anything under a locked table) is dropped from
+every layer above the system one, so the system value stands. `Set` and
+`Reset` refuse a locked key. A `locked` list in any other file is ignored with
+a warning, since a lock the user could write locks nothing.
+
+The schema reports, per setting, the system value when there is one, whether
+it is locked, and whether the user's own value overrides it, and its default
+is the system value when there is one, since that is what a reset falls back
+to.
 
 ### Reaching what already holds the value
 
@@ -347,8 +386,8 @@ Which file that is follows from the same rule: the writable file is the
 highest-priority layer that is actually present, so what is written is what
 takes effect. Writing into any lower layer would apply the setting live and let
 it revert on the next reload, which reads as a settings app that does not save.
-The system-wide layer is never written — it belongs to the package rather than
-to the user — and when no layer above it exists, the user's own config is
+The system-wide layer is never written by a change of the user's own; only a
+system-wide save reaches it, through the helper. When no layer above it exists, the user's own config is
 created rather than a file in whatever directory the session started from. A
 session whose writable file is not the user's own config says so in the log,
 since from `~/.config/otto` alone that is invisible.
@@ -564,24 +603,47 @@ search is scrolled into view. The panes are:
   plugged in shows up without reopening it. Volume runs to 100 %; something boosted past it shows at the
   end of the track. With no server answering, the pane says so and keeps the
   interface-sound rows.
-- **Power** — lid switch handling, power button action, how the sleep buttons
-  sleep, and the idle timeouts in two groups, *Plugged in* and *On battery*:
-  *Lock screen*, *Turn screen off*, *Suspend* and *Hibernate*, each a stepped
+- **Power** — four groups, top to bottom. *On battery* and *Plugged in* hold
+  the idle timeouts (`power_management.{battery,ac}.{screen_off,lock,sleep}`):
+  *Turn off screen after*, *Lock after* and *Sleep after*, each a stepped
   slider with ticks: 1, 2, 5, 10, 15 and 30 minutes, 1, 2 and 3 hours, then
   *Never* at the far end. The readout beside it names the stop, and keeps one
   width so the track does not move. A value written by hand shows at the
-  nearest stop; the arrow keys move one stop. The *Hibernate* rows say that
-  they only fire when they come before *Suspend*, because the idle count stops
-  while the machine sleeps. The *Lock screen* rows ask for the password, like
-  the other settings that decide whether the session locks; a drag on one
-  moves the knob without asking and sends the value once, on release, so a
-  drag is one prompt.
-- On the same pane, *When the lid closes* offers *Sleep* and *Keep running*
-  (`auto`, `disable_internal_screen`), with a hint that the machine stays
-  awake with an external display or a remote viewer. Whether the sleep locks
-  first is *Lock when the computer sleeps*, on Lock & Login, as for any sleep.
-- **Lock & Login** — whether a suspend locks first, which locker runs the lock screen,
-  which greeter runs the login screen. *Start at login* edits `[[exec_once]]`
+  nearest stop; the arrow keys move one stop. They are user settings like any
+  other: a row overriding the system-wide value says so, naming the system
+  value as its stop ("10 minutes"), with Reset beside the slider; a locked one
+  shows its value read-only.
+- *Sleep* comes next: *Sleep mode*, *When the lid closes*, *Power button*,
+  *Lock when sleeping* (`lock.on_suspend`) and, last because it is the
+  advanced one, *Handle the lid switch*. Sleep mode
+  (`power_management.sleep`) offers *Suspend*, *Suspend, then hibernate* and
+  *Hibernate*, and is how the computer sleeps everywhere: when idle, on lid
+  close, from the power button's *Sleep* and from the sleep buttons (see
+  [lid-power](./lid-power.md#sleep-mode)); its row says so. The compositor
+  asks logind once, off its event loop, whether it can hibernate and
+  suspend-then-hibernate, and lists the ways it cannot in
+  `unavailable_choices`; the menu leaves them out and the compositor refuses
+  them, as it does an unavailable renderer. Until logind has answered,
+  nothing is listed. The default is *Suspend, then hibernate*; where it is
+  unavailable the machine suspends instead, so the row reads *Suspend*, ticked
+  as such in the menu, with the detail "This computer can't hibernate, so it
+  suspends", and the compositor still accepts the default in a system-wide
+  save. The idle defaults are 5 minutes to screen off and lock and 15 to sleep
+  on battery, 10 minutes to screen off and lock and never sleep plugged in. With *Suspend, then hibernate* picked, Sleep mode's row
+  adds after how long it hibernates, and a *Hibernate after* row appears
+  under it (`power_management.hibernate_delay`): a stepped slider over 10 and
+  30 minutes, 1, 2, 3, 6 and 12 hours, with no Never. It is system-only, so
+  its row says it is saved for everyone, a change goes through `SetSystem`
+  and an administrator's password, and a drag moves the knob without asking
+  and sends the value once, on release, so a drag is one prompt. *When the
+  lid closes* offers *Sleep* and *Keep running* (`auto`,
+  `disable_internal_screen`), with a hint that it sleeps the way Sleep mode
+  says and that the machine stays awake with an external display or a remote
+  viewer.
+- The pane ends, as every pane with settings does, in Save System-Wide….
+- **Lock & Login** — which locker runs the lock screen, which greeter runs the
+  login screen. The lock settings are the user's own; the greeter's are saved
+  system-wide only. *Start at login* edits `[[exec_once]]`
   in the writable configuration directly, keeping the rest of the file. A
   *Startup apps* pop-up writes `xdg_autostart` (Otto only, or Otto + XDG).
   Under it a list box (`Control::ListBox`, the users list's card) shows every
@@ -625,13 +687,27 @@ nothing rather than as a lone ellipsis. Cropping is presentational only: search
 matches, the described tree and every hit test still see the whole string.
 
 Each setting shows whether it currently differs from its inherited value, and
-offers a per-setting reset when it does.
+offers a per-setting reset when it does. A setting whose own value differs from
+the system-wide one says so under its label, "Overrides the system-wide
+setting: <value>", with a Reset button at its trailing edge that drops the
+user's value. A locked setting shows its value as text, not as a control, with
+"Set by your administrator" under its label. A `system` setting says under its
+label that it is saved for everyone and asks for an administrator's password.
+
+Every pane with settings of the compositor's ends in a row, "For everyone on
+this computer", with a **Save System-Wide…** button. It opens a sheet listing
+the pane's settings with their current values, and a checkbox, "Don't let other
+users change these", ticked when any of them is locked already. **Save for
+Everyone** sends the values with `SetSystem`, locking all of them when the box
+is ticked and unlocking those that were locked when it is not; the sheet shows
+it is waiting while the password is asked for, closes when the save succeeds,
+and says so when the dialog is dismissed or the save fails.
 
 A setting the compositor reports as requiring a restart is shown with that
 status after being changed.
 
 Changes take effect on interaction. There is no apply or save step, and no
-confirmation dialog for ordinary settings.
+confirmation dialog for a user's own settings.
 
 A slider sends the schema's step, not the pixel the pointer landed on, with a
 detent at the setting's default so the one value a user is most likely aiming

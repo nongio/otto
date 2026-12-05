@@ -55,6 +55,15 @@ pub trait Settings {
     /// Drop the user's value for a setting; answers like [`set`](Self::set).
     fn reset(&self, id: &str) -> zbus::Result<String>;
 
+    /// Save settings for every user and lock or unlock them, after an
+    /// administrator's password; answers like [`set`](Self::set).
+    fn set_system(
+        &self,
+        values: HashMap<&str, &Value<'_>>,
+        lock: &[&str],
+        unlock: &[&str],
+    ) -> zbus::Result<String>;
+
     /// Every keyboard shortcut in force, as `(trigger, action)`.
     fn list_shortcuts(&self) -> zbus::Result<Vec<(String, String)>>;
 

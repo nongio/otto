@@ -3,22 +3,24 @@
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <!--
-  Otto asks for this before changing a setting that decides what runs in
-  front of the password, or whether the session locks at all: the locker,
-  the greeter, auto-lock, locking on suspend, the lid and the power button.
-  The user confirms with their own password, every time.
+  Otto runs /usr/lib/otto/otto-system-config through pkexec when Settings
+  saves something for every user of the computer. The helper edits only
+  /etc/otto/config.toml: values, and which of them users may not change.
+  An administrator confirms with their password; polkit remembers it for a
+  few minutes in the active session.
 -->
 <policyconfig>
   <vendor>Otto</vendor>
   <vendor_url>https://github.com/nongio/otto</vendor_url>
 
-  <action id="org.otto.settings.lock">
-    <description>Change lock and login settings</description>
-    <message>Confirm this change with your password.</message>
+  <action id="org.otto.settings.system">
+    <description>Change Otto's settings for every user</description>
+    <message>An administrator's password is needed to change settings for everyone on this computer.</message>
     <defaults>
-      <allow_any>auth_self</allow_any>
-      <allow_inactive>auth_self</allow_inactive>
-      <allow_active>auth_self</allow_active>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
     </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/otto/otto-system-config</annotate>
   </action>
 </policyconfig>
