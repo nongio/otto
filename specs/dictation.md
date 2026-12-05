@@ -259,7 +259,8 @@ method.
 - With no text field focused, toggle does nothing.
 - While listening, a balloon under the caret shows an equaliser and the words
   heard so far, settled words bright and the rest dimmed. It grows to three
-  lines, then shows the latest.
+  lines, then shows the latest. It is the dock label's balloon, arrow up at
+  the caret, in the label's material, following the light or dark scheme.
 - The field is not touched while listening. When dictation stops, the whole
   text goes into the field at once, with a space in front when the character
   before the caret is not a space.

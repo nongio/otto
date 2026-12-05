@@ -10,6 +10,7 @@ pub mod accessibility;
 pub mod app_menu;
 pub mod app_runner;
 pub mod backdrop;
+pub mod balloon;
 pub mod clipboard;
 pub mod color;
 pub mod color_scheme;
