@@ -2,7 +2,7 @@
 //! on: the top bar's indicator and the island's Dictation activity.
 //!
 //! It follows `org.otto.Dictation1`'s properties (`State`, `Error`,
-//! `ActiveSession` and `ActiveApp`) without starting otto-stt: the
+//! `ActiveSession`, `ActiveApp` and `ActiveInIsland`) without starting otto-stt: the
 //! properties are read only while the service is on the bus.
 
 // Rust guideline compliant 2026-02-21
@@ -11,7 +11,7 @@ use futures_util::StreamExt;
 use zbus::zvariant::OwnedObjectPath;
 use zbus::{Connection, MatchRule, MessageStream};
 
-use crate::dbus::dictation::{DictationProxy, DictationSessionProxy, Levels, PATH, SERVICE};
+use crate::dbus::dictation::{DictationProxy, DictationSessionProxy, Levels, Words, PATH, SERVICE};
 
 /// Where the current dictation is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -46,6 +46,8 @@ pub struct Status {
     pub session: Option<OwnedObjectPath>,
     /// The desktop id of the app the dictation types into.
     pub app: String,
+    /// Whether the island shows the words, as the app has nowhere to.
+    pub island: bool,
 }
 
 impl Status {
@@ -112,6 +114,7 @@ async fn read(bus: &zbus::fdo::DBusProxy<'_>, proxy: &DictationProxy<'_>) -> Sta
         error: proxy.error().await.unwrap_or_default(),
         session,
         app: proxy.active_app().await.unwrap_or_default(),
+        island: proxy.active_in_island().await.unwrap_or_default(),
     }
 }
 
@@ -125,11 +128,48 @@ pub async fn watch_levels(
     connection: &Connection,
     mut on_reading: impl FnMut(&str, Vec<f32>),
 ) -> zbus::Result<()> {
+    watch_sessions(connection, "Levels", |path, message| {
+        let Some(Ok(bands)) = Levels::from_message(message).map(|l| l.args().map(|a| a.bands))
+        else {
+            return;
+        };
+        on_reading(path, bands.into_iter().map(|db| db as f32).collect());
+    })
+    .await
+}
+
+/// Calls `on_words` with every dictation's text so far, settled and
+/// tentative, and the session it belongs to, until the session bus goes
+/// away.
+///
+/// # Errors
+///
+/// When the signal can't be subscribed to.
+pub async fn watch_words(
+    connection: &Connection,
+    mut on_words: impl FnMut(&str, String, String),
+) -> zbus::Result<()> {
+    watch_sessions(connection, "Words", |path, message| {
+        if let Some(Ok(args)) =
+            Words::from_message(message).map(|w| w.args().map(|a| (a.settled, a.tentative)))
+        {
+            on_words(path, args.0, args.1);
+        }
+    })
+    .await
+}
+
+/// Calls `on_signal` with every session's `member` signal and its path.
+async fn watch_sessions(
+    connection: &Connection,
+    member: &'static str,
+    mut on_signal: impl FnMut(&str, zbus::Message),
+) -> zbus::Result<()> {
     let rule = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender(SERVICE)?
         .interface("org.otto.Dictation1.Session")?
-        .member("Levels")?
+        .member(member)?
         .build();
     let mut signals = MessageStream::for_match_rule(rule, connection, None).await?;
     while let Some(message) = signals.next().await {
@@ -137,11 +177,7 @@ pub async fn watch_levels(
         let Some(path) = message.header().path().map(|p| p.to_string()) else {
             continue;
         };
-        let Some(Ok(args)) = Levels::from_message(message).map(|l| l.args().map(|a| a.bands))
-        else {
-            continue;
-        };
-        on_reading(&path, args.into_iter().map(|db| db as f32).collect());
+        on_signal(&path, message);
     }
     Ok(())
 }

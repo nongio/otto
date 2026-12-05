@@ -2,11 +2,16 @@
 //!
 //! Run it once; it binds `zwp_input_method_v2` and waits. `otto-dictate
 //! toggle` starts listening in the focused text field, and stops it again.
+//! `otto-dictate ask` starts listening for a request to Ask, and stops it
+//! again: what was said starts an Ask session.
 //!
 //! While you speak, a balloon under the caret shows bars moving with your
 //! voice and the words heard so far: the words otto-stt's model committed
-//! bright, the rest dimmed. otto-stt listens and recognises. The field is not
-//! touched until you stop: then otto-stt's final text goes in as one commit.
+//! bright, the rest dimmed. A field that doesn't say where its caret is, and
+//! a request to Ask, have no balloon: the island shows the words instead.
+//! otto-stt listens and recognises, and stops by itself after a pause. The
+//! field is not touched until you stop: then otto-stt's final text goes in as
+//! one commit.
 //!
 //! While listening the keyboard is grabbed:
 //! - Escape throws the balloon away.
@@ -51,6 +56,8 @@ use wayland_protocols_misc::zwp_input_method_v2::client::{
 };
 
 use otto_kit::dictation::{App, Bars, Client, Heard};
+use otto_kit::protocols::otto_text_cursor_manager_v1::OttoTextCursorManagerV1;
+use otto_kit::protocols::otto_text_cursor_v1::{self, OttoTextCursorV1};
 use otto_kit::surfaces::scaling_protocols::{
     wp_fractional_scale_v1, WpFractionalScaleManagerV1, WpFractionalScaleV1, WpViewport,
     WpViewporter,
@@ -84,13 +91,37 @@ const KEY_KP_ENTER: u32 = 96;
 /// Modifiers and lock keys, which never stop listening: the toggle shortcut
 /// itself starts with them.
 const MODIFIER_KEYS: [u32; 9] = [29, 97, 42, 54, 56, 100, 125, 126, 58];
+/// The app a request to Ask is dictated for, as the island names it.
+const ASK_APP: &str = "org.otto.Ask";
+
+/// What `otto-dictate` is asked over its socket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Request {
+    /// Start or stop dictating into the focused field.
+    Toggle,
+    /// Start or stop dictating a request to Ask.
+    Ask,
+}
+
+impl Request {
+    fn parse(line: &str) -> Option<Self> {
+        match line {
+            "toggle" => Some(Self::Toggle),
+            "ask" => Some(Self::Ask),
+            _ => None,
+        }
+    }
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     otto_kit::logging::init("otto_dictate=info");
 
-    if std::env::args().nth(1).as_deref() == Some("toggle") {
+    if let Some(request) = std::env::args().nth(1) {
+        if Request::parse(&request).is_none() {
+            return Err(format!("usage: otto-dictate [toggle|ask]; not {request:?}").into());
+        }
         let mut stream = UnixStream::connect(socket_path()?)?;
-        stream.write_all(b"toggle\n")?;
+        stream.write_all(format!("{request}\n").as_bytes())?;
         return Ok(());
     }
 
@@ -112,17 +143,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         viewporter: globals.bind(&qh, 1..=1, ()).ok(),
     };
     let input_method = manager.get_input_method(&seat, &qh, ());
+    // Otto says whether the focused field has a caret to point the balloon
+    // at; elsewhere it is taken to have one.
+    let text_cursor = globals
+        .bind::<OttoTextCursorManagerV1, _, _>(&qh, 1..=1, ())
+        .ok()
+        .map(|manager| manager.get_text_cursor(&seat, &qh, ()));
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let handle = event_loop.handle();
     WaylandSource::new(conn.clone(), event_queue).insert(handle.clone())?;
 
-    let (toggle_tx, toggle_rx) = channel::channel::<()>();
-    listen_for_toggles(toggle_tx)?;
-    handle.insert_source(toggle_rx, |event, _, state| {
-        if let channel::Event::Msg(()) = event {
-            state.toggle();
-        }
+    let (request_tx, request_rx) = channel::channel::<Request>();
+    listen_for_requests(request_tx)?;
+    handle.insert_source(request_rx, |event, _, state| match event {
+        channel::Event::Msg(Request::Toggle) => state.toggle(),
+        channel::Event::Msg(Request::Ask) => state.ask(),
+        channel::Event::Closed => {}
     })?;
 
     // otto-stt's client writes a byte here whenever it has news.
@@ -162,6 +199,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         listening: None,
         bars: Bars::default(),
         balloon: Balloon::default(),
+        _text_cursor: text_cursor,
+        caret: true,
     };
 
     loop {
@@ -185,18 +224,21 @@ fn socket_path() -> Result<PathBuf, String> {
 
 /// How long a connection gets to send its request line.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(1);
-/// Longest request line read; `toggle\n` is all there is.
+/// Longest request line read; `toggle\n` is the longest there is.
 const REQUEST_BYTES: u64 = 64;
 
-/// Accept `toggle` requests on a Unix socket, each one a message on `tx`.
-fn listen_for_toggles(tx: Sender<()>) -> Result<(), Box<dyn std::error::Error>> {
+/// Accept requests on a Unix socket, each one a message on `tx`.
+fn listen_for_requests(tx: Sender<Request>) -> Result<(), Box<dyn std::error::Error>> {
     let path = socket_path()?;
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path)?;
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            if read_request(&stream).as_deref() == Some("toggle") && tx.send(()).is_err() {
-                break;
+            let request = read_request(&stream).as_deref().and_then(Request::parse);
+            if let Some(request) = request {
+                if tx.send(request).is_err() {
+                    break;
+                }
             }
         }
     });
@@ -239,6 +281,17 @@ impl Field {
 struct Listening {
     service: Client,
     text: Text,
+    /// Where the final text goes.
+    target: Target,
+}
+
+/// Where a dictation's final text goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    /// The focused field, as one commit.
+    Field,
+    /// A new Ask session.
+    Ask,
 }
 
 /// What the balloon shows of a dictation, and what goes into the field.
@@ -343,6 +396,10 @@ struct State {
     listening: Option<Listening>,
     bars: Bars,
     balloon: Balloon,
+    /// Otto's word on where the caret is, kept alive for its events.
+    _text_cursor: Option<OttoTextCursorV1>,
+    /// Whether the focused field has a caret to point the balloon at.
+    caret: bool,
 }
 
 impl State {
@@ -356,24 +413,45 @@ impl State {
         }
     }
 
+    /// Start or stop a request to Ask. It needs no field, and the island
+    /// shows the words.
+    fn ask(&mut self) {
+        if self.listening.is_some() {
+            self.stop();
+            return;
+        }
+        self.listen(App::Id(ASK_APP.to_owned()), true, Target::Ask);
+    }
+
     fn start(&mut self) {
-        // Read again for every dictation, so a change in Settings applies
-        // without restarting the input method.
-        let language = otto_kit::dictation::language();
-        tracing::info!(%language, "start listening");
-        let service = Client::start(language, Vec::new(), App::Focused, self.wake_tx.clone());
-        self.bars = Bars::default();
-        self.listening = Some(Listening {
-            service,
-            text: Text::default(),
-        });
+        // Without a caret the balloon would point at nothing: the island
+        // shows the words.
+        let island = !self.caret;
+        self.listen(App::Focused, island, Target::Field);
         self.grab = Some(self.input_method.grab_keyboard(&self.qh, ()));
+        if island {
+            return;
+        }
         let surface = self.compositor.create_surface(&self.qh, ());
         let scale = SurfaceScale::new(&surface, &self.scaling, STAND_IN_SCALE_120, &self.qh);
         let popup = self
             .input_method
             .get_input_popup_surface(&surface, &self.qh, ());
         self.popup = Some((surface, popup, scale));
+    }
+
+    fn listen(&mut self, app: App, island: bool, target: Target) {
+        // Read again for every dictation, so a change in Settings applies
+        // without restarting the input method.
+        let language = otto_kit::dictation::language();
+        tracing::info!(%language, island, ?target, "start listening");
+        let service = Client::start(language, Vec::new(), app, island, self.wake_tx.clone());
+        self.bars = Bars::default();
+        self.listening = Some(Listening {
+            service,
+            text: Text::default(),
+            target,
+        });
     }
 
     /// Stop listening; otto-stt's final text follows.
@@ -448,10 +526,15 @@ impl State {
     }
 
     /// Put `text` into the field as one commit, with a space in front when
-    /// the caret follows a word.
+    /// the caret follows a word; or, for a request to Ask, start a session
+    /// with it.
     fn commit(&mut self, text: String) {
         tracing::info!(%text, "final");
         if text.is_empty() {
+            return;
+        }
+        if self.listening.as_ref().map(|l| l.target) == Some(Target::Ask) {
+            send_to_ask(&text);
             return;
         }
         let text =
@@ -554,9 +637,9 @@ impl State {
         }
     }
 
-    /// The focused field went away: drop the dictation.
+    /// The focused field went away: drop the dictation into it.
     fn deactivated(&mut self) {
-        if self.listening.is_some() {
+        if self.listening.as_ref().map(|l| l.target) == Some(Target::Field) {
             tracing::info!("text field lost focus; dictation dropped");
             self.end();
         }
@@ -601,6 +684,39 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
                 state.field = Field::default();
                 state.retry_at = Some(Instant::now() + RETRY_BIND);
             }
+            _ => {}
+        }
+    }
+}
+
+/// Starts an Ask session with `text`, in the launcher.
+fn send_to_ask(text: &str) {
+    // After `--`, the request is words even if it looks like an option.
+    let spawned = std::process::Command::new("otto-launcher")
+        .args(["--ask", "--send", "--", text])
+        .spawn();
+    match spawned {
+        // Reaped on a thread of its own, so it never lingers as a zombie.
+        Ok(mut child) => {
+            thread::spawn(move || child.wait());
+        }
+        Err(error) => tracing::warn!(%error, "could not start a request in the launcher"),
+    }
+}
+
+/// Otto saying whether the focused field has a caret it knows the place of.
+impl Dispatch<OttoTextCursorV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &OttoTextCursorV1,
+        event: otto_text_cursor_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            otto_text_cursor_v1::Event::Position { .. } => state.caret = true,
+            otto_text_cursor_v1::Event::Unavailable => state.caret = false,
             _ => {}
         }
     }
@@ -693,6 +809,7 @@ delegate_noop!(State: ignore wl_compositor::WlCompositor);
 delegate_noop!(State: ignore wl_surface::WlSurface);
 delegate_noop!(State: ignore wl_seat::WlSeat);
 delegate_noop!(State: ignore ZwpInputMethodManagerV2);
+delegate_noop!(State: ignore OttoTextCursorManagerV1);
 
 #[cfg(test)]
 mod tests {
@@ -732,6 +849,13 @@ mod tests {
         client.write_all(b"toggle\n").unwrap();
         // `client` stays open: one line is enough.
         assert_eq!(read_request(&server).as_deref(), Some("toggle"));
+    }
+
+    #[test]
+    fn requests_are_toggle_and_ask() {
+        assert_eq!(Request::parse("toggle"), Some(Request::Toggle));
+        assert_eq!(Request::parse("ask"), Some(Request::Ask));
+        assert_eq!(Request::parse("stop"), None);
     }
 
     #[test]

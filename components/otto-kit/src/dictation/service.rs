@@ -62,7 +62,8 @@ pub struct Client {
 impl Client {
     /// Asks otto-stt to start listening, in `language` (`auto` or an ISO
     /// 639-1 code), favouring the `vocabulary` names, for `app` (a desktop
-    /// id). A byte is written to `wake` whenever something arrives on
+    /// id). With `island`, the island shows the words, for an app that has
+    /// nowhere to show them itself. A byte is written to `wake` whenever something arrives on
     /// [`Self::heard`]; make it non-blocking, so a full socket never holds
     /// the dictation up.
     ///
@@ -73,6 +74,7 @@ impl Client {
         language: String,
         vocabulary: Vec<String>,
         app: App,
+        island: bool,
         wake: Arc<UnixStream>,
     ) -> Self {
         let (commands, commands_rx) = unbounded_channel();
@@ -90,9 +92,14 @@ impl Client {
                     .enable_all()
                     .build();
                 let result = match runtime {
-                    Ok(runtime) => {
-                        runtime.block_on(run(&language, vocabulary, &app, commands_rx, &tell))
-                    }
+                    Ok(runtime) => runtime.block_on(run(
+                        &language,
+                        vocabulary,
+                        &app,
+                        island,
+                        commands_rx,
+                        &tell,
+                    )),
                     Err(error) => Err(error.into()),
                 };
                 if let Err(error) = result {
@@ -118,6 +125,7 @@ async fn run(
     language: &str,
     vocabulary: Vec<String>,
     app: &App,
+    island: bool,
     mut commands: UnboundedReceiver<Command>,
     tell: &impl Fn(Heard),
 ) -> zbus::Result<()> {
@@ -140,6 +148,7 @@ async fn run(
         ("language", Value::from(language)),
         ("vocabulary", Value::from(vocabulary)),
         ("app", Value::from(app.as_str())),
+        ("island", Value::from(island)),
     ]);
     let path = manager.start(options).await?;
     let session = DictationSessionProxy::builder(&connection)

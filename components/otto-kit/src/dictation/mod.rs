@@ -232,6 +232,7 @@ impl Dictation {
                 self.language.clone(),
                 self.vocabulary.names(MAX_NAMES),
                 App::Id(self.app.clone()),
+                false, // the words are typed into the field
                 self.wake_tx.clone(),
             )
         })

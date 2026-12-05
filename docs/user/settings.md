@@ -169,7 +169,10 @@ See [Ask and Agents](agents.md) for what each setting does.
 The Dictation pane edits `~/.config/otto/dictation.toml`. Changes apply to
 the next dictation — `Ctrl+D` in the launcher, or `Ctrl+Alt+M` in other apps
 — with nothing to restart. Speech is recognised on this computer by otto-stt,
-Otto's speech service, with a model you download here.
+Otto's speech service, with a model you download here. Dictation stops by
+itself after two seconds without speech. `Ctrl+Alt+Shift+M` dictates a
+request to Ask: the island shows your words, and Ask starts on them when you
+stop.
 
 - **Model** is the speech model dictation uses, picked from the ones you've
   downloaded. Parakeet Unified English 0.6B is the default.

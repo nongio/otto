@@ -439,6 +439,8 @@ sound_enabled = true
 "Ctrl+Alt+Shift+c" = { run = { cmd = "otto-stash", args = ["cancel"] } }
 # Dictation: start listening in the focused text field, and stop again
 "Ctrl+Alt+m" = { run = { cmd = "otto-dictate", args = ["toggle"] } }
+# Dictate a request to Ask; the island shows the words, then Ask takes them
+"Ctrl+Alt+Shift+m" = { run = { cmd = "otto-dictate", args = ["ask"] } }
 # "Logo+Space" = { run = { cmd = "dolphin", args = [] } }
 # Show or hide the side canvas (also: a two-finger swipe from the right edge
 # of the touchpad; Escape or a click outside hides it).

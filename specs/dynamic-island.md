@@ -257,15 +257,19 @@ another device". No capture stream is open then. A paused track keeps what it sh
 
 ### Dictation activity
 
-While otto-stt (`org.otto.Dictation1`) is listening, whichever app started the
-dictation, the island shows a live activity for it (`dictation.rs`):
+While otto-stt (`org.otto.Dictation1`) is listening for an app that has nowhere
+to show the words (`ActiveInIsland`: a field with no caret to point at, or a
+request to Ask), the island shows a live activity for it (`dictation.rs`). A
+dictation into a field with a caret shows its words in the field or the balloon,
+and the island stays out of it; the top bar's microphone shows either.
 - **Mini**: three bars in a circle, in the recording red.
-- **Compact**: the listening app's icon, "Files is listening" (or "Listening" when
-  the app didn't say), and five thin bars, one per speech band.
+- **Compact**: the receiving app's icon, the words so far (until there are any,
+  "Files is listening", or "Listening" when the app didn't say), and five thin
+  bars, one per speech band. The pill grows with the words to its widest, then
+  shows the latest behind an ellipsis.
 
 It never opens: a click on it, at any size, calls `Stop` on the manager's
-`ActiveSession`, and the app types what was said. The words stay in the field or
-balloon, where they can be corrected. Like music, it arrives as a pill rather than
+`ActiveSession`, and the app takes what was said. Like music, it arrives as a pill rather than
 announcing itself, rests as one, and drops to a dot only to make room. It goes when
 `State` leaves `listening`: the last words being worked out don't keep it up.
 

@@ -1,10 +1,13 @@
-//! The Dictation activity: a live island while otto-stt is listening, with
-//! the listening app's icon and name and the microphone's bars. A tap stops
-//! the dictation, and the app types what was said. The words themselves stay
-//! in the field or balloon, where they can be corrected.
+//! The Dictation activity: a live island while otto-stt listens for an app
+//! that has nowhere to show the words, such as a field with no caret to
+//! point at or a request to Ask. It shows who the words go to (the app's
+//! icon), the microphone's bars and the words as they come, the latest
+//! ones when they don't fit. A tap stops the dictation, and the app takes
+//! what was said. A dictation into a field with a caret shows its words
+//! there, and the island stays out of it.
 //!
 //! It follows `org.otto.Dictation1` through `otto_kit::dictation_status`,
-//! with the current session's levels for the bars.
+//! with the current session's levels and words.
 
 // Rust guideline compliant 2026-02-21
 
@@ -41,6 +44,8 @@ struct Shared {
     status: Status,
     /// `Levels` readings not yet stepped into the bars, oldest first.
     pending: Vec<Vec<f32>>,
+    /// The current dictation's words so far.
+    words: String,
     connection: Option<Connection>,
 }
 
@@ -72,13 +77,14 @@ impl DictationMonitor {
     /// screen while the microphone is.
     pub fn sync_to_island(&mut self, state: &SharedState) {
         let status = self.shared.lock().unwrap().status.clone();
-        let listening = status.phase == Phase::Listening;
+        let words = self.shared.lock().unwrap().words.clone();
+        let listening = status.phase == Phase::Listening && status.island;
         let mut island = state.lock().unwrap();
         match (listening, self.activity_id) {
             (true, None) => {
                 let id = island.create_activity(
                     DICTATION_APP_ID.to_owned(),
-                    title(&status),
+                    title(&status, &words),
                     icon(&status),
                     None,
                     0, // until the dictation ends
@@ -95,7 +101,7 @@ impl DictationMonitor {
             }
             (true, Some(id)) => {
                 // Another app can start a dictation while one runs.
-                let (title, icon) = (title(&status), icon(&status));
+                let (title, icon) = (title(&status, &words), icon(&status));
                 island.update_activity(id, &title, -1.0);
                 if let Some(activity) = island.activities.iter_mut().find(|a| a.id == id) {
                     if activity.icon != icon {
@@ -198,7 +204,12 @@ fn bars_width() -> f32 {
     COMPACT_BARS as f32 * COMPACT_BAR_W + (COMPACT_BARS as f32 - 1.0) * COMPACT_BAR_GAP
 }
 
-fn title(status: &Status) -> String {
+/// The words so far, or until there are any, who is listening.
+fn title(status: &Status, words: &str) -> String {
+    let words = words.trim();
+    if !words.is_empty() {
+        return crate::renderer::pill_tail(words);
+    }
     match status.app_name() {
         Some(app) => otto_kit::t_owned!("islands-dictation-app", app = app),
         None => otto_kit::t!("islands-dictation").to_string(),
@@ -228,14 +239,41 @@ async fn follow(shared: Arc<Mutex<Shared>>) -> zbus::Result<()> {
         drop(shared);
         AppContext::request_wakeup();
     });
+    let words = otto_kit::dictation_status::watch_words(&connection, |path, settled, tentative| {
+        let mut shared = shared.lock().unwrap();
+        if Some(path) != shared.status.session.as_ref().map(|s| s.as_str()) {
+            return;
+        }
+        shared.words = format!("{settled}{tentative}");
+        drop(shared);
+        AppContext::request_wakeup();
+    });
     let status = otto_kit::dictation_status::watch(&connection, |status| {
         let mut shared = shared.lock().unwrap();
         if shared.status != status {
+            if shared.status.session != status.session {
+                shared.words.clear();
+            }
             shared.status = status;
             drop(shared);
             AppContext::request_wakeup();
         }
     });
-    tokio::try_join!(status, levels)?;
+    tokio::try_join!(status, levels, words)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::renderer::{pill_tail, pill_width};
+
+    #[test]
+    fn long_words_keep_their_end_and_fit_the_pill() {
+        let words = "and then we went down to the harbour to watch the boats come in ".repeat(4);
+        let tail = pill_tail(words.trim());
+        assert!(tail.starts_with('…'));
+        assert!(words.trim().ends_with(tail.trim_start_matches('…')));
+        assert!(pill_width(&tail) <= 300.0);
+        assert_eq!(pill_tail("short"), "short");
+    }
 }

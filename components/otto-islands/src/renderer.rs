@@ -68,6 +68,9 @@ pub fn buffer_scale() -> f64 {
 // Drawing: group pill (Compact mode)
 // ---------------------------------------------------------------------------
 
+/// The widest a pill grows for its title.
+const PILL_MAX_W: f32 = 300.0;
+
 /// Compute the width a Compact pill needs for one notification's own title.
 pub fn pill_width(title: &str) -> f32 {
     let pad = 8.0;
@@ -80,7 +83,35 @@ pub fn pill_width(title: &str) -> f32 {
     }
     .font();
     let (title_w, _) = font.measure_str(title, None);
-    (text_x + title_w + pad).clamp(MINI_H, 300.0)
+    (text_x + title_w + pad).clamp(MINI_H, PILL_MAX_W)
+}
+
+/// The end of `text` that fits a pill at its widest, behind an ellipsis
+/// when the start had to go: live words, where the latest matter.
+pub fn pill_tail(text: &str) -> String {
+    let pad = 8.0;
+    let text_x = pad + (COMPACT_H - pad * 2.0) + 6.0;
+    let max_w = PILL_MAX_W - text_x - pad;
+    let font = TextStyle {
+        family: "Inter",
+        weight: 600,
+        size: 11.0,
+    }
+    .font();
+    if font.measure_str(text, None).0 <= max_w {
+        return text.to_owned();
+    }
+    let available = max_w - font.measure_str("…", None).0;
+    // Drop whole characters from the front until the rest fits.
+    let mut start = 0;
+    for (i, _) in text.char_indices() {
+        if font.measure_str(&text[i..], None).0 <= available {
+            start = i;
+            break;
+        }
+        start = text.len();
+    }
+    format!("…{}", text[start..].trim_start())
 }
 
 /// The ring a live activity wears: the whole circle dim, the fraction done

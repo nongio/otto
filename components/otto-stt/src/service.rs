@@ -114,7 +114,8 @@ struct Daemon {
 struct Session {
     /// The unique bus name of the caller that started it.
     owner: String,
-    app: String,
+    /// Who the text goes to.
+    caller: Caller,
     /// The microphone, until the dictation stops.
     capture: Option<Capture>,
     cancelled: Arc<AtomicBool>,
@@ -175,7 +176,7 @@ impl Manager {
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
         options: HashMap<String, OwnedValue>,
     ) -> fdo::Result<OwnedObjectPath> {
-        let (options, app) = parse_options(options)?;
+        let (options, caller) = parse_options(options)?;
         let owner = header.sender().map(ToString::to_string).unwrap_or_default();
         let resolved = {
             let daemon = lock(&self.daemon);
@@ -225,12 +226,12 @@ impl Manager {
                     cancelled: cancelled.clone(),
                 })
                 .map_err(|_| fdo::Error::Failed("the recogniser has stopped".into()))?;
-            tracing::info!(id, %owner, %app, "dictation started");
+            tracing::info!(id, %owner, app = %caller.app, island = caller.island, "dictation started");
             daemon.sessions.insert(
                 id,
                 Session {
                     owner,
-                    app,
+                    caller,
                     capture: Some(capture),
                     cancelled,
                 },
@@ -386,8 +387,17 @@ impl Manager {
         daemon
             .active
             .and_then(|id| daemon.sessions.get(&id))
-            .map(|session| session.app.clone())
+            .map(|session| session.caller.app.clone())
             .unwrap_or_default()
+    }
+
+    #[zbus(property)]
+    fn active_in_island(&self) -> bool {
+        let daemon = lock(&self.daemon);
+        daemon
+            .active
+            .and_then(|id| daemon.sessions.get(&id))
+            .is_some_and(|session| session.caller.island)
     }
 }
 
@@ -400,6 +410,7 @@ impl Manager {
             self.error_changed(emitter).await,
             self.active_session_changed(emitter).await,
             self.active_app_changed(emitter).await,
+            self.active_in_island_changed(emitter).await,
         ];
         for error in results.into_iter().filter_map(Result::err) {
             tracing::warn!(%error, "announcing a property change failed");
@@ -452,9 +463,7 @@ impl SessionObject {
 /// Turns one event from the capture or the recogniser into signals.
 async fn on_event(connection: &Connection, daemon: &Mutex<Daemon>, event: Event) -> Result<()> {
     let (id, ended) = match &event {
-        Event::Levels { id, .. } | Event::Words { id, .. } | Event::Silent { id } => {
-            (*id, false)
-        }
+        Event::Levels { id, .. } | Event::Words { id, .. } | Event::Silent { id } => (*id, false),
         Event::Finished { id, .. } | Event::Failed { id, .. } => (*id, true),
     };
     let path = session_path(id);
@@ -610,9 +619,18 @@ async fn cancel_when_callers_leave(connection: Connection, daemon: Arc<Mutex<Dae
     }
 }
 
-/// The dictation options and the app the text goes to, from `Start`'s
-/// `a{sv}`. Unknown keys are ignored.
-fn parse_options(mut raw: HashMap<String, OwnedValue>) -> fdo::Result<(Options, String)> {
+/// Who a dictation's text goes to, as `Start` says.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Caller {
+    /// The desktop id of the app.
+    app: String,
+    /// Whether the island shows the words, as the app has nowhere to.
+    island: bool,
+}
+
+/// The dictation options and who the text goes to, from `Start`'s `a{sv}`.
+/// Unknown keys are ignored.
+fn parse_options(mut raw: HashMap<String, OwnedValue>) -> fdo::Result<(Options, Caller)> {
     fn take<T: TryFrom<OwnedValue>>(
         raw: &mut HashMap<String, OwnedValue>,
         key: &str,
@@ -637,8 +655,11 @@ fn parse_options(mut raw: HashMap<String, OwnedValue>) -> fdo::Result<(Options, 
     if let Some(ms) = take::<u32>(&mut raw, "stop_after_silence", "u")? {
         options.stop_after_silence_ms = u64::from(ms);
     }
-    let app = take::<String>(&mut raw, "app", "s")?.unwrap_or_default();
-    Ok((options, app))
+    let caller = Caller {
+        app: take::<String>(&mut raw, "app", "s")?.unwrap_or_default(),
+        island: take::<bool>(&mut raw, "island", "b")?.unwrap_or_default(),
+    };
+    Ok((options, caller))
 }
 
 #[cfg(test)]
@@ -659,20 +680,25 @@ mod tests {
             ),
             ("language".to_owned(), owned(Value::from("it"))),
             ("app".to_owned(), owned(Value::from("org.otto.Files"))),
+            ("island".to_owned(), owned(Value::from(true))),
+            ("stop_after_silence".to_owned(), owned(Value::from(0u32))),
             ("unknown".to_owned(), owned(Value::from(1u32))),
         ]);
-        let (options, app) = parse_options(raw).unwrap();
+        let (options, caller) = parse_options(raw).unwrap();
         assert_eq!(options.custom_words, ["Otto", "Parakeet"]);
         assert_eq!(options.language, "it");
-        assert_eq!(app, "org.otto.Files");
+        assert_eq!(options.stop_after_silence_ms, 0);
+        assert_eq!(caller.app, "org.otto.Files");
+        assert!(caller.island);
     }
 
     #[test]
     fn missing_options_keep_handys_defaults() {
-        let (options, app) = parse_options(HashMap::new()).unwrap();
+        let (options, caller) = parse_options(HashMap::new()).unwrap();
         assert_eq!(options.language, "auto");
         assert!(options.custom_words.is_empty());
-        assert!(app.is_empty());
+        assert_eq!(options.stop_after_silence_ms, 2000);
+        assert_eq!(caller, Caller::default());
     }
 
     #[test]

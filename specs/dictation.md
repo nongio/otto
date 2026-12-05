@@ -171,9 +171,10 @@ SHA-256 before use.
 - Cancelling drops the text and closes the microphone. If the app leaves the
   bus, otto-stt cancels its dictation.
 - While otto-stt listens, whichever app asked, the top bar shows a
-  microphone and the island a Dictation activity with the app's name and the
-  bars; clicking either stops the dictation (see the top bar and dynamic
-  island specs).
+  microphone; clicking it stops the dictation. An app with nowhere to show
+  the words passes `island` to `Start`, and the island then shows the app's
+  icon, the words and the bars; clicking it stops the dictation too (see the
+  top bar and dynamic island specs).
 
 **When otto-stt fails.** When otto-stt can't be reached, has no model, or the
 dictation fails, dictation ends and the field keeps whatever had already been
@@ -216,6 +217,14 @@ Dictation pane or the Start at login list.
   connection gets one second to send one line (`toggle`); a client that stays
   silent is dropped instead of blocking the next.
 - With no text field focused, toggle does nothing.
+- `otto-dictate ask` dictates a request to Ask, and stops it again; the
+  shipped configuration binds it to Ctrl+Alt+Shift+m. It needs no field and
+  takes no keys: the island shows the words, and when the dictation stops
+  what was said starts an Ask session (`otto-launcher --ask --send`). The app
+  given to otto-stt is `org.otto.Ask`.
+- When the focused field has no caret Otto knows the place of
+  (`otto_text_cursor_v1` says `unavailable`, as for most terminals), there is
+  no balloon: the island shows the words, and the keys work as below.
 - While listening, a balloon under the caret shows an equaliser and the words
   heard so far, settled words bright and the rest dimmed. It grows to three
   lines, then shows the latest. It is the dock label's balloon, arrow up at

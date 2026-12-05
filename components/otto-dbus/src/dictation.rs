@@ -26,8 +26,11 @@ pub type WireModel = (String, String, String, Vec<String>, u64, bool);
 pub trait Dictation {
     /// Start listening; answers the session's path. Options: `vocabulary`
     /// (`as`, most important first), `language` (`s`, an ISO 639-1 code or
-    /// `auto`) and `app` (`s`, the desktop id of the app the text goes to).
-    /// A dictation already running ends with its text so far.
+    /// `auto`), `app` (`s`, the desktop id of the app the text goes to),
+    /// `island` (`b`, the island shows the words, as the app has nowhere to)
+    /// and `stop_after_silence` (`u`, the pause after speech that stops it,
+    /// in ms; 0 never stops, 2000 by default). A dictation already running
+    /// ends with its text so far.
     fn start(&self, options: HashMap<&str, Value<'_>>) -> zbus::Result<OwnedObjectPath>;
 
     /// `idle`, `listening` or `finishing`.
@@ -50,6 +53,10 @@ pub trait Dictation {
     /// The desktop id of the app the current dictation types into.
     #[zbus(property)]
     fn active_app(&self) -> zbus::Result<String>;
+
+    /// Whether the island shows the current dictation's words.
+    #[zbus(property)]
+    fn active_in_island(&self) -> zbus::Result<bool>;
 
     /// Every model on offer: id, name, description, languages (ISO 639-1),
     /// size in bytes, and whether it is downloaded. The recommended first.

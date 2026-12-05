@@ -196,7 +196,7 @@ Each merges on its own.
 - Italian: the baseline model is English only. Which of Handy's
   multilingual models becomes the second choice is decided after parity.
 
-## Milestone 4b: the island as the dictation's surface (agreed 2026-12-05, not started)
+## Milestone 4b: the island as the dictation's surface (agreed 2026-12-05, done)
 
 One indicator per job: the top bar's microphone says the mic is on; the words
 show where they go.
