@@ -185,6 +185,19 @@ This is the production loop, and the only one with real VBlank timing.
    Temporary DRM errors either pause scheduling (device inactive) or trigger a
    retry, depending on the error class.
 
+5. **CPU priority.** The phase 2 deadline only holds if the thread wakes when
+   its timer fires. At the default priority a build on every core makes it
+   wait its turn, and frames and the pointer lag. `run_udev` makes the
+   compositor thread realtime (`SCHED_RR`, priority 5, below audio) through
+   `src/scheduling.rs`: from the kernel when the process may (`CAP_SYS_NICE`
+   or an `RLIMIT_RTPRIO`), otherwise from rtkit, otherwise a lower nice level
+   from rtkit. `SCHED_RESET_ON_FORK` keeps Otto's other threads and the apps
+   it launches at the normal priority. A soft `RLIMIT_RTTIME` of 150 ms
+   guards against a stuck loop: its `SIGXCPU` handler returns the thread to
+   normal scheduling, well before the 200 ms hard limit at which the kernel
+   would kill the session. Check a running session with
+   `chrt -p $(pgrep -x otto)`.
+
 ## Winit backend: `src/winit.rs`
 
 There is no real VBlank to target, so this path biases for responsiveness with

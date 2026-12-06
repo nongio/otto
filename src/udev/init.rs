@@ -190,6 +190,8 @@ fn primary_gpu_node(seat: &str) -> DrmNode {
 /// Initializes the session, GPU, input devices, and runs the main event loop.
 pub fn run_udev<A: RendererApi>() {
     info!(target: "otto::udev", "renderer: {}", A::NAME);
+    // Before the event loop runs.
+    crate::scheduling::raise_compositor_thread();
     let mut event_loop = EventLoop::try_new().unwrap();
     let display = Display::new().unwrap();
     let mut display_handle = display.handle();
