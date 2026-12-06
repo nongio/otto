@@ -948,8 +948,11 @@ first time, that thread stays to follow `DownloadProgress` and
   use, the one `LANG` names.
 - **Sounds** is a switch for `sounds`: a sound as the microphone opens and
   closes. Off when unset.
-- **Models** lists every model on offer, Handy's recommendation first, each
-  with its description and download size:
+- **Models** lists a short list, in Handy's order: the models downloaded or
+  in use, and the first three of at most 1 GB that hear the
+  dictation language (any language on Automatic). A last row, "N more models", has **Show**, which
+  lists every model on offer, and then **Hide** brings back the short list.
+  Each model has its description and download size:
   - not downloaded: **Download**. While it downloads, the detail says how much
     of how much, and **Cancel** stops it. A failed download says why, with
     Download to try again.

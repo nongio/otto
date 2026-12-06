@@ -42,6 +42,13 @@ const SOUNDS_ID: &str = "dictation.sounds";
 const AUTOSTART_ID: &str = "dictation.autostart";
 /// What a model's row id starts with; the model's id follows.
 const MODEL_ROW: &str = "dictation.models.";
+/// The row that shows or hides the models past the short list.
+const MORE_ROW: &str = "dictation.more-models";
+/// How many models the short list suggests, besides the downloaded ones.
+const SUGGESTED: usize = 3;
+/// The largest download the short list suggests, as otto-stt's recommended
+/// model is.
+const SUGGESTED_MAX_SIZE: u64 = 1_000_000_000;
 
 /// The model otto-stt uses when `dictation.toml` names none, while it
 /// hasn't said which.
@@ -221,16 +228,19 @@ struct Model {
     id: String,
     name: String,
     description: String,
+    /// ISO 639-1 codes of the languages it hears.
+    languages: Vec<String>,
     size: u64,
     downloaded: bool,
 }
 
 impl From<WireModel> for Model {
-    fn from((id, name, description, _languages, size, downloaded): WireModel) -> Self {
+    fn from((id, name, description, languages, size, downloaded): WireModel) -> Self {
         Self {
             id,
             name,
             description,
+            languages,
             size,
             downloaded,
         }
@@ -554,6 +564,12 @@ fn use_label() -> &'static str {
 fn remove_label() -> &'static str {
     otto_kit::t!("settings-dictation-remove")
 }
+fn show_label() -> &'static str {
+    otto_kit::t!("settings-dictation-show")
+}
+fn hide_label() -> &'static str {
+    otto_kit::t!("settings-dictation-hide")
+}
 
 /// A row's buttons, made once.
 fn buttons(
@@ -575,9 +591,25 @@ fn downloaded_buttons() -> &'static [&'static str] {
     static CELL: OnceLock<Vec<&'static str>> = OnceLock::new();
     buttons(|| vec![use_label(), remove_label()], &CELL)
 }
+fn show_buttons() -> &'static [&'static str] {
+    static CELL: OnceLock<Vec<&'static str>> = OnceLock::new();
+    buttons(|| vec![show_label()], &CELL)
+}
+fn hide_buttons() -> &'static [&'static str] {
+    static CELL: OnceLock<Vec<&'static str>> = OnceLock::new();
+    buttons(|| vec![hide_label()], &CELL)
+}
+
+/// Whether the Models group lists every model, not just the short list.
+static ALL_MODELS: AtomicBool = AtomicBool::new(false);
 
 /// A press on a model row's button.
 pub fn press(row: &str, button: &str) {
+    if row == MORE_ROW {
+        ALL_MODELS.store(button == show_label(), Ordering::Relaxed);
+        wake();
+        return;
+    }
     let Some(id) = row.strip_prefix(MODEL_ROW).map(str::to_owned) else {
         return;
     };
@@ -677,6 +709,25 @@ fn missing_model_row(model: &Model, state: &Models) -> Row {
     row(label, Control::Button(download_buttons()), id).detail(detail)
 }
 
+/// The models the Models group lists before Show: the ones downloaded or
+/// in use, and the first few in Handy's order that hear `language` and are
+/// at most 1 GB.
+fn short_list<'a>(list: &'a [Model], chosen: &str, language: &str) -> Vec<&'a str> {
+    let kept = list.iter().filter(|m| m.downloaded || m.id == chosen);
+    let suggested = list
+        .iter()
+        .filter(|m| m.size <= SUGGESTED_MAX_SIZE)
+        .filter(|m| language == AUTO || m.languages.iter().any(|l| l == language))
+        .take(SUGGESTED);
+    let mut ids: Vec<&str> = Vec::new();
+    for model in kept.chain(suggested) {
+        if !ids.contains(&model.id.as_str()) {
+            ids.push(&model.id);
+        }
+    }
+    ids
+}
+
 pub fn build() -> Pane {
     let file = dictation_file();
     let chosen = chosen_model(&file);
@@ -707,7 +758,36 @@ pub fn build() -> Pane {
                 Some(m) => model = missing_model_row(m, &state),
                 None => {}
             }
-            list.iter().map(|m| model_row(m, &chosen, &state)).collect()
+            let language = current_language(&file);
+            let all = ALL_MODELS.load(Ordering::Relaxed);
+            let shown = short_list(list, &chosen, &language);
+            let mut rows: Vec<Row> = list
+                .iter()
+                .filter(|m| all || shown.contains(&m.id.as_str()))
+                .map(|m| model_row(m, &chosen, &state))
+                .collect();
+            let hidden = list.len() - shown.len();
+            if hidden > 0 {
+                let (label, control) = if all {
+                    (
+                        otto_kit::t!("settings-dictation-fewer-models"),
+                        Control::Button(hide_buttons()),
+                    )
+                } else {
+                    (
+                        intern(otto_kit::t_owned!(
+                            "settings-dictation-more-models",
+                            count = hidden
+                        )),
+                        Control::Button(show_buttons()),
+                    )
+                };
+                rows.push(
+                    row(label, control, MORE_ROW)
+                        .detail(otto_kit::t!("settings-dictation-more-models-detail")),
+                );
+            }
+            rows
         }
     };
 
@@ -782,6 +862,38 @@ mod tests {
             "language = \"auto\"\n"
         );
         assert!(with_key("model = ", "language", "auto".into()).is_err());
+    }
+
+    #[test]
+    fn the_short_list_keeps_downloaded_models_and_suggests_three_for_the_language() {
+        let model = |id: &str, languages: &[&str], downloaded| Model {
+            id: id.into(),
+            name: id.into(),
+            description: String::new(),
+            languages: languages.iter().map(|l| l.to_string()).collect(),
+            size: 1,
+            downloaded,
+        };
+        let list = [
+            model("en-1", &["en"], false),
+            model("multi-1", &["en", "it"], false),
+            model("multi-2", &["it", "de"], false),
+            model("multi-3", &["it"], false),
+            Model {
+                size: SUGGESTED_MAX_SIZE + 1,
+                ..model("big", &["it"], false)
+            },
+            model("multi-4", &["it"], false),
+            model("de-1", &["de"], true),
+        ];
+        assert_eq!(
+            short_list(&list, "en-1", "it"),
+            ["en-1", "de-1", "multi-1", "multi-2", "multi-3"]
+        );
+        assert_eq!(
+            short_list(&list, "de-1", AUTO),
+            ["de-1", "en-1", "multi-1", "multi-2"]
+        );
     }
 
     #[test]

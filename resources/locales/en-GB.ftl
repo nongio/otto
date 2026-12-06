@@ -2638,6 +2638,12 @@ settings-dictation-cancel = Cancel
 # Makes this downloaded model the one dictation uses.
 settings-dictation-use = Use
 settings-dictation-remove = Remove
+settings-dictation-show = Show
+settings-dictation-hide = Hide
+# The row past the short list of models; $count is how many it hides.
+settings-dictation-more-models = { $count } more models
+settings-dictation-fewer-models = Fewer models
+settings-dictation-more-models-detail = For other languages, or larger and more accurate.
 # Shown in place of the buttons on the model dictation uses.
 settings-dictation-in-use = In use
 # $done and $total are sizes, such as 120 MB and 731 MB.
