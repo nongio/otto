@@ -41,6 +41,13 @@ pub const DICTATION_APP_ID: &str = "org.otto.dictation";
 pub const REVIEW: Duration = Duration::from_secs(2);
 /// The icon when the listening app is unknown.
 const MICROPHONE_ICON: &str = "audio-input-microphone";
+/// Ask's icon, which has no desktop entry: the Otto mark, drawn here. Not a
+/// theme name, so no theme icon stands in for it.
+const ASK_ICON: &str = "otto-mark";
+/// The mark's two dots: radius and centre to centre, in the top bar's
+/// proportions, across the icon's width.
+const MARK_DOT_RADIUS: f32 = ICON * 3.25 / 17.5;
+const MARK_DOT_SPACING: f32 = ICON * 11.0 / 17.5;
 /// The recording colour, as the top bar's microphone draws it.
 const RECORDING: Color = Color::from_argb(0xFF, 0xFF, 0x45, 0x3A);
 /// Bars in the pill: one per speech band.
@@ -350,7 +357,7 @@ pub fn draw_without_bars(
         // The bars are all a mini island shows.
         return;
     }
-    crate::renderer::draw_app_icon(canvas, icon, PAD, (HEADER_H - ICON) / 2.0, ICON);
+    draw_icon(canvas, icon);
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
 
@@ -367,6 +374,23 @@ pub fn draw_without_bars(
     for (i, line) in wrap(words, &font).iter().enumerate() {
         let baseline = HEADER_H - WORDS_TUCK + LINE_H * (i as f32 + 1.0) - 4.0;
         canvas.draw_str(line, (text_x(), baseline), &font, &paint);
+    }
+}
+
+/// The app's icon at the start of the first line; Ask's is the Otto mark,
+/// in white.
+fn draw_icon(canvas: &Canvas, icon: &str) {
+    let (x, y) = (PAD, (HEADER_H - ICON) / 2.0);
+    if icon != ASK_ICON {
+        crate::renderer::draw_app_icon(canvas, icon, x, y, ICON);
+        return;
+    }
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(Color::WHITE);
+    let (cx, cy) = (x + ICON / 2.0, y + ICON / 2.0);
+    for dx in [-MARK_DOT_SPACING / 2.0, MARK_DOT_SPACING / 2.0] {
+        canvas.draw_circle((cx + dx, cy), MARK_DOT_RADIUS, &paint);
     }
 }
 
@@ -453,6 +477,9 @@ fn wrap(text: &str, font: &Font) -> Vec<String> {
 }
 
 fn icon(status: &Status) -> String {
+    if status.app == ASK_APP {
+        return ASK_ICON.to_owned();
+    }
     otto_kit::desktop_entry::lookup_app(&status.app)
         .and_then(|app| app.icon_name)
         .unwrap_or_else(|| MICROPHONE_ICON.to_owned())

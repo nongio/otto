@@ -263,7 +263,8 @@ request to Ask), the island shows a live activity for it (`dictation.rs`). A
 dictation into a field with a caret shows its words in the field or the balloon,
 and the island stays out of it; the top bar's microphone shows either.
 - **Mini**: three bars in a circle, in the recording red.
-- **Compact**: a first line with the receiving app's icon, "Listening…"
+- **Compact**: a first line with the receiving app's icon (for Ask, which has
+  no desktop entry, the Otto mark in white), "Listening…"
   ("Sending…" while a request to Ask is held up), five thin bars, one per
   speech band, and a round cancel button. The words go underneath as they
   come, at the full width the words get; past it they wrap onto a second line
