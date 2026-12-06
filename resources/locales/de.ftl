@@ -1861,8 +1861,8 @@ peek-error-timeout = diese Datei brauchte zu lange für eine Vorschau
 ## Islands — notification card
 
 islands-music-elsewhere = Wird auf einem anderen Gerät abgespielt
-islands-dictation-app = { $app } hört zu
-islands-dictation = Hört zu
+islands-dictation = Hört zu…
+islands-dictation-sending = Wird gesendet …
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is

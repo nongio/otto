@@ -586,7 +586,7 @@ impl IslandApp {
                 let (w, h) = match island.mode {
                     _ if island.is_music() => music::MusicActivityRenderer::mode_size(island.mode),
                     _ if island.is_dictation() => {
-                        DictationMonitor::mode_size(island.mode, &title_of(island))
+                        DictationMonitor::mode_size(island.mode, &title_of(island), &island.body)
                     }
                     IslandMode::Mini => (MINI_H, MINI_H),
                     IslandMode::Compact => (renderer::pill_width(&title_of(island)), COMPACT_H),
@@ -658,6 +658,10 @@ impl IslandApp {
                 let cy = match self.islands[idx].mode {
                     // Expanded grows downward from where the pill's top edge is.
                     IslandMode::Expanded => (BAR_HEIGHT - COMPACT_H) / 2.0 + h / 2.0,
+                    // Dictation's words grow it downward from its first line.
+                    IslandMode::Compact if self.islands[idx].is_dictation() => {
+                        DictationMonitor::center_y(BAR_HEIGHT, h)
+                    }
                     _ => BAR_HEIGHT / 2.0,
                 };
                 targets.push((idx, w, h, cx, cy));
@@ -744,7 +748,8 @@ impl IslandApp {
                             mode,
                             &activity.icon,
                             &activity.title,
-                            h,
+                            &activity.body,
+                            w,
                         );
                     }),
                     IslandMode::Mini => draw_content(surface, w, h, |canvas| {
@@ -769,6 +774,7 @@ impl IslandApp {
             }
 
             let radius = match mode {
+                _ if self.islands[idx].is_dictation() => DictationMonitor::radius(h) as f64,
                 IslandMode::Expanded => renderer::CARD_RADIUS as f64,
                 _ => h as f64 / 2.0,
             };
@@ -1026,10 +1032,19 @@ impl IslandApp {
 
         self.last_interaction = std::time::Instant::now();
 
-        // The Dictation island is the microphone's off switch.
+        // The Dictation island is the microphone's off switch; its cancel
+        // button drops what was said.
         if self.islands[idx].is_dictation() {
-            tracing::info!("dictation island clicked: stopping");
-            self.dictation.stop();
+            let island = &self.islands[idx];
+            let (w, h, cx, cy) = island.last_layout;
+            let (x, y) = (px - (cx - w / 2.0), py - (cy - h / 2.0));
+            if DictationMonitor::is_on_cancel(island.mode, x, y, w) {
+                tracing::info!("dictation island cancel clicked");
+                self.dictation.cancel();
+            } else {
+                tracing::info!("dictation island clicked: stopping");
+                self.dictation.stop();
+            }
             return;
         }
 
@@ -1196,7 +1211,8 @@ impl IslandApp {
     }
 
     /// Ask for exclusive keyboard interactivity while a modal dialog is up,
-    /// and briefly while a non-modal one takes the keyboard.
+    /// briefly while a non-modal one takes the keyboard, and while a request
+    /// to Ask is dictated or held up, so Escape reaches the island.
     ///
     /// A modal dialog holding it is also how the compositor learns a prompt is
     /// on screen: fullscreen hides the layer-shell chrome and scans the window
@@ -1210,7 +1226,8 @@ impl IslandApp {
     fn sync_dialog_keyboard(&mut self) {
         let modal = self.dialog.as_ref().is_some_and(|p| p.view.modal);
         let pulse = self.dialog.is_some() && self.focus_pulse_until.is_some();
-        let exclusive = modal || pulse;
+        // A request to Ask being dictated has no field to take Escape.
+        let exclusive = modal || pulse || self.dictation.wants_keyboard();
         if exclusive == self.keyboard_exclusive {
             return;
         }
@@ -2100,6 +2117,7 @@ impl App for IslandApp {
         self.redraw_music(now);
         // And the Dictation activity to match otto-stt.
         self.dictation.sync_to_island(&self.state);
+        self.sync_dialog_keyboard();
         self.redraw_dictation();
 
         // Poll for withdrawn dialogs (caller aborted the request). This marks
@@ -2209,6 +2227,16 @@ impl App for IslandApp {
         // evdev LEFTSHIFT = 42, RIGHTSHIFT = 54.
         if key == 42 || key == 54 {
             self.shift_held = state == KeyState::Pressed;
+            return;
+        }
+        // A request to Ask holds the keyboard: Escape cancels it, Enter
+        // stops it, or sends it at once.
+        if state == KeyState::Pressed && self.dictation.wants_keyboard() {
+            match key {
+                1 => self.dictation.cancel(),
+                28 | 96 => self.dictation.stop(),
+                _ => {}
+            }
             return;
         }
         // A shrunk dialog answers nothing from the keyboard: the island layer

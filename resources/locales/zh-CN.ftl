@@ -1841,8 +1841,8 @@ peek-error-timeout = 此文件预览耗时过长
 ## Islands — notification card
 
 islands-music-elsewhere = 正在其他设备上播放
-islands-dictation-app = { $app } 正在聆听
-islands-dictation = 正在聆听
+islands-dictation = 正在聆听…
+islands-dictation-sending = 正在发送…
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is

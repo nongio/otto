@@ -263,19 +263,24 @@ request to Ask), the island shows a live activity for it (`dictation.rs`). A
 dictation into a field with a caret shows its words in the field or the balloon,
 and the island stays out of it; the top bar's microphone shows either.
 - **Mini**: three bars in a circle, in the recording red.
-- **Compact**: the receiving app's icon, the words so far (until there are any,
-  "Files is listening", or "Listening" when the app didn't say), and five thin
-  bars, one per speech band. The pill grows with the words to its widest, then
-  wraps them onto a second line and grows taller; past two lines it keeps the
-  latest, the first line starting with an ellipsis.
+- **Compact**: a first line with the receiving app's icon, "Listening…"
+  ("Sending…" while a request to Ask is held up), five thin bars, one per
+  speech band, and a round cancel button. The words go underneath as they
+  come, at the full width the words get; past it they wrap onto a second line
+  and the island grows taller; past two lines it keeps the latest, the first
+  line starting with an ellipsis. The corners keep the first line's radius.
 
 A request to Ask (`ActiveApp` is `org.otto.Ask`) is the island's to send: when
 its dictation finishes, the final text stays up for two seconds so it can be read,
-then starts an Ask session (`otto-launcher --ask --send`). A click in those two
-seconds, or a new dictation, drops it.
+then starts an Ask session (`otto-launcher --ask --send`). A new dictation drops
+it. While a request to Ask is dictated or held up, the island's layer holds the
+keyboard (exclusive interactivity): Escape does what the cancel button does,
+Enter what a click does.
 
-It never opens: a click on it, at any size, calls `Stop` on the manager's
-`ActiveSession`, and the app takes what was said. It stays up while the last words
+It never opens. A click on it, at any size, calls `Stop` on the manager's
+`ActiveSession`, and the app takes what was said; on a request held up, it sends
+it at once. The cancel button calls `Cancel` instead, or drops the request held
+up. It stays up while the last words
 are worked out for a dictation it shows. Like music, it arrives as a pill rather than
 announcing itself, rests as one, and drops to a dot only to make room. It goes when
 `State` leaves `listening`: the last words being worked out don't keep it up.

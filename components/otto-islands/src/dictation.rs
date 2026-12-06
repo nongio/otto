@@ -1,14 +1,18 @@
 //! The Dictation activity: a live island while otto-stt listens for an app
 //! that has nowhere to show the words, such as a field with no caret to
-//! point at or a request to Ask. It shows who the words go to (the app's
-//! icon), the words as they come, on up to two lines with the latest kept
-//! when they don't fit, and the microphone's bars. A tap stops the
-//! dictation, and the app takes what was said. A dictation into a field
-//! with a caret shows its words there, and the island stays out of it.
+//! point at or a request to Ask. Its first line shows who the words go to
+//! (the app's icon), that it is listening, the microphone's bars and a
+//! cancel button; the words follow underneath as they come, on up to two
+//! lines with the latest kept when they don't fit. A tap stops the
+//! dictation, and the app takes what was said; the cancel button drops it.
+//! A dictation into a field with a caret shows its words there, and the
+//! island stays out of it.
 //!
 //! A request to Ask is the island's to send: when the dictation finishes,
 //! the final text stays up for [`REVIEW`] so it can be read, and then starts
-//! an Ask session. A tap meanwhile, or a new dictation, drops it.
+//! an Ask session. A tap meanwhile sends it at once; the cancel button, or a
+//! new dictation, drops it. While a request to Ask is up the island holds
+//! the keyboard: Escape cancels and Enter stops, or sends.
 //!
 //! It follows `org.otto.Dictation1` through `otto_kit::dictation_status`,
 //! with the current session's levels, words and final text.
@@ -41,9 +45,8 @@ const MICROPHONE_ICON: &str = "audio-input-microphone";
 const RECORDING: Color = Color::from_argb(0xFF, 0xFF, 0x45, 0x3A);
 /// Bars in the pill: one per speech band.
 const COMPACT_BARS: usize = 5;
-/// The pill's height with one line of words, and with two.
-const ONE_LINE_H: f32 = 30.0;
-const TWO_LINES_H: f32 = 44.0;
+/// The first line's height: icon, label, bars and cancel button.
+const HEADER_H: f32 = 30.0;
 const MINI_H: f32 = 28.0;
 /// Lines of words the pill shows at most.
 const MAX_LINES: usize = 2;
@@ -52,15 +55,20 @@ const PAD: f32 = 8.0;
 /// Between the icon and the words.
 const ICON_GAP: f32 = 6.0;
 /// The icon's side.
-const ICON: f32 = ONE_LINE_H - PAD * 2.0;
+const ICON: f32 = HEADER_H - PAD * 2.0;
 /// The widest the words get, before they wrap.
 const TEXT_MAX_W: f32 = 260.0;
-/// Space between the words and the bars, and after the bars.
+/// Space between the label and the bars, and between the bars and the
+/// cancel button.
 const BARS_PAD: f32 = 10.0;
-/// The bars' height, whatever the pill's.
-const BARS_H: f32 = ONE_LINE_H - 14.0;
-/// Baseline to baseline.
-const LINE_H: f32 = 14.0;
+/// The bars' height.
+const BARS_H: f32 = HEADER_H - 14.0;
+/// The cancel button's side.
+const CANCEL: f32 = 18.0;
+/// Baseline to baseline, for the words.
+const LINE_H: f32 = 15.0;
+/// How far the words tuck up under the first line.
+const WORDS_TUCK: f32 = 4.0;
 /// Readings kept while the loop is busy; older ones are dropped.
 const MAX_PENDING: usize = 8;
 
@@ -134,9 +142,14 @@ impl DictationMonitor {
         // Up while the last words are worked out too, so a request to Ask
         // goes straight from the words to the review.
         let shown = (status.phase != Phase::Idle && status.island) || review.is_some();
-        let title = match &review {
+        let title = if review.is_some() {
+            otto_kit::t!("islands-dictation-sending").to_string()
+        } else {
+            otto_kit::t!("islands-dictation").to_string()
+        };
+        let body = match &review {
             Some(review) => review.text.clone(),
-            None => title(&status, &words),
+            None => words.trim().to_owned(),
         };
         let mut island = state.lock().unwrap();
         match (shown, self.activity_id) {
@@ -153,6 +166,7 @@ impl DictationMonitor {
                 );
                 if let Some(activity) = island.activities.iter_mut().find(|a| a.id == id) {
                     activity.source = crate::activity::ActivitySource::Internal;
+                    activity.body = body;
                 }
                 self.activity_id = Some(id);
                 self.bars = Bars::default();
@@ -161,6 +175,12 @@ impl DictationMonitor {
             (true, Some(id)) => {
                 // Another app can start a dictation while one runs.
                 island.update_activity(id, &title, -1.0);
+                if let Some(activity) = island.activities.iter_mut().find(|a| a.id == id) {
+                    if activity.body != body {
+                        activity.body = body;
+                        island.dirty = true;
+                    }
+                }
                 if listening {
                     let icon = icon(&status);
                     if let Some(activity) = island.activities.iter_mut().find(|a| a.id == id) {
@@ -188,19 +208,18 @@ impl DictationMonitor {
         !pending.is_empty()
     }
 
-    /// A tap: drops a request to Ask that is held up, or else stops the
-    /// dictation, and its app takes what was said.
+    /// A tap, or Enter: sends a request to Ask that is held up, or else
+    /// stops the dictation, and its app takes what was said.
     pub fn stop(&self) {
-        let (session, connection) = {
-            let mut shared = self.shared.lock().unwrap();
-            if shared.review.take().is_some() {
-                tracing::info!("request to Ask dropped");
-                drop(shared);
-                AppContext::request_wakeup();
-                return;
-            }
-            (shared.status.session.clone(), shared.connection.clone())
-        };
+        let mut shared = self.shared.lock().unwrap();
+        if let Some(review) = shared.review.take() {
+            drop(shared);
+            send_to_ask(&review.text);
+            AppContext::request_wakeup();
+            return;
+        }
+        let (session, connection) = (shared.status.session.clone(), shared.connection.clone());
+        drop(shared);
         let (Some(session), Some(connection)) = (session, connection) else {
             return;
         };
@@ -211,28 +230,80 @@ impl DictationMonitor {
         });
     }
 
-    /// Island size for each mode. It never opens: a tap stops it.
-    pub fn mode_size(mode: IslandMode, title: &str) -> (f32, f32) {
+    /// The cancel button, or Escape: drops a request to Ask that is held up,
+    /// or else cancels the dictation, and nothing is typed or sent.
+    pub fn cancel(&self) {
+        let mut shared = self.shared.lock().unwrap();
+        if shared.review.take().is_some() {
+            tracing::info!("request to Ask dropped");
+            drop(shared);
+            AppContext::request_wakeup();
+            return;
+        }
+        // Its final text, empty, has nothing to send.
+        shared.ask_session = None;
+        let (session, connection) = (shared.status.session.clone(), shared.connection.clone());
+        drop(shared);
+        let (Some(session), Some(connection)) = (session, connection) else {
+            return;
+        };
+        tracing::info!("dictation cancelled from the island");
+        tokio::spawn(async move {
+            if let Err(error) = otto_kit::dictation_status::cancel(&connection, session).await {
+                tracing::warn!(%error, "cancelling dictation");
+            }
+        });
+    }
+
+    /// Whether the island holds the keyboard: while a request to Ask is
+    /// dictated or held up, nothing else has a field to take Escape.
+    pub fn wants_keyboard(&self) -> bool {
+        let shared = self.shared.lock().unwrap();
+        shared.ask_session.is_some() || shared.review.is_some()
+    }
+
+    /// Whether the point `(x, y)`, from the island's top-left, is on the
+    /// cancel button of an island `w` wide.
+    pub fn is_on_cancel(mode: IslandMode, x: f32, y: f32, w: f32) -> bool {
+        if mode == IslandMode::Mini {
+            return false;
+        }
+        // A little slack around the button, as it is small.
+        let (cx, cy) = cancel_center(w);
+        (x - cx).abs() <= CANCEL && (y - cy).abs() <= HEADER_H / 2.0
+    }
+
+    /// Island size for each mode, from its label and words. It never opens:
+    /// a tap stops it. Once there are words it takes their full width, so it
+    /// doesn't twitch as they come.
+    pub fn mode_size(mode: IslandMode, title: &str, words: &str) -> (f32, f32) {
         match mode {
             IslandMode::Mini => (MINI_H, MINI_H),
             IslandMode::Compact | IslandMode::Expanded => {
-                let font = font();
-                let lines = wrap(title, &font);
-                let text_w = lines
-                    .iter()
-                    .map(|line| font.measure_str(line, None).0)
-                    .fold(0.0, f32::max);
-                let h = if lines.len() > 1 {
-                    TWO_LINES_H
-                } else {
-                    ONE_LINE_H
-                };
+                let label_w = label_font().measure_str(title, None).0.ceil();
+                let header_w =
+                    text_x() + label_w + BARS_PAD + bars_width() + BARS_PAD + CANCEL + PAD;
+                let lines = wrap(words, &words_font()).len();
+                if lines == 0 {
+                    return (header_w, HEADER_H);
+                }
                 (
-                    text_x() + text_w.ceil() + BARS_PAD + bars_width() + BARS_PAD,
-                    h,
+                    header_w.max(text_x() + TEXT_MAX_W + PAD),
+                    HEADER_H - WORDS_TUCK + LINE_H * lines as f32 + PAD,
                 )
             }
         }
+    }
+
+    /// Where the island's centre goes in a row `bar_h` high: its first line
+    /// sits where a one-line island would, and the words hang below it.
+    pub fn center_y(bar_h: f32, h: f32) -> f32 {
+        (bar_h - HEADER_H) / 2.0 + h / 2.0
+    }
+
+    /// The corner radius: the first line's, whatever the height.
+    pub fn radius(h: f32) -> f32 {
+        h.min(HEADER_H) / 2.0
     }
 
     /// Size and offset of the bars, relative to the island's top-left:
@@ -241,8 +312,10 @@ impl DictationMonitor {
         match mode {
             IslandMode::Mini => (w, h, 0.0, 0.0),
             IslandMode::Compact | IslandMode::Expanded => {
+                let _ = h;
                 let bars_w = bars_width();
-                (bars_w, BARS_H, w - BARS_PAD - bars_w, (h - BARS_H) / 2.0)
+                let x = cancel_center(w).0 - CANCEL / 2.0 - BARS_PAD - bars_w;
+                (bars_w, BARS_H, x, (HEADER_H - BARS_H) / 2.0)
             }
         }
     }
@@ -263,32 +336,74 @@ impl DictationMonitor {
     }
 }
 
-/// Draws everything but the bars: the app's icon and the words, left of
-/// them.
-pub fn draw_without_bars(canvas: &Canvas, mode: IslandMode, icon: &str, title: &str, h: f32) {
+/// Draws everything but the bars: the app's icon, the label and the cancel
+/// button on the first line, and the words under them.
+pub fn draw_without_bars(
+    canvas: &Canvas,
+    mode: IslandMode,
+    icon: &str,
+    title: &str,
+    words: &str,
+    w: f32,
+) {
     if mode == IslandMode::Mini {
         // The bars are all a mini island shows.
         return;
     }
-    crate::renderer::draw_app_icon(canvas, icon, PAD, (h - ICON) / 2.0, ICON);
-    let font = font();
-    let lines = wrap(title, &font);
+    crate::renderer::draw_app_icon(canvas, icon, PAD, (HEADER_H - ICON) / 2.0, ICON);
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
+
+    paint.set_color(Color::from_argb(0xB3, 0xFF, 0xFF, 0xFF));
+    let label = label_font();
+    let (_, bounds) = label.measure_str(title, None);
+    let baseline = HEADER_H / 2.0 - bounds.center_y();
+    canvas.draw_str(title, (text_x(), baseline), &label, &paint);
+
+    draw_cancel(canvas, cancel_center(w));
+
     paint.set_color(Color::WHITE);
-    // The block of lines sits in the middle, each on its baseline.
-    let top = (h - LINE_H * lines.len() as f32) / 2.0;
-    for (i, line) in lines.iter().enumerate() {
-        let baseline = top + LINE_H * (i as f32 + 1.0) - 3.0;
+    let font = words_font();
+    for (i, line) in wrap(words, &font).iter().enumerate() {
+        let baseline = HEADER_H - WORDS_TUCK + LINE_H * (i as f32 + 1.0) - 4.0;
         canvas.draw_str(line, (text_x(), baseline), &font, &paint);
     }
 }
 
-fn font() -> Font {
+/// A round button with a cross, centred on `(cx, cy)`.
+fn draw_cancel(canvas: &Canvas, (cx, cy): (f32, f32)) {
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(Color::from_argb(0x40, 0xFF, 0xFF, 0xFF));
+    canvas.draw_circle((cx, cy), CANCEL / 2.0, &paint);
+    paint.set_color(Color::WHITE);
+    paint.set_style(otto_kit::skia::PaintStyle::Stroke);
+    paint.set_stroke_width(1.5);
+    paint.set_stroke_cap(otto_kit::skia::paint::Cap::Round);
+    let arm = CANCEL * 0.18;
+    canvas.draw_line((cx - arm, cy - arm), (cx + arm, cy + arm), &paint);
+    canvas.draw_line((cx - arm, cy + arm), (cx + arm, cy - arm), &paint);
+}
+
+/// The cancel button's centre, from the island's top-left.
+fn cancel_center(w: f32) -> (f32, f32) {
+    (w - PAD - CANCEL / 2.0, HEADER_H / 2.0)
+}
+
+fn label_font() -> Font {
     TextStyle {
         family: "Inter",
         weight: 600,
         size: 11.0,
+    }
+    .font()
+}
+
+fn words_font() -> Font {
+    TextStyle {
+        family: "Inter",
+        weight: 500,
+        size: 12.0,
     }
     .font()
 }
@@ -335,18 +450,6 @@ fn wrap(text: &str, font: &Font) -> Vec<String> {
         *line = if marked { format!("…{rest}") } else { rest };
     }
     lines
-}
-
-/// The words so far, or until there are any, who is listening.
-fn title(status: &Status, words: &str) -> String {
-    let words = words.trim();
-    if !words.is_empty() {
-        return words.to_owned();
-    }
-    match status.app_name() {
-        Some(app) => otto_kit::t_owned!("islands-dictation-app", app = app),
-        None => otto_kit::t!("islands-dictation").to_string(),
-    }
 }
 
 fn icon(status: &Status) -> String {
@@ -449,13 +552,14 @@ mod tests {
 
     #[test]
     fn short_words_are_one_line() {
-        assert_eq!(wrap("hello there", &font()), ["hello there"]);
+        assert!(wrap("", &words_font()).is_empty());
+        assert_eq!(wrap("hello there", &words_font()), ["hello there"]);
     }
 
     #[test]
     fn long_words_keep_the_last_two_lines() {
         let words = "and then we went down to the harbour to watch the boats come in ".repeat(6);
-        let font = font();
+        let font = words_font();
         let lines = wrap(words.trim(), &font);
         assert_eq!(lines.len(), 2);
         assert!(lines[0].starts_with('…'));

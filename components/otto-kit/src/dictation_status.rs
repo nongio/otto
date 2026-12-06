@@ -220,6 +220,20 @@ pub async fn stop(connection: &Connection, session: OwnedObjectPath) -> zbus::Re
         .await
 }
 
+/// Cancels the dictation at `session`; what was said is dropped.
+///
+/// # Errors
+///
+/// When the session is gone or the bus fails.
+pub async fn cancel(connection: &Connection, session: OwnedObjectPath) -> zbus::Result<()> {
+    DictationSessionProxy::builder(connection)
+        .path(session)?
+        .build()
+        .await?
+        .cancel()
+        .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
