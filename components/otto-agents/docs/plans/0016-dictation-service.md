@@ -60,8 +60,8 @@ pipeline, not the app.
     each update.
   - On the manager: a `State` property (`idle` | `listening` |
     `finishing`), `Model`, `Error`, `ActiveSession` (`o`) and `ActiveApp`
-    (`s`, the desktop id of the app that started it). The top bar and the
-    island follow and end the current dictation through these.
+    (`s`, the desktop id of the app that started it). The island follows
+    and ends the current dictation through these, and the top bar stops it.
   - One dictation at a time. A `Start` while one runs ends the old one with
     `Finished` and its text so far.
 - **Start from Handy as it is, then add.** The first working version is a
@@ -123,6 +123,9 @@ pipeline, not the app.
 - **otto-bar**: a microphone indicator among the right-hand indicators
   (`src/dictation.rs`). It follows the manager's `State`, and it is the mic-on
   indicator for every dictation, whichever app started it.
+  *Superseded by #434:* the sound indicator turns into a red microphone while
+  any app records, otto-stt included, and its menu stops a dictation. The
+  dictation-only indicator was dropped.
   - `idle`: hidden.
   - `listening`: a filled microphone glyph in the recording colour.
   - `finishing`: the same glyph, dimmed, until `Finished`.
@@ -181,7 +184,7 @@ Each merges on its own.
   mic indicator; the engine list is now models.
 - `specs/settings-app.md`, Dictation pane: models and downloads instead of
   engines and units.
-- `specs/topbar.md`: the dictation indicator and its menu.
+- `specs/topbar.md`: nothing; #434's recording indicator covers dictation.
 - `specs/dynamic-island.md`: the Dictation activity.
 - 0012: mark the two revised decisions as revised by this plan.
 

@@ -1,5 +1,5 @@
-//! Whether otto-stt is dictating, for whatever shows that the microphone is
-//! on: the top bar's indicator and the island's Dictation activity.
+//! Whether otto-stt is dictating, for the island's Dictation activity and
+//! anything else that shows a dictation, and the way to stop or cancel it.
 //!
 //! It follows `org.otto.Dictation1`'s properties (`State`, `Error`,
 //! `ActiveSession`, `ActiveApp` and `ActiveInIsland`) without starting otto-stt: the

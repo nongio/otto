@@ -170,16 +170,16 @@ SHA-256 before use.
   otto-stt's `Error`: "X isn't downloaded".
 - Cancelling drops the text and closes the microphone. If the app leaves the
   bus, otto-stt cancels its dictation.
-- While otto-stt listens, whichever app asked, the top bar shows a
-  microphone; clicking it stops the dictation. An app with nowhere to show
+- While otto-stt listens, whichever app asked, the top bar's sound indicator
+  is a red microphone, as for any app recording, and its menu has Stop
+  Dictation and Dictation Settings…. An app with nowhere to show
   the words passes `island` to `Start`, and the island then shows the app's
   icon, the words and the bars; clicking it stops the dictation too (see the
   top bar and dynamic island specs).
 
 **When otto-stt fails.** When otto-stt can't be reached, has no model, or the
 dictation fails, dictation ends and the field keeps whatever had already been
-typed. Nothing else is shown in the field; the top bar's microphone shows the
-error.
+typed. Nothing else is shown; otto-stt's `Error` says why.
 
 ### Settings
 
@@ -255,7 +255,7 @@ Dictation pane or the Start at login list.
 - The balloon shows the words otto-stt's model committed, bright, and the
   rest dimmed, and the equaliser follows otto-stt's levels. The app
   given to otto-stt is the one with the focused window when the dictation
-  starts, as the compositor's tree reports it, so the top bar names the app
+  starts, as the compositor's tree reports it, so `ActiveApp` names the app
   being typed into.
   - On stopping, otto-stt's final text is what goes into the field.
   - Backspace drops what the model last committed. Once it has, the field gets
@@ -313,8 +313,8 @@ Dictation pane or the Start at login list.
 
 ## Open Questions
 
-- Should a failed dictation be reported in the field, for example in the
-  placeholder, rather than only by the top bar?
+- Where should a failed dictation be reported: in the field, for example in
+  the placeholder, or in the island?
 - Without a language in `dictation.toml`, should it follow Otto's own
   `locales` setting rather than the locale variables?
 - Should the standalone input method and in-app dictation share one
