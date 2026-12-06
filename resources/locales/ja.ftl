@@ -2380,11 +2380,15 @@ bar-sound-kind-built-in = 内蔵
 bar-sound-kind-airplay = AirPlay
 # The menu's last row, which opens the Mixer app.
 bar-sound-open-mixer = ミキサーを開く…
+bar-sound-recording = 録音中
+bar-sound-recording-stop-dictation = 音声入力を停止
+bar-sound-recording-dictation-settings = 音声入力の設定…
 # What a screen reader calls the indicator. $percent is a whole number and
 # $device the output's name.
 bar-sound-label = サウンド、{ $percent }%、{ $device }
 bar-sound-label-muted = サウンド消音中、{ $device }
 bar-sound-label-none = サウンド、出力なし
+bar-sound-label-recording = マイクを使用中: { $apps }
 bar-join-title = 「{ $name }」に接続
 bar-join-body = この Wi-Fi ネットワークのパスワードを入力します。
 bar-join-body-wep = この Wi-Fi ネットワークの WEP キーを入力します。

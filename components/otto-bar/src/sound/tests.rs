@@ -292,11 +292,15 @@ fn the_glyph_lights_a_wave_per_third_and_none_when_muted() {
 
 #[test]
 fn choosing_a_device_names_it_and_the_mixer_launches() {
-    assert!(activate("mixer"));
-    assert!(!activate("output:speakers"));
-    assert!(!activate("nonsense"));
+    assert_eq!(activate("mixer"), Some(Launch::Mixer));
+    assert_eq!(activate("output:speakers"), None);
+    assert_eq!(activate("nonsense"), None);
     // With no connection and no such app, a picker row does nothing.
-    assert!(!activate("app-output\u{1f}Nobody\u{1f}speakers"));
+    assert_eq!(activate("app-output\u{1f}Nobody\u{1f}speakers"), None);
+    assert_eq!(
+        activate(recording::DICTATION_SETTINGS),
+        Some(Launch::DictationSettings)
+    );
 }
 
 #[test]
@@ -345,4 +349,88 @@ fn an_effect_is_a_switch_under_its_device_and_never_a_device() {
     routing.set_effect_enabled(&id, false);
     let items = menu_items(&Snapshot::of(&graph, &routing));
     assert_eq!(items[mic + 1].switch, Some(false));
+}
+
+/// The test graph with `apps` recording from the microphone, each a
+/// running stream with these properties, linked from it.
+fn recording(apps: &[&[(&str, &str)]]) -> Graph {
+    let mut graph = graph();
+    for (i, props) in apps.iter().enumerate() {
+        let id = 20 + i as u32;
+        let mut all = vec![("media.class", "Stream/Input/Audio")];
+        all.extend_from_slice(props);
+        graph.apply(node(id, &all));
+        graph.apply(Event::Link(otto_audio_graph::Link {
+            id: 100 + id,
+            output_node: 3,
+            output_port: 300,
+            input_node: id,
+            input_port: 400 + id,
+            client: None,
+        }));
+    }
+    graph
+}
+
+#[test]
+fn an_app_recording_opens_the_menu_on_it_and_names_it_aloud() {
+    let firefox: &[(&str, &str)] = &[
+        ("application.name", "Firefox"),
+        ("application.icon-name", "firefox"),
+    ];
+    let snapshot = Snapshot::of(&recording(&[firefox, firefox]), &Routing::default());
+    let items = menu_items(&snapshot);
+    assert_eq!(
+        labels(&items)[..4],
+        [
+            otto_kit::t!("bar-sound-recording").to_string(),
+            "Firefox".to_string(),
+            "—".to_string(),
+            otto_kit::t!("bar-sound-output").to_string(),
+        ]
+    );
+    assert_eq!(items[1].action_id(), Some("mixer"));
+    assert_eq!(
+        recording::label(&snapshot.recorders),
+        Some(otto_kit::t_owned!(
+            "bar-sound-label-recording",
+            apps = "Firefox"
+        ))
+    );
+}
+
+#[test]
+fn dictation_can_be_stopped_from_its_row() {
+    let dictation: &[(&str, &str)] = &[
+        ("application.name", "Otto Dictation"),
+        ("application.process.binary", "otto-stt"),
+    ];
+    let zoom: &[(&str, &str)] = &[("application.name", "Zoom")];
+    let snapshot = Snapshot::of(&recording(&[dictation, zoom]), &Routing::default());
+    let items = menu_items(&snapshot);
+    assert_eq!(
+        labels(&items)[..5],
+        [
+            otto_kit::t!("bar-sound-recording").to_string(),
+            "Otto Dictation".to_string(),
+            otto_kit::t!("bar-sound-recording-stop-dictation").to_string(),
+            otto_kit::t!("bar-sound-recording-dictation-settings").to_string(),
+            "Zoom".to_string(),
+        ]
+    );
+    assert_eq!(items[2].action_id(), Some(recording::STOP_DICTATION));
+    assert_eq!(
+        recording::label(&snapshot.recorders),
+        Some(otto_kit::t_owned!(
+            "bar-sound-label-recording",
+            apps = "Otto Dictation, Zoom"
+        ))
+    );
+}
+
+#[test]
+fn nothing_recording_leaves_the_menu_as_it_was() {
+    let snapshot = Snapshot::of(&graph(), &Routing::default());
+    assert!(snapshot.recorders.is_empty());
+    assert_eq!(recording::label(&snapshot.recorders), None);
 }

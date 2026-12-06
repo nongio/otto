@@ -816,11 +816,15 @@ impl TopBarApp {
         };
         let items = crate::sound::menu_items(&crate::sound::snapshot());
         let menu = ContextMenu::new(items)
-            .on_item_click(|action_id| {
-                if crate::sound::activate(action_id) {
+            .on_item_click(|action_id| match crate::sound::activate(action_id) {
+                Some(crate::sound::Launch::Mixer) => {
                     let (program, args) = crate::sound::audio_app();
                     spawn_detached(program, args);
                 }
+                Some(crate::sound::Launch::DictationSettings) => {
+                    open_settings(&["--pane", "dictation"]);
+                }
+                None => {}
             })
             .on_slider(crate::sound::slider_changed);
 

@@ -2484,11 +2484,15 @@ bar-sound-kind-built-in = Встроенное
 bar-sound-kind-airplay = AirPlay
 # The menu's last row, which opens the Mixer app.
 bar-sound-open-mixer = Открыть микшер…
+bar-sound-recording = Запись
+bar-sound-recording-stop-dictation = Остановить диктовку
+bar-sound-recording-dictation-settings = Настройки диктовки…
 # What a screen reader calls the indicator. $percent is a whole number and
 # $device the output's name.
 bar-sound-label = Звук, { $percent } %, { $device }
 bar-sound-label-muted = Звук выключен, { $device }
 bar-sound-label-none = Звук, нет выхода
+bar-sound-label-recording = Микрофон использует { $apps }
 bar-join-title = Подключиться к «{ $name }»
 bar-join-body = Введи пароль этой сети Wi-Fi.
 bar-join-body-wep = Введи ключ WEP этой сети Wi-Fi.

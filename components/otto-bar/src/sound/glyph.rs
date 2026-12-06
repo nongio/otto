@@ -1,8 +1,12 @@
 //! The indicator's glyph: a speaker with a wave lit per third of the
-//! volume, struck through while muted.
+//! volume, struck through while muted, or a red microphone while an app
+//! records.
 
 use otto_kit::skia::{Canvas, Color, Paint, PathBuilder, Rect};
 
+use otto_kit::prelude::AppContext;
+
+use super::recording::draw_microphone;
 use super::snapshot;
 use super::visible;
 use crate::battery::with_alpha;
@@ -34,13 +38,24 @@ pub fn width() -> f32 {
     }
 }
 
-/// Draw the indicator at `x`, vertically centred in a bar `height` tall.
-pub fn draw(canvas: &Canvas, x: f32, height: f32, color: Color) {
+/// Draw the indicator at `x`, vertically centred in a bar `height` tall,
+/// in `color`. While an app records from a microphone it is a microphone
+/// in the theme's red instead, or in `color` on an open menu's pill
+/// (`active`), which already marks it.
+pub fn draw(canvas: &Canvas, x: f32, height: f32, color: Color, active: bool) {
     if !visible() {
         return;
     }
-    let output = snapshot().output;
-    let (volume, muted) = output.map_or((0.0, false), |o| (o.volume, o.muted));
+    let snapshot = snapshot();
+    if !snapshot.recorders.is_empty() {
+        let red = AppContext::current_theme().accent_red;
+        let color = if active { color } else { red };
+        draw_microphone(canvas, x, GLYPH_WIDTH, height, color);
+        return;
+    }
+    let (volume, muted) = snapshot
+        .output
+        .map_or((0.0, false), |o| (o.volume, o.muted));
     draw_glyph(canvas, x, height, color, volume, muted);
 }
 
