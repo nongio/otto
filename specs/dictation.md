@@ -61,6 +61,8 @@ microphone is the system's default source.
 
 **Settling.** otto-stt opens the microphone, not the app, and sends back the
 band levels for the equaliser and the words its model commits as you speak.
+Only streaming models commit words while you speak; with any other model the
+words all come when the dictation stops.
 Committed words are settled: they are typed into the field at the caret,
 exactly as if typed on the keyboard, as they arrive. The words after them are
 drawn dimmed. Settled text only grows; a space is put in front of it when the
@@ -92,8 +94,10 @@ character the dictation typed is removed. The rest of the field is left as it
 was, with the caret where dictation started. The selection removed at the start
 is not restored.
 
-**Long dictation.** A dictation can run for as long as the user speaks; the
-model streams, so words do not come slower as it goes on.
+**Long dictation.** A dictation can run for as long as the user speaks. With
+a streaming model words do not come slower as it goes on; any other model
+decodes the whole recording when it stops, which takes longer the longer it
+ran.
 
 ### Dictation in the launcher
 
@@ -262,8 +266,12 @@ Dictation pane or the Start at login list.
     not stop it.
 - When the field loses focus while listening, the dictation is dropped and
   nothing is typed.
-- When another input method already holds the seat, otto-dictate asks again
-  every three seconds, so it takes over once the other one goes.
+- The seat has one input method, and one set up for typing keeps it:
+  otto-dictate doesn't take the seat when `GTK_IM_MODULE`, `QT_IM_MODULE`,
+  `XMODIFIERS`, `SDL_IM_MODULE` or `INPUT_METHOD` names IBus, fcitx or
+  another known input method, and it gives the seat up for good when another
+  input method asks for it later. Dictation in apps is then off;
+  `otto-dictate ask` still works, as it needs no field.
 - It has no vocabulary: no names are sent and nothing is corrected. Language
   and model are chosen as above.
 - The balloon shows the words otto-stt's model committed, bright, and the

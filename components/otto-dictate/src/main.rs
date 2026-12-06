@@ -33,7 +33,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use smithay_client_toolkit::reexports::calloop::channel::{self, Sender};
 use smithay_client_toolkit::reexports::calloop::generic::Generic;
@@ -80,9 +80,11 @@ const STAND_IN_SCALE_120: u32 = 240;
 const FRAME: Duration = Duration::from_millis(42);
 /// Timer interval while idle; only bounds how soon the first frame appears.
 const IDLE_TICK: Duration = Duration::from_millis(100);
-/// How long to wait before asking for the input method again after another
-/// one held it.
-const RETRY_BIND: Duration = Duration::from_secs(3);
+/// Input methods otto-dictate stays out of the way of, as their names show
+/// in the session's input method variables.
+const OTHER_INPUT_METHODS: [&str; 8] = [
+    "fcitx", "ibus", "kime", "uim", "scim", "nimf", "hime", "gcin",
+];
 
 /// Linux evdev key codes the grab reacts to.
 const KEY_ESC: u32 = 1;
@@ -141,7 +143,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fractional: globals.bind(&qh, 1..=1, ()).ok(),
         viewporter: globals.bind(&qh, 1..=1, ()).ok(),
     };
-    let input_method = manager.get_input_method(&seat, &qh, ());
+    // The seat has one input method. One the session set up for typing
+    // (IBus, fcitx5) keeps it: dictation in apps is then off, Ask still works.
+    let input_method = match other_input_method() {
+        Some(other) => {
+            tracing::warn!(%other, "another input method is set up; dictation in apps is off");
+            None
+        }
+        None => Some(manager.get_input_method(&seat, &qh, ())),
+    };
     // Otto says whether the focused field has a caret to point the balloon
     // at; elsewhere it is taken to have one.
     let text_cursor = globals
@@ -183,9 +193,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool,
         buffer: None,
         input_method,
-        manager,
-        seat,
-        retry_at: None,
         compositor,
         scaling,
         popup: None,
@@ -347,7 +354,7 @@ impl Text {
         self.tentative.clear();
         self.took_back = true;
         if let Some(chunk) = self.chunks.pop() {
-            tracing::info!(%chunk, "take back");
+            tracing::debug!(chars = chunk.chars().count(), "take back");
         }
     }
 
@@ -370,11 +377,8 @@ struct State {
     shm: Shm,
     pool: SlotPool,
     buffer: Option<Buffer>,
-    input_method: ZwpInputMethodV2,
-    manager: ZwpInputMethodManagerV2,
-    seat: wl_seat::WlSeat,
-    /// When to ask for the input method again, after it was unavailable.
-    retry_at: Option<Instant>,
+    /// `None` when another input method holds the seat.
+    input_method: Option<ZwpInputMethodV2>,
     compositor: wl_compositor::WlCompositor,
     /// What scales the popup's buffer to its display.
     scaling: Scaling,
@@ -405,6 +409,8 @@ impl State {
     fn toggle(&mut self) {
         if self.listening.is_some() {
             self.stop();
+        } else if self.input_method.is_none() {
+            tracing::warn!("another input method holds the seat; nothing to dictate into");
         } else if self.field.active {
             self.start();
         } else {
@@ -426,16 +432,17 @@ impl State {
         // Without a caret the balloon would point at nothing: the island
         // shows the words.
         let island = !self.caret;
+        let Some(input_method) = self.input_method.clone() else {
+            return;
+        };
         self.listen(App::Focused, island, Target::Field);
-        self.grab = Some(self.input_method.grab_keyboard(&self.qh, ()));
+        self.grab = Some(input_method.grab_keyboard(&self.qh, ()));
         if island {
             return;
         }
         let surface = self.compositor.create_surface(&self.qh, ());
         let scale = SurfaceScale::new(&surface, &self.scaling, STAND_IN_SCALE_120, &self.qh);
-        let popup = self
-            .input_method
-            .get_input_popup_surface(&surface, &self.qh, ());
+        let popup = input_method.get_input_popup_surface(&surface, &self.qh, ());
         self.popup = Some((surface, popup, scale));
     }
 
@@ -527,7 +534,8 @@ impl State {
     /// Put `text` into the field as one commit, with a space in front when
     /// the caret follows a word. A request to Ask is the island's to send.
     fn commit(&mut self, text: String) {
-        tracing::info!(%text, "final");
+        tracing::info!(chars = text.chars().count(), "final");
+        tracing::trace!(%text, "final text");
         if text.is_empty() {
             return;
         }
@@ -541,8 +549,10 @@ impl State {
             } else {
                 text
             };
-        self.input_method.commit_string(text);
-        self.input_method.commit(self.serial);
+        if let Some(input_method) = &self.input_method {
+            input_method.commit_string(text);
+            input_method.commit(self.serial);
+        }
     }
 
     /// The dictation is over, one way or another.
@@ -570,11 +580,6 @@ impl State {
 
     /// One timer tick; returns when the next one is due.
     fn tick(&mut self) -> Duration {
-        if self.retry_at.is_some_and(|at| Instant::now() >= at) {
-            self.retry_at = None;
-            self.input_method.destroy();
-            self.input_method = self.manager.get_input_method(&self.seat, &self.qh, ());
-        }
         if self.listening.is_none() {
             return IDLE_TICK;
         }
@@ -675,12 +680,14 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
                 }
             }
             zwp_input_method_v2::Event::Unavailable => {
-                // Another input method holds the seat; it may go, so ask
-                // again later rather than give up.
-                tracing::warn!("another input method is bound; trying again shortly");
+                // Another input method wants the seat: let it have it, so
+                // otto-dictate never takes typing away from IBus or fcitx5.
+                tracing::warn!("another input method took the seat; dictation in apps is off");
                 state.end();
                 state.field = Field::default();
-                state.retry_at = Some(Instant::now() + RETRY_BIND);
+                if let Some(input_method) = state.input_method.take() {
+                    input_method.destroy();
+                }
             }
             _ => {}
         }
@@ -794,9 +801,41 @@ delegate_noop!(State: ignore wl_seat::WlSeat);
 delegate_noop!(State: ignore ZwpInputMethodManagerV2);
 delegate_noop!(State: ignore OttoTextCursorManagerV1);
 
+/// The input method the session set up for typing, if one: a name from
+/// [`OTHER_INPUT_METHODS`] in the variables toolkits read to pick one.
+fn other_input_method() -> Option<String> {
+    [
+        "GTK_IM_MODULE",
+        "QT_IM_MODULE",
+        "XMODIFIERS",
+        "SDL_IM_MODULE",
+        "INPUT_METHOD",
+    ]
+    .iter()
+    .filter_map(|name| std::env::var(name).ok())
+    .find_map(|value| input_method_in(&value))
+}
+
+fn input_method_in(value: &str) -> Option<String> {
+    let value = value.to_ascii_lowercase();
+    OTHER_INPUT_METHODS
+        .iter()
+        .find(|name| value.contains(*name))
+        .map(|name| (*name).to_owned())
+}
+
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
+
+    #[test]
+    fn ibus_and_fcitx_are_seen_in_the_input_method_variables() {
+        assert_eq!(input_method_in("@im=fcitx").as_deref(), Some("fcitx"));
+        assert_eq!(input_method_in("IBus").as_deref(), Some("ibus"));
+        assert_eq!(input_method_in("wayland"), None);
+    }
 
     #[test]
     fn settled_text_grows_in_chunks_and_the_final_text_is_committed() {

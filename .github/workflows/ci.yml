@@ -119,7 +119,7 @@ jobs:
           packaging=true
           clippy_args=--workspace --exclude otto --exclude otto-render --exclude otto-rdp --exclude xdg-desktop-portal-otto --exclude submenu-gtk
           test_lib_args=--workspace --exclude otto-files --exclude otto --exclude otto-render
-          test_bins_args=-p otto-bar -p otto-greeter -p otto-islands -p otto-lock -p otto-msg -p otto-setup -p otto-preview -p otto-settings -p otto-stash -p otto-launcher -p otto-search
+          test_bins_args=-p otto-bar -p otto-greeter -p otto-islands -p otto-lock -p otto-msg -p otto-setup -p otto-preview -p otto-settings -p otto-stash -p otto-stt -p otto-launcher -p otto-search
           EVERYTHING
           fi
 
@@ -271,7 +271,7 @@ jobs:
           shared-key: workspace-build
           cache-on-failure: true
       - name: System dependencies
-        run: sudo apt-get update; sudo apt-get install -y libdrm-dev libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libpipewire-0.3-dev libfreetype-dev libfontconfig-dev libdisplay-info-dev libpixman-1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpam0g-dev libpolkit-agent-1-dev hicolor-icon-theme fonts-dejavu-core
+        run: sudo apt-get update; sudo apt-get install -y libdrm-dev libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libpipewire-0.3-dev glslc libvulkan-dev spirv-headers libfreetype-dev libfontconfig-dev libdisplay-info-dev libpixman-1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpam0g-dev libpolkit-agent-1-dev hicolor-icon-theme fonts-dejavu-core
       # `--all-targets` reaches tests, examples and benches, and the headless
       # feature is what makes tests/*.rs more than an empty file.
       - name: Clippy (compositor)
@@ -366,7 +366,7 @@ jobs:
           shared-key: components
           cache-on-failure: true
       - name: System dependencies
-        run: sudo apt-get update; sudo apt-get install -y libdrm-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libpipewire-0.3-dev libfreetype-dev libfontconfig-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpam0g-dev libpolkit-agent-1-dev hicolor-icon-theme fonts-dejavu-core
+        run: sudo apt-get update; sudo apt-get install -y libdrm-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libpipewire-0.3-dev glslc libvulkan-dev spirv-headers libfreetype-dev libfontconfig-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpam0g-dev libpolkit-agent-1-dev hicolor-icon-theme fonts-dejavu-core
       - name: Clippy (components)
         # Every affected crate with no clippy step of its own, sample clients
         # included. submenu-gtk is never linted: it needs GTK development
@@ -433,7 +433,7 @@ jobs:
           shared-key: rdp
           cache-on-failure: true
       - name: System dependencies
-        run: sudo apt-get update; sudo apt-get install -y libwayland-dev libxkbcommon-dev libgbm-dev libpipewire-0.3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+        run: sudo apt-get update; sudo apt-get install -y libwayland-dev libxkbcommon-dev libgbm-dev libpipewire-0.3-dev glslc libvulkan-dev spirv-headers libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
       - name: Clippy (RDP bridge)
         run: cargo clippy --locked -p otto-rdp --all-targets -- -D warnings
       - name: Run RDP bridge unit tests
@@ -482,7 +482,7 @@ jobs:
           shared-key: workspace-build
           cache-on-failure: true
       - name: System dependencies
-        run: sudo apt-get update; sudo apt-get install -y libdrm-dev libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libpipewire-0.3-dev libfreetype-dev libfontconfig-dev libdisplay-info-dev libpixman-1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpam0g-dev libpolkit-agent-1-dev hicolor-icon-theme fonts-dejavu-core
+        run: sudo apt-get update; sudo apt-get install -y libdrm-dev libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libpipewire-0.3-dev glslc libvulkan-dev spirv-headers libfreetype-dev libfontconfig-dev libdisplay-info-dev libpixman-1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpam0g-dev libpolkit-agent-1-dev hicolor-icon-theme fonts-dejavu-core
       - name: Build workspace binaries
         run: cargo build --locked --release -p otto -p otto-bar -p otto-islands -p otto-lock -p otto-authorize -p otto-greeter -p otto-rdp -p xdg-desktop-portal-otto -p otto-settings -p otto-files -p otto-launcher -p otto-emoji -p otto-stash -p otto-dictate -p otto-canvas -p otto-peek -p otto-preview -p otto-media-kit -p otto-msg -p otto-setup -p otto-search -p otto-agents -p otto-mixer -p otto-system-config
       - name: Binary sizes
@@ -558,7 +558,7 @@ jobs:
       - name: System dependencies
         # Nothing is compiled here, but dpkg-shlibdeps reads the binaries to
         # resolve runtime dependencies, so the shared libraries must be present.
-        run: sudo apt-get update; sudo apt-get install -y libdrm-dev libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libpipewire-0.3-dev libfreetype-dev libfontconfig-dev libdisplay-info-dev libpixman-1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpam0g-dev libpolkit-agent-1-dev hicolor-icon-theme fonts-dejavu-core
+        run: sudo apt-get update; sudo apt-get install -y libdrm-dev libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libpipewire-0.3-dev glslc libvulkan-dev spirv-headers libfreetype-dev libfontconfig-dev libdisplay-info-dev libpixman-1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpam0g-dev libpolkit-agent-1-dev hicolor-icon-theme fonts-dejavu-core
       - name: Cargo cache (packaging tools)
         uses: Swatinem/rust-cache@v2
         with:
@@ -605,7 +605,7 @@ jobs:
       - name: Rust toolchain
         uses: dtolnay/rust-toolchain@1.97.0
       - name: System dependencies
-        run: sudo apt-get update; sudo apt-get install -y libdrm-dev libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libpipewire-0.3-dev libfreetype-dev libfontconfig-dev libdisplay-info-dev libpixman-1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpam0g-dev libpolkit-agent-1-dev hicolor-icon-theme fonts-dejavu-core
+        run: sudo apt-get update; sudo apt-get install -y libdrm-dev libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libpipewire-0.3-dev glslc libvulkan-dev spirv-headers libfreetype-dev libfontconfig-dev libdisplay-info-dev libpixman-1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpam0g-dev libpolkit-agent-1-dev hicolor-icon-theme fonts-dejavu-core
       - name: Cargo cache (packaging tools)
         uses: Swatinem/rust-cache@v2
         with:

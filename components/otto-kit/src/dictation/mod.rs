@@ -312,7 +312,7 @@ impl Dictation {
         self.tentative.clear();
         self.status = Status::Done;
         input.state.dictation = None;
-        tracing::info!(text = %self.heard, "dictation done");
+        tracing::info!(chars = self.heard.chars().count(), "dictation done");
     }
 
     /// Show what is pending and the equaliser at the caret, or nothing once

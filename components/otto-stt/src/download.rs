@@ -1,6 +1,7 @@
 //! Fetching a catalogue model into the speech folder.
 //!
-//! The file is written beside its final name with `.part` added, checked
+//! The file is written beside its final name, under a name of its own
+//! ending in `.part` so two downloads of one file don't share it, checked
 //! against the catalogue's size and SHA-256, and only then renamed, so a
 //! model on disk under its own name is always whole. A cancelled or failed
 //! download leaves nothing behind.
@@ -10,7 +11,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
@@ -38,7 +39,13 @@ pub(crate) fn fetch(
 ) -> Result<bool> {
     fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let target = dir.join(&model.file.filename);
-    let part = part_path(&target);
+    remove_stale_parts(&target);
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let part = part_path(
+        &target,
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed),
+    );
     let result = write_part(model, &part, cancelled, &mut progress);
     match result {
         Ok(true) => {
@@ -57,10 +64,31 @@ pub(crate) fn fetch(
     }
 }
 
-fn part_path(target: &Path) -> PathBuf {
+/// Where a download of `target` is written: its name, the process and the
+/// download's number in it, then `.part`.
+fn part_path(target: &Path, process: u32, number: u64) -> PathBuf {
     let mut name = target.file_name().unwrap_or_default().to_owned();
-    name.push(".part");
+    name.push(format!(".{process}-{number}.part"));
     target.with_file_name(name)
+}
+
+/// Removes what downloads of `target` by an earlier otto-stt left behind,
+/// when it stopped halfway.
+fn remove_stale_parts(target: &Path) {
+    let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
+        return;
+    };
+    let ours = format!("{}.{}-", name.to_string_lossy(), std::process::id());
+    let theirs = format!("{}.", name.to_string_lossy());
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        if file.starts_with(&theirs) && file.ends_with(".part") && !file.starts_with(&ours) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 fn write_part(
@@ -132,10 +160,10 @@ mod tests {
     }
 
     #[test]
-    fn the_part_file_sits_beside_the_model() {
+    fn each_download_has_a_part_file_of_its_own_beside_the_model() {
         assert_eq!(
-            part_path(Path::new("/m/a.gguf")),
-            PathBuf::from("/m/a.gguf.part")
+            part_path(Path::new("/m/a.gguf"), 7, 2),
+            PathBuf::from("/m/a.gguf.7-2.part")
         );
     }
 }

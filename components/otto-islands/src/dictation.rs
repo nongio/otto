@@ -44,6 +44,8 @@ pub const DICTATION_APP_ID: &str = "org.otto.dictation";
 pub const SETUP_APP_ID: &str = "org.otto.dictation.setup";
 /// How long that card stays up.
 const SETUP_TIMEOUT_MS: u32 = 8000;
+/// How long after its session ends a dictation's `Finished` may still come.
+const FINISHED_GRACE: Duration = Duration::from_secs(2);
 /// How long a request to Ask stays up after the dictation, before it is
 /// sent.
 pub const REVIEW: Duration = Duration::from_secs(2);
@@ -499,7 +501,6 @@ fn icon(status: &Status) -> String {
         .unwrap_or_else(|| MICROPHONE_ICON.to_owned())
 }
 
-/// Starts an Ask session with `text`, in the launcher.
 /// Puts up the card that asks for a model, once: a second failed start
 /// while it is up keeps the one there.
 fn show_setup(state: &SharedState) {
@@ -537,8 +538,9 @@ pub fn open_dictation_settings() {
     }
 }
 
+/// Starts an Ask session with `text`, in the launcher.
 fn send_to_ask(text: &str) {
-    tracing::info!(%text, "request to Ask sent");
+    tracing::info!(chars = text.chars().count(), "request to Ask sent");
     // After `--`, the request is words even if it looks like an option.
     let spawned = std::process::Command::new("otto-launcher")
         .args(["--ask", "--send", "--", text])
@@ -603,6 +605,7 @@ async fn follow(shared: Arc<Mutex<Shared>>) -> zbus::Result<()> {
             AppContext::request_wakeup();
         });
     });
+    let shared_for_status = Arc::clone(&shared);
     let status = otto_kit::dictation_status::watch(&connection, |status| {
         let mut shared = shared.lock().unwrap();
         if shared.status != status {
@@ -613,6 +616,21 @@ async fn follow(shared: Arc<Mutex<Shared>>) -> zbus::Result<()> {
                     shared.review = None;
                     shared.ask_session =
                         (status.app == ASK_APP).then(|| session.as_str().to_owned());
+                } else if let Some(ended) = shared.ask_session.clone() {
+                    // Its `Finished` comes first and clears it; when otto-stt
+                    // went away mid-dictation none comes, and the island
+                    // mustn't hold the keyboard with nothing on screen.
+                    let shared = Arc::clone(&shared_for_status);
+                    tokio::spawn(async move {
+                        tokio::time::sleep(FINISHED_GRACE).await;
+                        let mut shared = shared.lock().unwrap();
+                        if shared.ask_session.as_deref() == Some(ended.as_str()) {
+                            tracing::warn!("dictation to Ask ended without its text");
+                            shared.ask_session = None;
+                            drop(shared);
+                            AppContext::request_wakeup();
+                        }
+                    });
                 }
             }
             shared.status = status;

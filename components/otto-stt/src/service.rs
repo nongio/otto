@@ -201,7 +201,7 @@ impl Manager {
                 return Err(fdo::Error::Failed(error));
             }
         };
-        let id = {
+        let (id, job) = {
             let mut daemon = lock(&self.daemon);
             tracing::info!(%model, "dictation starting");
             // One dictation at a time: the one running ends with its text so
@@ -229,16 +229,13 @@ impl Manager {
             if sounds {
                 sounds::play(Sound::Start);
             }
-            daemon
-                .worker
-                .send(Job {
-                    id,
-                    models,
-                    options,
-                    audio,
-                    cancelled: cancelled.clone(),
-                })
-                .map_err(|_| fdo::Error::Failed("the recogniser has stopped".into()))?;
+            let job = Job {
+                id,
+                models,
+                options,
+                audio,
+                cancelled: cancelled.clone(),
+            };
             tracing::info!(id, %owner, app = %caller.app, island = caller.island, "dictation started");
             daemon.sessions.insert(
                 id,
@@ -252,8 +249,10 @@ impl Manager {
             );
             daemon.active = Some(id);
             daemon.error.clear();
-            id
+            (id, job)
         };
+        // The session's object is there before the recogniser starts, so a
+        // dictation that fails at once still finds it to remove.
         let path = session_path(id);
         server
             .at(
@@ -264,6 +263,17 @@ impl Manager {
                 },
             )
             .await?;
+        if lock(&self.daemon).worker.send(job).is_err() {
+            {
+                let mut daemon = lock(&self.daemon);
+                daemon.cancel(id);
+                daemon.sessions.remove(&id);
+                daemon.active = None;
+            }
+            let _ = server.remove::<SessionObject, _>(&path).await;
+            self.notify(&emitter).await;
+            return Err(fdo::Error::Failed("the recogniser has stopped".into()));
+        }
         self.notify(&emitter).await;
         Ok(path)
     }
@@ -516,7 +526,7 @@ async fn on_event(connection: &Connection, daemon: &Mutex<Daemon>, event: Event)
         }
         Event::Finished { text, .. } => {
             let text = text.unwrap_or_default();
-            tracing::info!(id, %text, "dictation finished");
+            tracing::info!(id, chars = text.chars().count(), "dictation finished");
             SessionObject::finished(&emitter, &text).await?;
         }
         Event::Failed { error, .. } => {
