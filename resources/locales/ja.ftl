@@ -1839,6 +1839,8 @@ peek-error-timeout = このファイルはプレビューに時間がかかり�
 islands-music-elsewhere = 別のデバイスで再生中
 islands-dictation = 聞き取り中…
 islands-dictation-sending = 送信中…
+islands-dictation-needs-model = 音声入力にはモデルが必要です
+islands-dictation-needs-model-body = クリックして設定でダウンロード
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is
@@ -2086,7 +2088,7 @@ settings-users-password-missing = アカウントのパスワードを入力し�
 settings-pane-dictation = 音声入力
 settings-dictation-intro = 話した言葉をこのコンピュータ上で認識し、テキストフィールドに入力します。ランチャーでは Ctrl+D、ほかのアプリでは Ctrl+Alt+M で音声入力できます。
 settings-dictation-model = モデル
-settings-dictation-model-missing = まだダウンロードされていません。下でダウンロードするか、別のモデルを選んでください。
+settings-dictation-model-missing = { $name } はまだダウンロードされていません（{ $size }）。ダウンロードすると音声入力を始められます。
 settings-dictation-models = モデル
 settings-dictation-models-checking = 確認中…
 settings-dictation-models-unavailable = 音声サービス otto-stt がインストールされていないか、起動しませんでした。

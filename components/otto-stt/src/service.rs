@@ -47,16 +47,8 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 /// Fails when the session bus can't be reached or `org.otto.Dictation` is
 /// already taken.
 pub(crate) async fn serve(speech_dir: PathBuf, overrides: Overrides) -> Result<()> {
-    let model = match &overrides.model {
-        Some(path) => path
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        None => choice::chosen_id(),
-    };
     let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
     let daemon = Arc::new(Mutex::new(Daemon {
-        model,
         error: String::new(),
         sessions: HashMap::new(),
         active: None,
@@ -96,7 +88,6 @@ pub(crate) async fn serve(speech_dir: PathBuf, overrides: Overrides) -> Result<(
 
 /// The dictations in progress and what the manager reports about them.
 struct Daemon {
-    model: String,
     error: String,
     /// Dictations listening or finishing, by id.
     sessions: HashMap<u64, Session>,
@@ -193,14 +184,26 @@ impl Manager {
             Err(error) => {
                 let error = format!("{error:#}");
                 tracing::warn!(%error, "dictation can't start");
-                lock(&self.daemon).error.clone_from(&error);
+                let missing = {
+                    let mut daemon = lock(&self.daemon);
+                    daemon.error.clone_from(&error);
+                    // Only a catalogue file can be missing; a file given on
+                    // the command line is the user's to fix.
+                    (daemon.overrides.model.is_none())
+                        .then(|| choice::chosen_id(&daemon.speech_dir))
+                };
                 self.notify(&emitter).await;
+                if let Some(id) = missing {
+                    if let Err(error) = Self::model_missing(&emitter, &id).await {
+                        tracing::warn!(%error, "signalling a missing model failed");
+                    }
+                }
                 return Err(fdo::Error::Failed(error));
             }
         };
         let id = {
             let mut daemon = lock(&self.daemon);
-            daemon.model = model;
+            tracing::info!(%model, "dictation starting");
             // One dictation at a time: the one running ends with its text so
             // far.
             if let Some(previous) = daemon.active {
@@ -270,9 +273,18 @@ impl Manager {
         lock(&self.daemon).state().to_owned()
     }
 
+    /// The catalogue id of the model the next dictation runs on: the one
+    /// `dictation.toml` picks, or the recommended or a downloaded one.
     #[zbus(property)]
     fn model(&self) -> String {
-        lock(&self.daemon).model.clone()
+        let daemon = lock(&self.daemon);
+        match &daemon.overrides.model {
+            Some(path) => path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            None => choice::chosen_id(&daemon.speech_dir),
+        }
     }
 
     #[zbus(property)]
@@ -347,7 +359,11 @@ impl Manager {
     }
 
     /// Deletes a downloaded model.
-    fn remove(&self, id: &str) -> fdo::Result<()> {
+    async fn remove(
+        &self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        id: &str,
+    ) -> fdo::Result<()> {
         let model = catalog::speech_model(id)
             .ok_or_else(|| fdo::Error::InvalidArgs(format!("no model {id}")))?;
         let dir = {
@@ -360,12 +376,22 @@ impl Manager {
         match std::fs::remove_file(dir.join(&model.file.filename)) {
             Ok(()) => {
                 tracing::info!(model = id, "model removed");
+                // With nothing picked, the model in use may have been this.
+                if let Err(error) = self.model_changed(&emitter).await {
+                    tracing::warn!(%error, "announcing a property change failed");
+                }
                 Ok(())
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(fdo::Error::Failed(error.to_string())),
         }
     }
+
+    /// A dictation couldn't start because model `id`, the one it would run
+    /// on, or the voice activity detector isn't downloaded; downloading `id`
+    /// fetches both.
+    #[zbus(signal)]
+    async fn model_missing(emitter: &SignalEmitter<'_>, id: &str) -> zbus::Result<()>;
 
     /// How far a download got, in bytes.
     #[zbus(signal)]
@@ -567,6 +593,12 @@ async fn run_download(
         Manager::download_finished(&emitter, &model.id, downloaded, &error).await,
         downloading_changed(&connection).await,
     ];
+    // With nothing picked, the first model downloaded is the one in use.
+    if downloaded {
+        if let Err(error) = notify(&connection).await {
+            tracing::warn!(%error, "announcing a property change failed");
+        }
+    }
     for error in results.into_iter().filter_map(Result::err) {
         tracing::warn!(%error, "announcing the end of a download failed");
     }

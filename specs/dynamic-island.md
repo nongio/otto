@@ -295,6 +295,13 @@ field and the balloon draw, on the same child subsurface as the music bars. They
 redraw only when a reading arrives. An island is dictation by its `app_id`
 (`org.otto.dictation`).
 
+When otto-stt emits `ModelMissing` (a dictation couldn't start because its model
+isn't downloaded), the island shows a card, "Dictation needs a model" with "Click
+to download one in Settings", with the microphone icon, for eight seconds
+(`org.otto.dictation.setup`). A click on it, at any size, dismisses it and opens
+Settings on the Dictation pane (`otto-settings --pane microphone`). A second
+failed start while it is up keeps the one there.
+
 ## Constraints & Edge Cases
 
 - **Multi-output:** the island appears on the primary output. Layer-shell scene

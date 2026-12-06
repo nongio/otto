@@ -1887,6 +1887,8 @@ peek-error-timeout = l’aperçu de ce fichier a pris trop de temps
 islands-music-elsewhere = Lecture sur un autre appareil
 islands-dictation = À l’écoute …
 islands-dictation-sending = Envoi…
+islands-dictation-needs-model = La dictée a besoin d’un modèle
+islands-dictation-needs-model-body = Cliquez pour en télécharger un dans Réglages
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is
@@ -2120,7 +2122,7 @@ settings-users-password-missing = Saisissez un mot de passe pour le compte
 settings-pane-dictation = Dictée
 settings-dictation-intro = La parole est saisie dans un champ de texte et reconnue sur cet ordinateur. Ctrl+D dicte dans le lanceur, et Ctrl+Alt+M dans les autres apps.
 settings-dictation-model = Modèle
-settings-dictation-model-missing = Pas encore téléchargé. Téléchargez-le ci-dessous ou choisissez-en un autre.
+settings-dictation-model-missing = { $name } n’est pas encore téléchargé ({ $size }). Téléchargez-le pour commencer à dicter.
 settings-dictation-models = Modèles
 settings-dictation-models-checking = Vérification…
 settings-dictation-models-unavailable = Le service vocal, otto-stt, n’est pas installé ou n’a pas démarré.

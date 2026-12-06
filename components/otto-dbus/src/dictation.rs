@@ -76,6 +76,12 @@ pub trait Dictation {
     #[zbus(property)]
     fn downloading(&self) -> zbus::Result<Vec<String>>;
 
+    /// A dictation couldn't start because model `id`, the one it would run
+    /// on, or the voice activity detector isn't downloaded; downloading `id`
+    /// fetches both.
+    #[zbus(signal)]
+    fn model_missing(&self, id: String) -> zbus::Result<()>;
+
     /// How far a download got, in bytes.
     #[zbus(signal)]
     fn download_progress(&self, id: String, done: u64, total: u64) -> zbus::Result<()>;

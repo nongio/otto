@@ -31,6 +31,8 @@ pub fn render_to_png(out: Option<&String>, only: Option<&String>, query: Option<
     crate::panes::sound::load_now();
     // So is the Network pane, from NetworkManager.
     crate::panes::network::load_now();
+    // And the Dictation pane's models, from otto-stt.
+    crate::panes::dictation::load_now();
 
     let mut cells: Vec<(String, Settings, Option<Search>)> = Vec::new();
     for (i, pane) in model::panes().iter().enumerate() {

@@ -2421,6 +2421,8 @@ peek-error-timeout = this file took too long to preview
 islands-music-elsewhere = Playing on another device
 islands-dictation = Listening…
 islands-dictation-sending = Sending…
+islands-dictation-needs-model = Dictation needs a model
+islands-dictation-needs-model-body = Click to download one in Settings
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is
@@ -2625,7 +2627,7 @@ settings-pane-dictation = Dictation
 settings-dictation-intro = Speech typed into a text field, recognised on this computer. Ctrl+D dictates in the launcher, and Ctrl+Alt+M in other apps.
 # The speech model dictation runs on; the pop-up lists the downloaded ones.
 settings-dictation-model = Model
-settings-dictation-model-missing = Not downloaded yet. Download it below, or pick another.
+settings-dictation-model-missing = { $name } isn't downloaded yet ({ $size }). Download it to start dictating.
 # The list of speech models that can be downloaded.
 settings-dictation-models = Models
 settings-dictation-models-checking = Checking…

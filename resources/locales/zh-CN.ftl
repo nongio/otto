@@ -1843,6 +1843,8 @@ peek-error-timeout = 此文件预览耗时过长
 islands-music-elsewhere = 正在其他设备上播放
 islands-dictation = 正在聆听…
 islands-dictation-sending = 正在发送…
+islands-dictation-needs-model = 听写需要一个模型
+islands-dictation-needs-model-body = 点击以在设置中下载
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is
@@ -2090,7 +2092,7 @@ settings-users-password-missing = 请为该账户输入密码
 settings-pane-dictation = 听写
 settings-dictation-intro = 语音在本机识别后输入到文本框中。在启动器中按 Ctrl+D 听写，在其他应用中按 Ctrl+Alt+M。
 settings-dictation-model = 模型
-settings-dictation-model-missing = 尚未下载。请在下方下载，或选择其他模型。
+settings-dictation-model-missing = { $name } 尚未下载（{ $size }）。下载后即可开始听写。
 settings-dictation-models = 模型
 settings-dictation-models-checking = 正在检查…
 settings-dictation-models-unavailable = 语音服务 otto-stt 未安装或未能启动。

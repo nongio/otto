@@ -924,7 +924,8 @@ dictation and nothing is held for an Apply. Each change writes its one key
 with `toml_edit`, leaving comments and keys the pane does not show as they
 were; a file that does not parse is left alone. Its intro says that Ctrl+D
 dictates in the launcher, and Ctrl+Alt+M (the shipped shortcut for
-`otto-dictate toggle`) in other apps. `otto-settings --pane dictation` opens on it.
+`otto-dictate toggle`) in other apps. `otto-settings --pane dictation` opens on it,
+as does `--pane microphone` (its icon), which works in every language.
 
 The models are otto-stt's: `ListModels` on `org.otto.Dictation1` gives Handy's
 curated catalogue with what is downloaded, which the pane asks for each time
@@ -933,9 +934,13 @@ first time, that thread stays to follow `DownloadProgress` and
 `DownloadFinished`.
 
 - **Model** is a pop-up of the downloaded models, by name, written as
-  `model` (a catalogue id). Its detail is the model's description, or says the
-  picked model isn't downloaded yet. Without one in the file it shows otto-stt's
-  default, Parakeet Unified English 0.6B.
+  `model` (a catalogue id), with the model's description as its detail.
+  Without one in the file it shows the model otto-stt picks (its `Model`
+  property: the recommended one for the language, or one already
+  downloaded). When that model isn't on disk the row is a **Download**
+  button instead, its detail naming the model and its size; while it
+  downloads, the detail says how much of how much and **Cancel** stops it.
+  So a first setup is one press.
 - **Language** is a pop-up of Automatic (`auto`) and the languages Otto has a
   catalogue for (English, German, Spanish, French, Italian, Japanese, Polish,
   Portuguese, Russian, Ukrainian, Chinese), each by its own name, written as

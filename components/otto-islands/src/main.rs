@@ -1032,6 +1032,14 @@ impl IslandApp {
 
         self.last_interaction = std::time::Instant::now();
 
+        // The card asking for a dictation model opens Settings where it
+        // downloads.
+        if self.islands[idx].app_id == dictation::SETUP_APP_ID {
+            self.state.lock().unwrap().dismiss_activity(activity_id);
+            dictation::open_dictation_settings();
+            return;
+        }
+
         // The Dictation island is the microphone's off switch; its cancel
         // button drops what was said.
         if self.islands[idx].is_dictation() {

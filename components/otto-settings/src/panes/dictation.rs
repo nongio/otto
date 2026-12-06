@@ -43,7 +43,8 @@ const AUTOSTART_ID: &str = "dictation.autostart";
 /// What a model's row id starts with; the model's id follows.
 const MODEL_ROW: &str = "dictation.models.";
 
-/// The model otto-stt uses when `dictation.toml` names none.
+/// The model otto-stt uses when `dictation.toml` names none, while it
+/// hasn't said which.
 const DEFAULT_MODEL: &str = "parakeet-unified-en-0.6b";
 
 /// The languages the pop-up offers after Automatic: those Otto has a
@@ -245,6 +246,9 @@ struct Models {
     downloading: HashMap<String, (u64, u64)>,
     /// Why the last download of a model failed.
     failed: HashMap<String, String>,
+    /// The model otto-stt runs on when `dictation.toml` names none: the
+    /// recommended one for the language, or one already downloaded.
+    in_use: Option<String>,
 }
 
 fn models() -> &'static Mutex<Models> {
@@ -268,11 +272,13 @@ fn refresh_models() {
     let answer = proxy().and_then(|proxy| {
         let list = proxy.list_models().map_err(|e| e.to_string())?;
         let downloading = proxy.downloading().unwrap_or_default();
-        Ok((list, downloading))
+        let in_use = proxy.model().ok().filter(|id| !id.is_empty());
+        Ok((list, downloading, in_use))
     });
     let mut models = models().lock().unwrap();
     match answer {
-        Ok((list, downloading)) => {
+        Ok((list, downloading, in_use)) => {
+            models.in_use = in_use;
             models.list = Some(Ok(list.into_iter().map(Model::from).collect()));
             models.downloading.retain(|id, _| downloading.contains(id));
             for id in downloading {
@@ -335,18 +341,20 @@ fn finished(id: &str, downloaded: bool, error: String) {
         models.failed.insert(id.to_owned(), error);
     }
     let mut take_it = false;
+    let in_use = models.in_use.clone();
     if let Some(Ok(list)) = models.list.as_mut() {
         if let Some(model) = list.iter_mut().find(|m| m.id == id) {
             model.downloaded |= downloaded;
         }
-        let chosen = chosen_model(&dictation_file());
+        let chosen = chosen_in(&dictation_file(), in_use.as_deref());
         take_it = downloaded && !list.iter().any(|m| m.id == chosen && m.downloaded);
     }
     drop(models);
     if take_it {
         write("model", id.into());
     }
-    wake();
+    // The model otto-stt picks by itself may be this one now.
+    refresh_models();
 }
 
 /// Run `call` on otto-stt on a thread of its own, then list the models
@@ -368,6 +376,12 @@ fn ask(call: impl FnOnce(&DictationProxyBlocking<'static>) -> zbus::Result<()> +
     if let Err(err) = spawned {
         eprintln!("dictation: could not ask otto-stt: {err}");
     }
+}
+
+/// List otto-stt's models now, on this thread: for a preview, which draws
+/// once.
+pub fn load_now() {
+    refresh_models();
 }
 
 /// Tell the pane whether it is on screen. Showing it lists the models
@@ -403,9 +417,17 @@ pub fn set_shown(shown: bool) {
 /// group's components.
 const DICTATE: &str = "otto-dictate";
 
-/// The model dictation uses: the file's, else otto-stt's default.
+/// The model dictation uses: the file's, else the one otto-stt picks.
 fn chosen_model(file: &DictationFile) -> String {
-    file.model.clone().unwrap_or_else(|| DEFAULT_MODEL.into())
+    let in_use = models().lock().unwrap().in_use.clone();
+    chosen_in(file, in_use.as_deref())
+}
+
+/// The model dictation uses, given the one otto-stt picks by itself.
+fn chosen_in(file: &DictationFile, in_use: Option<&str>) -> String {
+    file.model
+        .clone()
+        .unwrap_or_else(|| in_use.unwrap_or(DEFAULT_MODEL).to_owned())
 }
 
 fn language_label(language: &str) -> String {
@@ -629,6 +651,32 @@ fn model_row(model: &Model, chosen: &str, state: &Models) -> Row {
     .detail(detail)
 }
 
+/// The Model row while the model in use isn't downloaded: a button that
+/// downloads it, then the download's progress.
+fn missing_model_row(model: &Model, state: &Models) -> Row {
+    let id = intern(format!("{MODEL_ROW}{}", model.id));
+    let label = otto_kit::t!("settings-dictation-model");
+    if let Some(&(done, total)) = state.downloading.get(&model.id) {
+        let total = if total == 0 { model.size } else { total };
+        return row(label, Control::Button(cancel_buttons()), id).detail(otto_kit::t_owned!(
+            "settings-dictation-downloading",
+            done = otto_kit::format::file_size(done),
+            total = otto_kit::format::file_size(total)
+        ));
+    }
+    let detail = match state.failed.get(&model.id) {
+        Some(error) => {
+            otto_kit::t_owned!("settings-dictation-download-failed", error = error.as_str())
+        }
+        None => otto_kit::t_owned!(
+            "settings-dictation-model-missing",
+            name = model.name.as_str(),
+            size = otto_kit::format::file_size(model.size)
+        ),
+    };
+    row(label, Control::Button(download_buttons()), id).detail(detail)
+}
+
 pub fn build() -> Pane {
     let file = dictation_file();
     let chosen = chosen_model(&file);
@@ -654,7 +702,10 @@ pub fn build() -> Pane {
         Some(Ok(list)) => {
             match list.iter().find(|m| m.id == chosen) {
                 Some(m) if m.downloaded => model = model.detail(m.description.clone()),
-                _ => model = model.detail(otto_kit::t!("settings-dictation-model-missing")),
+                // Not on disk: the row downloads it, so dictation is one
+                // press away.
+                Some(m) => model = missing_model_row(m, &state),
+                None => {}
             }
             list.iter().map(|m| model_row(m, &chosen, &state)).collect()
         }

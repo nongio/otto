@@ -158,16 +158,27 @@ there is no vocabulary.
 
 Recognition runs in otto-stt (`org.otto.Dictation1` on the session bus),
 started by D-Bus activation on the first dictation. Its models are Handy's
-curated catalogue, each at the quantisation the catalogue declares; Parakeet
-Unified English 0.6B is the default. They are downloaded from the Settings
+curated catalogue, each at the quantisation the catalogue declares. They are downloaded from the Settings
 app's Dictation pane into `$XDG_DATA_HOME/otto/speech/`, with the Silero voice
 activity detector they all need, and checked against the catalogue's size and
 SHA-256 before use.
 
 - `model` in `dictation.toml` names the catalogue id to use. otto-stt reads it
   at each `Start`, so a change applies to the next dictation.
+- Without `model`, the recommended model is the first in Handy's order that
+  hears the language (`language` in the file, else the locale's
+  `LC_ALL`/`LC_MESSAGES`/`LANG`) and is at most 1 GB to download: Parakeet
+  Unified English 0.6B (Handy's default) for English or an unknown language,
+  Nemotron Streaming 3.5 for the European and Asian languages Otto has a
+  catalogue for. otto-stt uses it when it is downloaded, else the first
+  downloaded model in Handy's order, so the first download works without
+  being picked too. The `Model` property says which, and changes when a
+  download finishes or a model is removed.
 - A dictation whose model isn't downloaded fails at once, with the reason in
-  otto-stt's `Error`: "X isn't downloaded".
+  otto-stt's `Error` ("X isn't downloaded"), and otto-stt emits
+  `ModelMissing(id)` with the model it would have run on. Downloading that id
+  also fetches the voice activity detector when it is missing. The island
+  shows a card for it (see below).
 - Cancelling drops the text and closes the microphone. If the app leaves the
   bus, otto-stt cancels its dictation.
 - While otto-stt listens, whichever app asked, the top bar's sound indicator
@@ -179,7 +190,10 @@ SHA-256 before use.
 
 **When otto-stt fails.** When otto-stt can't be reached, has no model, or the
 dictation fails, dictation ends and the field keeps whatever had already been
-typed. Nothing else is shown; otto-stt's `Error` says why.
+typed. Without a model, the island shows "Dictation needs a model" for eight
+seconds, and a click on it opens Settings ▸ Dictation (`otto-settings --pane
+microphone`), where the Model row downloads it in one press. Otherwise
+nothing else is shown; otto-stt's `Error` says why.
 
 ### Settings
 
@@ -194,7 +208,7 @@ sounds = true                        # a sound as the microphone opens and close
 
 - Every key is optional. `OTTO_DICTATE_LANGUAGE` overrides `language`; without
   either, the language comes from the system locale. Without `model`, otto-stt
-  uses the default. `sounds` is off unless set: then otto-stt plays Handy's
+  uses the recommended model, or a downloaded one (see [Models](#models)). `sounds` is off unless set: then otto-stt plays Handy's
   marimba sounds (bundled) as the microphone opens, and as it closes on a stop
   or a pause. A cancel closes it silently.
 - The file is read as each dictation starts, by otto-stt and the apps alike,

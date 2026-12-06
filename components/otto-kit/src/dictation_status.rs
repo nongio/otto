@@ -3,7 +3,8 @@
 //!
 //! It follows `org.otto.Dictation1`'s properties (`State`, `Error`,
 //! `ActiveSession`, `ActiveApp` and `ActiveInIsland`) without starting otto-stt: the
-//! properties are read only while the service is on the bus.
+//! properties are read only while the service is on the bus. Its
+//! `ModelMissing` signal says when a dictation needs a model downloaded.
 
 // Rust guideline compliant 2026-02-21
 
@@ -12,7 +13,7 @@ use zbus::zvariant::OwnedObjectPath;
 use zbus::{Connection, MatchRule, MessageStream};
 
 use crate::dbus::dictation::{
-    DictationProxy, DictationSessionProxy, Finished, Levels, Words, PATH, SERVICE,
+    DictationProxy, DictationSessionProxy, Finished, Levels, ModelMissing, Words, PATH, SERVICE,
 };
 
 /// The app a request to Ask is dictated for. The island shows its words,
@@ -181,6 +182,35 @@ pub async fn watch_finished(
         }
     })
     .await
+}
+
+/// Calls `on_missing` with the model's id whenever a dictation couldn't
+/// start because its model isn't downloaded, until the session bus goes
+/// away.
+///
+/// # Errors
+///
+/// When the signal can't be subscribed to.
+pub async fn watch_model_missing(
+    connection: &Connection,
+    mut on_missing: impl FnMut(String),
+) -> zbus::Result<()> {
+    let rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(SERVICE)?
+        .path(PATH)?
+        .interface("org.otto.Dictation1")?
+        .member("ModelMissing")?
+        .build();
+    let mut signals = MessageStream::for_match_rule(rule, connection, None).await?;
+    while let Some(message) = signals.next().await {
+        let Ok(message) = message else { continue };
+        if let Some(Ok(args)) = ModelMissing::from_message(message).map(|m| m.args().map(|a| a.id))
+        {
+            on_missing(args);
+        }
+    }
+    Ok(())
 }
 
 /// Calls `on_signal` with every session's `member` signal and its path.

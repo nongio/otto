@@ -1937,6 +1937,8 @@ peek-error-timeout = podgląd tego pliku trwał zbyt długo
 islands-music-elsewhere = Odtwarzanie na innym urządzeniu
 islands-dictation = Słucha…
 islands-dictation-sending = Wysyłanie…
+islands-dictation-needs-model = Dyktowanie wymaga modelu
+islands-dictation-needs-model-body = Kliknij, aby pobrać go w Ustawieniach
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is
@@ -2191,7 +2193,7 @@ settings-users-password-missing = Wpisz hasło dla konta
 settings-pane-dictation = Dyktowanie
 settings-dictation-intro = Mowa wpisywana w pole tekstowe, rozpoznawana na tym komputerze. Ctrl+D dyktuje w launcherze, a Ctrl+Alt+M w innych aplikacjach.
 settings-dictation-model = Model
-settings-dictation-model-missing = Jeszcze nie pobrany. Pobierz go poniżej albo wybierz inny.
+settings-dictation-model-missing = { $name } nie jest jeszcze pobrany ({ $size }). Pobierz go, aby zacząć dyktować.
 settings-dictation-models = Modele
 settings-dictation-models-checking = Sprawdzanie…
 settings-dictation-models-unavailable = Usługa mowy otto-stt nie jest zainstalowana albo się nie uruchomiła.

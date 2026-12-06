@@ -14,6 +14,10 @@
 //! new dictation, drops it. While a request to Ask is up the island holds
 //! the keyboard: Escape cancels and Enter stops, or sends.
 //!
+//! When a dictation can't start because its model isn't downloaded, a card
+//! says so for [`SETUP_TIMEOUT_MS`], and a tap opens Settings ▸ Dictation,
+//! where it downloads.
+//!
 //! It follows `org.otto.Dictation1` through `otto_kit::dictation_status`,
 //! with the current session's levels, words and final text.
 
@@ -36,6 +40,10 @@ use crate::IslandMode;
 
 /// `app_id` the Dictation activity is published under.
 pub const DICTATION_APP_ID: &str = "org.otto.dictation";
+/// `app_id` of the card that asks for a model to be downloaded.
+pub const SETUP_APP_ID: &str = "org.otto.dictation.setup";
+/// How long that card stays up.
+const SETUP_TIMEOUT_MS: u32 = 8000;
 /// How long a request to Ask stays up after the dictation, before it is
 /// sent.
 pub const REVIEW: Duration = Duration::from_secs(2);
@@ -96,6 +104,8 @@ struct Shared {
     /// The request to Ask being dictated, by its session's path.
     ask_session: Option<String>,
     review: Option<Review>,
+    /// A dictation couldn't start for want of a model, not yet shown.
+    model_missing: bool,
     connection: Option<Connection>,
 }
 
@@ -128,6 +138,10 @@ impl DictationMonitor {
     /// words, and while a request to Ask is held up. A request whose time is
     /// up is sent from here.
     pub fn sync_to_island(&mut self, state: &SharedState) {
+        let model_missing = std::mem::take(&mut self.shared.lock().unwrap().model_missing);
+        if model_missing {
+            show_setup(state);
+        }
         let (status, words, review) = {
             let mut shared = self.shared.lock().unwrap();
             if shared
@@ -486,6 +500,43 @@ fn icon(status: &Status) -> String {
 }
 
 /// Starts an Ask session with `text`, in the launcher.
+/// Puts up the card that asks for a model, once: a second failed start
+/// while it is up keeps the one there.
+fn show_setup(state: &SharedState) {
+    let mut island = state.lock().unwrap();
+    if island.activities.iter().any(|a| a.app_id == SETUP_APP_ID) {
+        return;
+    }
+    let id = island.create_activity(
+        SETUP_APP_ID.to_owned(),
+        otto_kit::t!("islands-dictation-needs-model").to_string(),
+        MICROPHONE_ICON.to_owned(),
+        None,
+        SETUP_TIMEOUT_MS,
+        crate::activity::Priority::Normal,
+        false,
+        false,
+    );
+    if let Some(activity) = island.activities.iter_mut().find(|a| a.id == id) {
+        activity.source = crate::activity::ActivitySource::Internal;
+        activity.body = otto_kit::t!("islands-dictation-needs-model-body").to_string();
+    }
+}
+
+/// A tap on the card that asks for a model: Settings, on Dictation.
+pub fn open_dictation_settings() {
+    tracing::info!("opening Settings on Dictation");
+    let spawned = std::process::Command::new("otto-settings")
+        .args(["--pane", "microphone"])
+        .spawn();
+    match spawned {
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+        }
+        Err(error) => tracing::warn!(%error, "could not open Settings"),
+    }
+}
+
 fn send_to_ask(text: &str) {
     tracing::info!(%text, "request to Ask sent");
     // After `--`, the request is words even if it looks like an option.
@@ -569,7 +620,12 @@ async fn follow(shared: Arc<Mutex<Shared>>) -> zbus::Result<()> {
             AppContext::request_wakeup();
         }
     });
-    tokio::try_join!(status, levels, words, finished)?;
+    let missing = otto_kit::dictation_status::watch_model_missing(&connection, |id| {
+        tracing::info!(model = %id, "dictation needs a model");
+        shared.lock().unwrap().model_missing = true;
+        AppContext::request_wakeup();
+    });
+    tokio::try_join!(status, levels, words, finished, missing)?;
     Ok(())
 }
 

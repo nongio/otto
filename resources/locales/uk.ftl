@@ -1925,6 +1925,8 @@ peek-error-timeout = перегляд цього файлу тривав зад�
 islands-music-elsewhere = Відтворюється на іншому пристрої
 islands-dictation = Слухаю…
 islands-dictation-sending = Надсилання…
+islands-dictation-needs-model = Для диктування потрібна модель
+islands-dictation-needs-model-body = Натисніть, щоб завантажити її в Налаштуваннях
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is
@@ -2179,7 +2181,7 @@ settings-users-password-missing = Введіть пароль для облік�
 settings-pane-dictation = Диктування
 settings-dictation-intro = Мовлення набирається в текстове поле й розпізнається на цьому комп'ютері. Ctrl+D вмикає диктування в лаунчері, Ctrl+Alt+M — в інших застосунках.
 settings-dictation-model = Модель
-settings-dictation-model-missing = Ще не завантажена. Завантажте її нижче або виберіть іншу.
+settings-dictation-model-missing = { $name } ще не завантажена ({ $size }). Завантажте її, щоб почати диктувати.
 settings-dictation-models = Моделі
 settings-dictation-models-checking = Перевірка…
 settings-dictation-models-unavailable = Мовленнєва служба otto-stt не встановлена або не запустилася.
