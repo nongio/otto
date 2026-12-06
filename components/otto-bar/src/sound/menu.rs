@@ -1,5 +1,5 @@
-//! The sound menu: the output and input sections, the apps playing and
-//! Open Mixer….
+//! The sound menu: who is recording, the output and input sections, the
+//! apps playing and Open Mixer….
 
 use super::glyph::{draw_glyph, stroke};
 use super::*;
@@ -31,7 +31,7 @@ fn toggle_tint(muted: bool) -> Color {
 
 /// A glyph drawn by `paint` into a square, as the pixmap a menu row takes.
 /// `paint` draws into a 20-point square.
-fn glyph_pixmap(paint: impl FnOnce(&Canvas)) -> MenuItemIcon {
+pub(super) fn glyph_pixmap(paint: impl FnOnce(&Canvas)) -> MenuItemIcon {
     let size = TOGGLE_GLYPH_PX;
     let Some(mut surface) = otto_kit::skia::surfaces::raster_n32_premul((size, size)) else {
         return MenuItemIcon::Named("audio-volume-high-symbolic".into());
@@ -75,7 +75,7 @@ fn microphone_icon(muted: bool) -> MenuItemIcon {
 
 /// A microphone in a 20-point square: the capsule, its stand and its foot,
 /// struck through when `muted`.
-fn draw_microphone(canvas: &Canvas, color: Color, muted: bool) {
+pub(super) fn draw_microphone(canvas: &Canvas, color: Color, muted: bool) {
     let paint = stroke(color, 1.6);
     let capsule = Rect::from_xywh(7.0, 2.5, 6.0, 10.0);
     canvas.draw_round_rect(capsule, 3.0, 3.0, &paint);
@@ -184,6 +184,7 @@ fn output_picker(app: &App, outputs: &[Choice]) -> (String, Vec<KitMenuItem>) {
 /// The menu's items for `snapshot`.
 pub fn menu_items(snapshot: &Snapshot) -> Vec<KitMenuItem> {
     let mut items = Vec::new();
+    recording::section(&mut items, &snapshot.recorders);
     section(
         &mut items,
         Endpoint::Output,
@@ -234,10 +235,14 @@ pub fn menu_items(snapshot: &Snapshot) -> Vec<KitMenuItem> {
     items
 }
 
-/// The indicator in words, for a screen reader: the output, its volume,
-/// and whether it is muted.
+/// The indicator in words, for a screen reader: who records from a
+/// microphone, else the output, its volume, and whether it is muted.
 pub fn label() -> String {
-    match snapshot().output {
+    let snapshot = snapshot();
+    if let Some(label) = recording::label(&snapshot.recorders) {
+        return label;
+    }
+    match snapshot.output {
         Some(output) if output.muted => {
             otto_kit::t_owned!("bar-sound-label-muted", device = output.title)
         }

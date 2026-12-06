@@ -2407,11 +2407,15 @@ bar-sound-kind-built-in = Integrado
 bar-sound-kind-airplay = AirPlay
 # The menu's last row, which opens the Mixer app.
 bar-sound-open-mixer = Abrir el mezclador…
+bar-sound-recording = Grabando
+bar-sound-recording-stop-dictation = Detener el dictado
+bar-sound-recording-dictation-settings = Ajustes de dictado…
 # What a screen reader calls the indicator. $percent is a whole number and
 # $device the output's name.
 bar-sound-label = Sonido, { $percent } %, { $device }
 bar-sound-label-muted = Sonido silenciado, { $device }
 bar-sound-label-none = Sonido, sin salida
+bar-sound-label-recording = Micrófono en uso por { $apps }
 bar-join-title = Conectarse a «{ $name }»
 bar-join-body = Introduce la contraseña de esta red Wi-Fi.
 bar-join-body-wep = Introduce la clave WEP de esta red Wi-Fi.

@@ -34,7 +34,7 @@ const FALL_DB_PER_SECOND: f32 = 30.0;
 /// A level below this is silence: about -80 dBFS.
 const SILENCE: f32 = 1e-4;
 /// The `node.name` every meter's stream has.
-const METER_NODE: &str = "otto-mixer.level-meter";
+pub(crate) const METER_NODE: &str = "otto-mixer.level-meter";
 
 /// The meters open on one connection, by the node they listen to.
 #[derive(Default)]

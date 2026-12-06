@@ -454,7 +454,13 @@ impl RightPanel {
             } else {
                 theme.text_primary
             };
-            crate::sound::draw(canvas, layout.sound_x, self.height, color);
+            crate::sound::draw(
+                canvas,
+                layout.sound_x,
+                self.height,
+                color,
+                self.sound_active,
+            );
         }
 
         if layout.keyboard_width > 0.0 {

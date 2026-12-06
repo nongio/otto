@@ -1380,11 +1380,18 @@ bar-sound-kind-built-in = Built-in
 bar-sound-kind-airplay = AirPlay
 # The menu's last row, which opens the Mixer app on its Mixer section.
 bar-sound-open-mixer = Open Mixer…
+# The section at the top of the menu while apps record from a microphone,
+# and the rows under dictation's entry in it.
+bar-sound-recording = Recording
+bar-sound-recording-stop-dictation = Stop Dictation
+bar-sound-recording-dictation-settings = Dictation Settings…
 # What a screen reader calls the indicator. $percent is a whole number and
 # $device the output's name.
 bar-sound-label = Sound, { $percent }%, { $device }
 bar-sound-label-muted = Sound muted, { $device }
 bar-sound-label-none = Sound, no output
+# $apps is the names of the apps recording, separated by commas.
+bar-sound-label-recording = Microphone in use by { $apps }
 
 ## Top bar — Wi-Fi password dialog
 

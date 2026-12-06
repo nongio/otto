@@ -2384,11 +2384,15 @@ bar-sound-kind-built-in = 内置
 bar-sound-kind-airplay = AirPlay
 # The menu's last row, which opens the Mixer app.
 bar-sound-open-mixer = 打开混音器…
+bar-sound-recording = 正在录音
+bar-sound-recording-stop-dictation = 停止听写
+bar-sound-recording-dictation-settings = 听写设置…
 # What a screen reader calls the indicator. $percent is a whole number and
 # $device the output's name.
 bar-sound-label = 声音，{ $percent }%，{ $device }
 bar-sound-label-muted = 声音已静音，{ $device }
 bar-sound-label-none = 声音，无输出
+bar-sound-label-recording = 正在使用麦克风：{ $apps }
 bar-join-title = 加入“{ $name }”
 bar-join-body = 输入此 Wi-Fi 网络的密码。
 bar-join-body-wep = 输入此 Wi-Fi 网络的 WEP 密钥。

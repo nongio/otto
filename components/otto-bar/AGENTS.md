@@ -18,7 +18,7 @@ The top menu bar: the focused app's global menu on the left, and tray icons, the
 ## Where things are
 - `src/app.rs` is the bar app (layout, menus, input) and `src/bar.rs` draws it.
 - The global menu is `src/appmenu.rs` with the `com.canonical.dbusmenu` client in `src/dbusmenu.rs`; the tray is `src/tray.rs`.
-- The right-hand indicators each have a module (keyboard layout, sound, network, battery and power, clock, log out); the sound one is `src/sound/` (`mod.rs` the state and actions, `menu.rs` the menu, `glyph.rs` the indicator, `tests.rs`). The network's password dialog is `src/join_dialog.rs` and NetworkManager's secret agent `src/secret_agent.rs`.
+- The right-hand indicators each have a module (keyboard layout, sound, network, battery and power, clock, log out); the sound one is `src/sound/` (`mod.rs` the state, `actions.rs` what its rows and gestures do, `menu.rs` the menu, `glyph.rs` the indicator, `recording.rs` the red microphone and the Recording section, `tests.rs`). The network's password dialog is `src/join_dialog.rs` and NetworkManager's secret agent `src/secret_agent.rs`.
 - `src/settings.rs` handles `org.otto.Settings` values; `src/config.rs` reads `otto-bar.toml`.
 
 ## Rules
@@ -27,6 +27,7 @@ The top menu bar: the focused app's global menu on the left, and tray icons, the
 - With `topbar.show_app_menu` off the bar also gives up the registrar name, so apps keep their menus in their own windows. Keep that when changing `appmenu.rs`.
 - Battery and CPU state are drawn by the bar and never published as an SNI item (see the non-goals in the spec).
 - The sound indicator reads volumes and defaults from the session manager and writes them back through `otto-audio-graph`; it keeps no volume of its own beyond the one just asked for, so a scroll's steps add up before the server answers. Otto's effects are never listed as devices: an effect node that is the default stands for the device under it, and an effect's switch writes `enabled` in the routing file, which the Mixer's service follows. The behaviour is `specs/audio-routing.md`, "The top bar sound menu".
+- While any app records from a microphone (`Graph::recorders`), the sound indicator is a red microphone and shows even with `topbar.show_sound` off. Never let a setting, a menu state or an error path hide it: it is a privacy signal.
 - The network indicator decides nothing itself: list order, grouping and the glyph come from `otto-network`'s model, which Settings shares. The behaviour is `specs/network.md`.
 - The secret agent answers only Wi-Fi personal and WEP keys, and only when NetworkManager allows interaction; it declines everything else at once so another agent can answer. It keeps no store of its own: an agent-owned Wi-Fi key it answers is handed to NetworkManager to store with the profile.
 

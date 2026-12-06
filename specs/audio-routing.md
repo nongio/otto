@@ -457,6 +457,32 @@ app does in depth. It follows the graph live, like the app, and never polls.
 - **The indicator.** A speaker glyph showing the default output's volume
   in three steps, struck through while muted. Scrolling over it changes the
   volume in steps of 5 %; a middle click mutes and unmutes.
+- **Recording.** While any app records from a microphone, the indicator
+  is a filled microphone in the theme's red instead of the speaker, in
+  light and dark alike (on an open menu's pill it takes the pill's text
+  colour, as the pill already marks it). It shows even when
+  `topbar.show_sound` hides the speaker: a recording always shows. A
+  screen reader hears "Microphone in use by" and the apps. An app records
+  when it has a running capture stream (`Stream/Input/Audio`) linked from
+  a source's capture port: a microphone, a virtual input, an input effect
+  or a duplex device's capture side. A recording of an output's monitor
+  port is not one. Level meters and peak detectors (`stream.monitor`, as
+  Otto's own and pavucontrol's carry), filters' and loopbacks' own streams
+  (`node.link-group`, Otto's effect and virtual nodes) and otto-bar's
+  streams are left out. Those are properties a client sets itself, so this
+  shows what apps that say who they are do; it is no guard against a
+  program that hides itself. `Graph::recorders` in `otto-audio-graph` is
+  the rule; the bar reads it from the graph it already follows.
+- **Recording section.** While apps record, the menu opens on a
+  *Recording* caption and a row per app, by `application.name` (else its
+  program), with its icon (`application.icon-name`, else its program's,
+  else a microphone; dictation's, and an app's that names neither, is a
+  microphone drawn in the text colour). An app with several recording streams shows once;
+  two apps of one name but different programs show apart. A row opens the
+  Mixer. Dictation (otto-stt, program `otto-stt`) is listed like any app,
+  followed by *Stop Dictation*, which stops the active session through
+  `org.otto.Dictation1`, and *Dictation Settings…*, which opens Settings
+  on its Dictation pane.
 - **Output.** A slider for the default output's volume, with its mute
   button, and the output's name. Under it, every output device and virtual
   output by its name, the default one check-marked; picking one makes it
@@ -497,7 +523,8 @@ reads and changes the same graph as the app through `otto-audio-graph`.
 ### Interactions with the rest of Otto
 
 - Meters record from nodes, but the app never counts as an app using the
-  microphone or camera: no mic-in-use indicator, no portal prompt.
+  microphone or camera: the bar's recording indicator leaves them out, and
+  no portal prompt asks.
 - The Sound pane and the top bar's sound menu show effects and virtual
   devices like any device, by their names.
 - Default device changes from anywhere are reflected in the app, and the

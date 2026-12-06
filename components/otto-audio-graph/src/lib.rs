@@ -22,6 +22,8 @@
 //! or records and where it was asked to go; [`AppRule`]s in the routing file
 //! say where an app's sound should play, and [`Calls`] what happens to other
 //! apps while one records from a microphone.
+//! [`Graph::recorders`] is who records from a microphone now, one
+//! [`Recorder`] per app, for an indicator.
 //!
 //! [`Effect`]s are filter chains a program keeps made with
 //! [`Connection::keep_effects`]; their values change live through
@@ -50,6 +52,7 @@ mod model;
 mod module;
 mod pairing;
 mod profiler;
+mod recording;
 mod routing;
 mod rules;
 mod streams;
@@ -73,6 +76,7 @@ pub use model::{
     SETTING_FORCE_RATE, SETTING_MAX_QUANTUM, SETTING_MIN_QUANTUM, SETTING_QUANTUM, SETTING_RATE,
 };
 pub use pairing::pair_channels;
+pub use recording::Recorder;
 pub use routing::{EngineSettings, Routing, RoutingError, SavedLink};
 pub use rules::{AppRule, Calls, DEFAULT_DUCK_LEVEL};
 pub use streams::{DeviceKind, Stream};

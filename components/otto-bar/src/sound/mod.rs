@@ -7,7 +7,8 @@
 //! and the bar wakes only when that changes. Volumes and defaults are the
 //! session manager's, so a change here shows in the Mixer app, in Settings
 //! and in any other mixer. Whether the indicator is there at all is the
-//! compositor's `topbar.show_sound` setting. See
+//! compositor's `topbar.show_sound` setting, except while an app records
+//! from a microphone: then it is a red microphone, always. See
 //! `specs/audio-routing.md`, "The top bar sound menu".
 
 // Rust guideline compliant 2026-02-21
@@ -18,7 +19,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::StreamExt;
 use otto_audio_graph::{
-    Connection, EffectSide, Endpoint, Event, Graph, Node, Routing, EFFECT_PREFIX,
+    Connection, EffectSide, Endpoint, Event, Graph, Node, Recorder, Routing, EFFECT_PREFIX,
 };
 use otto_kit::components::menu_item::{MenuItem as KitMenuItem, MenuItemIcon, SliderChange};
 use otto_kit::components::slider::ScrollSteps;
@@ -28,11 +29,14 @@ use otto_kit::skia::{Canvas, Color, Rect};
 
 use crate::settings::get_bool;
 
+mod actions;
 mod glyph;
 mod menu;
+mod recording;
 #[cfg(test)]
 mod tests;
 
+pub use actions::{activate, audio_app, scroll, slider_changed, toggle_mute, Launch};
 pub use glyph::{draw, width};
 pub use menu::{label, menu_items};
 
@@ -122,6 +126,8 @@ pub struct Snapshot {
     pub apps: Vec<App>,
     /// Otto's effects on the devices, from the routing file.
     pub effects: Vec<EffectSwitch>,
+    /// The apps recording from a microphone now.
+    pub recorders: Vec<Recorder>,
 }
 
 impl Snapshot {
@@ -200,6 +206,7 @@ impl Snapshot {
                 })
                 .collect(),
             effects,
+            recorders: graph.recorders(),
         }
     }
 }
@@ -252,9 +259,11 @@ fn bump() {
     AppContext::request_wakeup();
 }
 
-/// Whether the indicator is drawn.
+/// Whether the indicator is drawn: when the person wants it, and whenever
+/// an app records from a microphone, as that must always show.
 pub fn visible() -> bool {
-    SHOWN.load(Ordering::Relaxed) && SNAPSHOT.lock().unwrap().connected
+    let snapshot = SNAPSHOT.lock().unwrap();
+    !snapshot.recorders.is_empty() || (SHOWN.load(Ordering::Relaxed) && snapshot.connected)
 }
 
 // ---------------------------------------------------------------------------
@@ -349,161 +358,4 @@ async fn read_setting(proxy: &SettingsProxy<'_>) {
             bump();
         }
     }
-}
-
-// ---------------------------------------------------------------------------
-// Actions
-// ---------------------------------------------------------------------------
-
-fn connection() -> Option<&'static Connection> {
-    CONNECTION.get()
-}
-
-/// Set node `id`'s volume, remembering it until the graph catches up.
-fn set_volume(id: u32, volume: f32) {
-    let volume = volume.clamp(0.0, 1.0);
-    *PENDING.lock().unwrap() = Some((id, volume, Instant::now()));
-    if let Some(connection) = connection() {
-        connection.set_volume(id, volume);
-    }
-}
-
-/// The volume a new step starts from: the one just asked for while the
-/// graph may still report the old one.
-fn current_volume(device: &Device) -> f32 {
-    match *PENDING.lock().unwrap() {
-        Some((id, volume, at)) if id == device.id && at.elapsed() < PENDING_FOR => volume,
-        _ => device.volume,
-    }
-}
-
-/// Scroll over the indicator: `value120` from a wheel, else `absolute`
-/// travel. Up is louder.
-pub fn scroll(value120: i32, absolute: f64) {
-    let steps = WHEEL.lock().unwrap().add(value120, absolute);
-    if steps == 0 {
-        return;
-    }
-    let Some(output) = snapshot().output else {
-        return;
-    };
-    let from = current_volume(&output);
-    // Back on the 5 % grid, so a volume of 43 % steps to 45 % and 40 %.
-    let to = ((from - steps as f32 * STEP) / STEP).round() * STEP;
-    set_volume(output.id, to);
-}
-
-/// Mute the default output, or unmute it.
-pub fn toggle_mute() {
-    if let (Some(output), Some(connection)) = (snapshot().output, connection()) {
-        connection.set_mute(output.id, !output.muted);
-    }
-}
-
-/// A slider in the menu changed.
-pub fn slider_changed(action_id: &str, change: SliderChange) {
-    let snapshot = snapshot();
-    let nodes: Vec<u32> = match action_id {
-        "output" => snapshot.output.map(|d| vec![d.id]).unwrap_or_default(),
-        "input" => snapshot.input.map(|d| vec![d.id]).unwrap_or_default(),
-        _ => match action_id.strip_prefix("app:") {
-            Some(name) => snapshot
-                .apps
-                .into_iter()
-                .find(|a| a.name == name)
-                .map(|a| a.nodes)
-                .unwrap_or_default(),
-            None => Vec::new(),
-        },
-    };
-    let Some(connection) = connection() else {
-        return;
-    };
-    for id in nodes {
-        match change {
-            SliderChange::Value(volume) => set_volume(id, volume),
-            // The toggle is lit while sound passes.
-            SliderChange::Toggled(on) => connection.set_mute(id, !on),
-        }
-    }
-}
-
-/// A row of the menu was chosen. Returns whether it was "Open Mixer…",
-/// which the caller launches.
-pub fn activate(action_id: &str) -> bool {
-    if action_id == "mixer" {
-        return true;
-    }
-    if let Some(id) = action_id.strip_prefix(EFFECT_SWITCH) {
-        toggle_effect(id);
-        return false;
-    }
-    if let Some(rest) = action_id.strip_prefix(APP_OUTPUT) {
-        if let Some((app, output)) = rest.split_once(FIELD) {
-            let target = (!output.is_empty()).then_some(output);
-            move_app(app, target);
-        }
-        return false;
-    }
-    let (endpoint, name) = if let Some(name) = action_id.strip_prefix("output:") {
-        (Endpoint::Output, name)
-    } else if let Some(name) = action_id.strip_prefix("input:") {
-        (Endpoint::Input, name)
-    } else {
-        return false;
-    };
-    if let Some(connection) = connection() {
-        connection.set_default(endpoint, name);
-    }
-    false
-}
-
-/// Turn the effect `id` on or off in the routing file, which the Mixer's
-/// service follows, and show the switch moved at once.
-fn toggle_effect(id: &str) {
-    let mut routing = match Routing::load() {
-        Ok(routing) => routing,
-        Err(e) => {
-            tracing::warn!("sound menu: {e}");
-            return;
-        }
-    };
-    let on = routing.effect(id).is_some_and(|e| !e.enabled);
-    if !routing.set_effect_enabled(id, on) {
-        return;
-    }
-    if let Err(e) = routing.save() {
-        tracing::warn!("sound menu: {e}");
-        return;
-    }
-    let graph = GRAPH.lock().unwrap();
-    let next = Snapshot::of(&graph, &self::routing());
-    drop(graph);
-    publish(next);
-}
-
-/// Move every stream of `app` to the output called `target`, or back to
-/// following the default with `None`.
-fn move_app(app: &str, target: Option<&str>) {
-    let Some(nodes) = snapshot()
-        .apps
-        .into_iter()
-        .find(|a| a.name == app)
-        .map(|a| a.nodes)
-    else {
-        return;
-    };
-    // The session manager links each stream anew; the `target.object` it
-    // is set by comes back as an event and moves the check.
-    if let Some(connection) = connection() {
-        for id in nodes {
-            connection.set_target(id, target);
-        }
-    }
-}
-
-/// The program "Open Mixer…" runs, and the arguments that open it on its
-/// Mixer section.
-pub fn audio_app() -> (&'static str, &'static [&'static str]) {
-    (AUDIO_APP, &[])
 }

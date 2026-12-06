@@ -225,8 +225,14 @@ waves show the volume of the output in use in three steps, and a line through
 it means it is muted. Scroll over it to turn the volume up or down in steps of
 5%, and middle-click it to mute or unmute.
 
+While any app is recording from a microphone, the speaker turns into a red
+microphone, so you always know when you can be heard.
+
 Click it for the sound menu:
 
+- **Recording**: shown while apps record from a microphone, one row per app.
+  Click one to open the Mixer. While you dictate, **Stop Dictation** and
+  **Dictation Settings…** follow its row.
 - **Output**: the volume of the output in use, with its mute button, and every
   output to choose from, the one in use ticked. Choosing one moves what is
   playing to it.
@@ -241,7 +247,7 @@ Click it for the sound menu:
 Changes are the sound server's own, so they show in the Mixer app and in
 **Settings ▸ Sound** too, and are remembered. To hide the speaker, turn off
 **Settings ▸ Top bar ▸ Show sound in the top bar**, or set `show_sound = false`
-under `[topbar]`.
+under `[topbar]`. The red microphone still shows while an app records.
 
 ## Network
 
