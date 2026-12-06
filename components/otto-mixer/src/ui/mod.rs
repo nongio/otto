@@ -18,10 +18,11 @@ mod views_pane;
 mod virtual_pane;
 
 use otto_audio_graph::{
-    airplay_missing, identity, AirPlayMissing, Connection, Event, Graph, LinkLifetime, MediaType,
-    NodeState, Routing, SavedLink, SETTING_FORCE_QUANTUM, SETTING_FORCE_RATE, SETTING_MAX_QUANTUM,
-    SETTING_MIN_QUANTUM, SETTING_QUANTUM, SETTING_RATE,
+    airplay_missing, identity, AirPlayMissing, Connection, Effect, Event, Graph, LinkLifetime,
+    MediaType, NodeState, Routing, SavedLink, SETTING_FORCE_QUANTUM, SETTING_FORCE_RATE,
+    SETTING_MAX_QUANTUM, SETTING_MIN_QUANTUM, SETTING_QUANTUM, SETTING_RATE,
 };
+use otto_kit::components::level_meter;
 use otto_kit::components::push_button::{self, PushButton, Role as ButtonRole};
 use otto_kit::components::scroll::ScrollView;
 use otto_kit::components::segmented::{self, Segment, SegmentedInteraction};
@@ -38,6 +39,7 @@ use otto_kit::skia::{Contains, PaintStyle, PathBuilder, Point, RRect};
 use otto_kit::typography::ellipsize;
 use otto_kit::{t, t_owned, CursorShape};
 use otto_mixer::layout::Layout;
+use otto_mixer::routing_file::RoutingFile;
 use otto_mixer::SERVICE_APP;
 
 use otto_mixer::graph_view::{
@@ -222,6 +224,8 @@ pub struct Ui {
     pane: Pane,
     pub graph: Graph,
     routing: Routing,
+    /// Where `routing` is kept, and which version of it was last read.
+    routing_file: RoutingFile,
     connection: Connection,
     view: GraphView,
     pointer: Option<Point>,
@@ -261,6 +265,17 @@ pub struct Ui {
     dropout_log: status_pane::DropoutLog,
     /// The Status section's cards, which scroll under its title.
     status_scroll: ScrollView,
+    /// The nodes whose level meters this frame draws, by `node.name`, and
+    /// the ones the connection was last asked to watch.
+    meters: Vec<String>,
+    metered: Vec<String>,
+    /// The effect this frame's editor plays on the default output, and the
+    /// one the connection was last asked to.
+    listen: Option<Effect>,
+    listened: Option<Effect>,
+    /// Whether the window is out of sight, which closes every meter and
+    /// Listen until it is shown again.
+    hidden: bool,
 }
 
 impl Ui {
@@ -268,10 +283,8 @@ impl Ui {
         // The Status section counts dropouts; the profiler is followed for
         // as long as the window is open.
         connection.watch_dropouts(true);
-        let routing = Routing::load().unwrap_or_else(|error| {
-            tracing::warn!(%error, "the saved routing could not be read");
-            Routing::default()
-        });
+        let routing_file = RoutingFile::new();
+        let routing = routing_file.load();
         let layout = Layout::path()
             .map(|path| Layout::load_from(&path))
             .unwrap_or_default();
@@ -285,6 +298,7 @@ impl Ui {
             pane: Pane::Mixer,
             graph: Graph::new(),
             routing,
+            routing_file,
             connection,
             view: GraphView::new(layout),
             pointer: None,
@@ -308,6 +322,11 @@ impl Ui {
             devices: device_sound::DevicesState::default(),
             dropout_log: status_pane::DropoutLog::default(),
             status_scroll: ScrollView::new(Rect::from_xywh(0.0, 0.0, 0.0, 0.0)),
+            meters: Vec::new(),
+            metered: Vec::new(),
+            listen: None,
+            listened: None,
+            hidden: false,
         }
     }
 
@@ -455,7 +474,10 @@ impl Ui {
     }
 
     pub fn draw(&mut self, canvas: &Canvas, theme: &Theme) {
+        self.follow_routing_file();
         self.targets.clear();
+        self.meters.clear();
+        self.listen = None;
         self.dark = theme.is_dark();
         canvas.clear(Color::TRANSPARENT);
         canvas.draw_rect(
@@ -480,6 +502,105 @@ impl Ui {
         self.draw_title(canvas, theme);
         decoration.draw(canvas);
         self.draw_readout(canvas, &decoration, theme);
+        self.follow_meters();
+        self.follow_listen();
+    }
+
+    /// Draw the level of the node called `node` into `rect`, and keep it
+    /// metered while it is drawn.
+    fn draw_level(
+        &mut self,
+        canvas: &Canvas,
+        rect: Rect,
+        node: &str,
+        enabled: bool,
+        theme: &Theme,
+    ) {
+        if !self.meters.iter().any(|n| n == node) {
+            self.meters.push(node.to_string());
+        }
+        level_meter::draw(canvas, rect, self.graph.level(node), enabled, theme);
+    }
+
+    /// Draw the level of `node` over that of `before`, the node it
+    /// processes, and keep both metered while drawn.
+    fn draw_level_against(
+        &mut self,
+        canvas: &Canvas,
+        rect: Rect,
+        node: &str,
+        before: &str,
+        theme: &Theme,
+    ) {
+        for n in [node, before] {
+            if !self.meters.iter().any(|m| m == n) {
+                self.meters.push(n.to_string());
+            }
+        }
+        level_meter::draw_against(
+            canvas,
+            rect,
+            self.graph.level(node),
+            self.graph.level(before),
+            theme,
+        );
+    }
+
+    /// Listen to the effect this frame's editor asked for, if any: Listen
+    /// stops once its editor is no longer shown, and while the window is
+    /// hidden.
+    fn follow_listen(&mut self) {
+        if self.hidden {
+            self.listen = None;
+        }
+        if self.listen != self.listened {
+            self.listened.clone_from(&self.listen);
+            self.connection.listen(self.listened.clone());
+        }
+    }
+
+    /// Meter exactly the levels this frame drew: a meter keeps its node
+    /// running, so one scrolled away or on another section closes.
+    fn follow_meters(&mut self) {
+        if self.hidden {
+            self.meters.clear();
+        }
+        self.meters.sort();
+        if self.meters != self.metered {
+            self.metered.clone_from(&self.meters);
+            self.connection.watch_levels(self.metered.clone());
+        }
+    }
+
+    /// Whether the window is out of sight. Hidden, every meter's capture
+    /// stream and Listen close; shown again, they open with the next frame,
+    /// which the caller asks for. Returns whether this changed anything.
+    pub fn set_hidden(&mut self, hidden: bool) -> bool {
+        if hidden == self.hidden {
+            return false;
+        }
+        self.hidden = hidden;
+        if hidden {
+            self.follow_meters();
+            self.follow_listen();
+        }
+        true
+    }
+
+    /// Take the routing file again if another program changed it, as
+    /// otto-bar does when it turns an effect on or off. Not while a change
+    /// made here waits to be saved: saving it writes the window's copy.
+    fn follow_routing_file(&mut self) {
+        if self.effects.previewing()
+            || self.effects.unsaved()
+            || self.mixer.unsaved()
+            || self.devices.unsaved()
+        {
+            return;
+        }
+        if let Some(routing) = self.routing_file.changed() {
+            self.routing = routing;
+        }
     }
 
     /// The window's opaque part: the content, short of its rounded
@@ -777,6 +898,7 @@ impl Ui {
 
     /// The open pop-up's row `index` was chosen.
     pub fn choose(&mut self, index: usize) {
+        self.follow_routing_file();
         self.menu_open = None;
         if let Some(action) = self.menu_choices.get(index).copied() {
             self.run(action);
@@ -832,6 +954,7 @@ impl Ui {
 
     /// Handle pointer events; returns whether to redraw.
     pub fn pointer(&mut self, events: &[PointerEvent], window: &Window) -> bool {
+        self.follow_routing_file();
         let mut redraw = false;
         for event in events {
             let p = Point::new(event.position.0 as f32, event.position.1 as f32);
@@ -1138,6 +1261,7 @@ impl Ui {
 
     /// Handle a key press; returns whether to redraw.
     pub fn key(&mut self, keysym: Keysym) -> bool {
+        self.follow_routing_file();
         let command = self.modifiers.ctrl || self.modifiers.logo;
         match keysym {
             Keysym::_0 | Keysym::KP_0 if command => {
@@ -1196,7 +1320,7 @@ impl Ui {
     }
 
     fn save_routing_file(&self) {
-        if let Err(error) = self.routing.save() {
+        if let Err(error) = self.routing_file.save(&self.routing) {
             tracing::warn!(%error, "the routing could not be saved");
         }
     }

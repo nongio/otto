@@ -27,6 +27,9 @@
 //! [`Connection::keep_effects`]; their values change live through
 //! [`Connection::set_effect_controls`].
 //!
+//! [`Connection::watch_levels`] meters how loud a node is, reported as
+//! [`Event::Level`] and read with [`Graph::level`].
+//!
 //! [`Connection::keep_airplay`] keeps PipeWire's AirPlay (RAOP) discovery
 //! loaded, which makes a sink for every receiver on the network
 //! ([`Node::is_airplay`]); [`airplay_missing`] says what it lacks here.
@@ -41,6 +44,7 @@ mod devices;
 mod effects;
 mod guard;
 mod identity;
+mod levels;
 mod mixer;
 mod model;
 mod module;

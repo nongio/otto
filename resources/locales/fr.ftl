@@ -2700,6 +2700,8 @@ audio-effects-about-equaliser = Façonne le son avec jusqu’à dix bandes, ou u
 audio-effects-about-limiter = Maintient les crêtes sous un plafond, pour que rien ne dépasse le niveau que tu as fixé.
 audio-effects-about-compressor = Équilibre les passages forts et faibles, pour une écoute régulière.
 audio-effects-about-noise = Retire le bruit de fond d’une voix. Pour les micros.
+audio-effects-kind-voice = Nettoyage de la voix
+audio-effects-about-voice = Retire ce que jouent les haut-parleurs, pour que les autres ne s'entendent pas, et au choix le bruit de fond constant, les clics du clavier, les grondements et le volume irrégulier. Pour les micros.
 audio-effects-kind-speaker = Correction des haut-parleurs
 audio-effects-about-speaker = Règle les haut-parleurs avec un fichier de réponse impulsionnelle, comme le réglage que livre le fabricant d’un portable. Peut d’abord couper les graves.
 # A kind whose plugin is missing, in the new effect form. $package is a
@@ -2788,6 +2790,22 @@ audio-effects-param-makeup = Gain de compensation
 audio-effects-param-voice-threshold = Seuil de voix
 # How long sound keeps going through after the voice stops.
 audio-effects-param-grace = Maintien
+audio-effects-param-strength = Intensité
+audio-effects-param-rumble = Couper les grondements
+audio-effects-param-auto-gain = Égaliser le volume
+audio-effects-param-clicks = Clics du clavier
+audio-effects-level-in = Microphone
+audio-effects-level-out = Nettoyé
+audio-effects-listen = Écouter
+audio-effects-listen-hint = Utilisez un casque, sinon le micro s'entend lui-même
+# Noise suppression's Cleaned row: whether it lets the mic through.
+audio-effects-gate-open = Micro ouvert
+audio-effects-gate-closed = Coupé
+# Tips under the noise suppression and voice cleanup controls.
+audio-effects-hint-strength = Baissez-la pour laisser revenir un peu du son de la pièce si votre voix semble trop traitée.
+audio-effects-hint-threshold = À quel point il doit être sûr que vous parlez avant d'ouvrir le micro. Restez silencieux et montez-le jusqu'à ce que Nettoyé indique Coupé ; baissez-le si vos premiers mots sont coupés.
+audio-effects-hint-grace = Combien de temps le micro reste ouvert après que vous vous arrêtez. Montez-le si la fin des mots est coupée.
+audio-effects-hint-cleaned = La partie grise, c'est le son retiré.
 # Example effects the offscreen preview shows when none are saved.
 audio-effects-sample-eq = EQ casque
 audio-effects-sample-mic = Nettoyage micro
@@ -2845,7 +2863,6 @@ audio-mixer-outputs = Sorties
 audio-mixer-apps = Apps en lecture
 audio-mixer-inputs = Entrées
 audio-mixer-calls-heading = Pendant les appels
-audio-mixer-default = Par défaut
 audio-mixer-no-tuning = Aucun réglage
 audio-mixer-tuning-off = { $name } (désactivé)
 audio-mixer-used-by = Utilisé par { $apps }

@@ -2776,6 +2776,8 @@ audio-effects-about-equaliser = Kształtuje dźwięk za pomocą maksymalnie dzie
 audio-effects-about-limiter = Utrzymuje szczyty poniżej pułapu, aby nic nie było głośniejsze niż ustawiony poziom.
 audio-effects-about-compressor = Wyrównuje głośne i ciche fragmenty, dla równego odsłuchu.
 audio-effects-about-noise = Usuwa szum tła z głosu. Do mikrofonów.
+audio-effects-kind-voice = Czyszczenie głosu
+audio-effects-about-voice = Usuwa to, co grają głośniki, by rozmówcy nie słyszeli siebie, a do wyboru także stały szum, stukanie klawiatury, dudnienie i nierówną głośność. Dla mikrofonów.
 audio-effects-kind-speaker = Korekcja głośników
 audio-effects-about-speaker = Dostraja głośniki plikiem odpowiedzi impulsowej, jak strojenie dostarczane przez producenta laptopa. Może najpierw obciąć niskie tony.
 # A kind whose plugin is missing, in the new effect form. $package is a
@@ -2867,6 +2869,22 @@ audio-effects-param-makeup = Wzmocnienie wyrównawcze
 audio-effects-param-voice-threshold = Próg głosu
 # How long sound keeps going through after the voice stops.
 audio-effects-param-grace = Podtrzymanie
+audio-effects-param-strength = Siła
+audio-effects-param-rumble = Usuń dudnienie
+audio-effects-param-auto-gain = Wyrównaj głośność
+audio-effects-param-clicks = Kliknięcia klawiatury
+audio-effects-level-in = Mikrofon
+audio-effects-level-out = Oczyszczony
+audio-effects-listen = Odsłuchaj
+audio-effects-listen-hint = Użyj słuchawek, inaczej mikrofon słyszy sam siebie
+# Noise suppression's Cleaned row: whether it lets the mic through.
+audio-effects-gate-open = Mikrofon otwarty
+audio-effects-gate-closed = Wyciszony
+# Tips under the noise suppression and voice cleanup controls.
+audio-effects-hint-strength = Zmniejsz ją, żeby wpuścić trochę dźwięku pokoju, jeśli głos brzmi zbyt sztucznie.
+audio-effects-hint-threshold = Jak bardzo musi być pewny, że mówisz, zanim otworzy mikrofon. Bądź cicho i podnoś go, aż przy Oczyszczony pojawi się Wyciszony; obniż go, jeśli ucina twoje pierwsze słowa.
+audio-effects-hint-grace = Jak długo mikrofon zostaje otwarty, gdy przestaniesz mówić. Zwiększ je, jeśli ucina końcówki słów.
+audio-effects-hint-cleaned = Szara część to usunięty dźwięk.
 # Example effects the offscreen preview shows when none are saved.
 audio-effects-sample-eq = EQ słuchawek
 audio-effects-sample-mic = Czyszczenie mikrofonu
@@ -2924,7 +2942,6 @@ audio-mixer-outputs = Wyjścia
 audio-mixer-apps = Grające aplikacje
 audio-mixer-inputs = Wejścia
 audio-mixer-calls-heading = Podczas rozmów
-audio-mixer-default = Domyślne
 audio-mixer-no-tuning = Bez strojenia
 audio-mixer-tuning-off = { $name } (wyłączone)
 audio-mixer-used-by = Używa: { $apps }

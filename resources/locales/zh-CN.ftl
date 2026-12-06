@@ -2654,6 +2654,8 @@ audio-effects-about-equaliser = 用最多十个频段，或来自 AutoEQ 的耳�
 audio-effects-about-limiter = 把峰值压在上限之下，声音不会超过你设定的响度。
 audio-effects-about-compressor = 平衡响亮与轻柔的段落，让聆听更平稳。
 audio-effects-about-noise = 去除人声中的背景噪音。适用于麦克风。
+audio-effects-kind-voice = 语音清理
+audio-effects-about-voice = 去除扬声器播放的声音，让对方听不到自己的回声；还可按需去除持续噪音、键盘敲击声、低频嗡声并平衡音量。适用于麦克风。
 audio-effects-kind-speaker = 扬声器校正
 audio-effects-about-speaker = 用脉冲响应文件调校扬声器，就像笔记本厂商自带的扬声器调校。也可以先切除低频。
 # A kind whose plugin is missing, in the new effect form. $package is a
@@ -2728,6 +2730,22 @@ audio-effects-param-makeup = 补偿增益
 audio-effects-param-voice-threshold = 人声阈值
 # How long sound keeps going through after the voice stops.
 audio-effects-param-grace = 保持
+audio-effects-param-strength = 强度
+audio-effects-param-rumble = 去除嗡声
+audio-effects-param-auto-gain = 平衡音量
+audio-effects-param-clicks = 键盘敲击声
+audio-effects-level-in = 麦克风
+audio-effects-level-out = 处理后
+audio-effects-listen = 试听
+audio-effects-listen-hint = 请使用耳机，否则麦克风会录到自己的声音
+# Noise suppression's Cleaned row: whether it lets the mic through.
+audio-effects-gate-open = 麦克风已开
+audio-effects-gate-closed = 已静音
+# Tips under the noise suppression and voice cleanup controls.
+audio-effects-hint-strength = 如果声音听起来处理过度，调低它可以留回一些房间里的声音。
+audio-effects-hint-threshold = 要多确定你在说话才打开麦克风。保持安静并调高，直到“处理后”显示“已静音”；如果开头的字被切掉，就调低。
+audio-effects-hint-grace = 停止说话后麦克风继续打开多久。如果字尾被切掉，就调高。
+audio-effects-hint-cleaned = 灰色部分就是被去掉的声音。
 # Example effects the offscreen preview shows when none are saved.
 audio-effects-sample-eq = 耳机均衡
 audio-effects-sample-mic = 麦克风降噪
@@ -2785,7 +2803,6 @@ audio-mixer-outputs = 输出
 audio-mixer-apps = 正在播放的应用
 audio-mixer-inputs = 输入
 audio-mixer-calls-heading = 通话时
-audio-mixer-default = 默认
 audio-mixer-no-tuning = 无调音
 audio-mixer-tuning-off = { $name }（关）
 audio-mixer-used-by = 使用中：{ $apps }

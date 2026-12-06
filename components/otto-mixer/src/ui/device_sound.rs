@@ -99,6 +99,13 @@ pub(super) struct DevicesState {
     unsaved: bool,
 }
 
+impl DevicesState {
+    /// Whether a change heard live waits to be saved.
+    pub(super) fn unsaved(&self) -> bool {
+        self.unsaved
+    }
+}
+
 /// An output's Sound card.
 pub(super) struct SoundCard {
     /// The output's `node.name`.

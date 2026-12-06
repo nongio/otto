@@ -211,6 +211,14 @@ impl App for AudioApp {
     }
 
     fn on_update(&mut self, _ctx: &AppContext) {
+        // Out of sight (minimised, or not shown yet), the meters and Listen
+        // close; back on an output, the frame asked for opens them again.
+        if let Some(window) = &self.window {
+            let hidden = !window.is_on_output();
+            if self.with_ui(|ui| ui.set_hidden(hidden)) == Some(true) && !hidden {
+                self.redraw();
+            }
+        }
         if self.with_ui(|ui| ui.is_animating()).unwrap_or(false) {
             self.redraw();
         }

@@ -15,9 +15,6 @@ use super::{chain, Effect};
 use crate::connection::State;
 use crate::module::LoadedModule;
 
-/// The module every effect is made with.
-const FILTER_CHAIN_MODULE: &str = "libpipewire-module-filter-chain";
-
 /// The effects made on one connection, each with the module that holds it.
 ///
 /// Must be dropped, or [`Made::clear`]ed, before the context it loaded
@@ -38,6 +35,7 @@ impl Made {
         state: &State,
         wanted: &[Effect],
     ) {
+        let wanted = &super::made_effects(wanted);
         self.made.retain(|id, (made, module)| {
             if !module.is_alive() {
                 tracing::info!(id, "an effect went away by itself, making it again");
@@ -84,7 +82,7 @@ impl Made {
             };
             tracing::info!(id = effect.id, name = effect.name, "making an effect");
             tracing::trace!(id = effect.id, args, "the effect's filter chain");
-            if let Some(module) = crate::module::load(context, FILTER_CHAIN_MODULE, &args) {
+            if let Some(module) = crate::module::load(context, chain::module(effect), &args) {
                 self.made
                     .insert(effect.id.clone(), (effect.clone(), module));
             }
@@ -100,6 +98,10 @@ impl Made {
 /// Set every control of `effect` on its node, whoever made it. `false` when
 /// its node is not there or not bound yet.
 pub(crate) fn set_controls(state: &State, effect: &Effect) -> bool {
+    let controls = chain::controls(effect);
+    if controls.is_empty() {
+        return false;
+    }
     let name = effect.node_name();
     let Some(id) = state.node_named(&name) else {
         return false;
@@ -111,7 +113,7 @@ pub(crate) fn set_controls(state: &State, effect: &Effect) -> bool {
     else {
         return false;
     };
-    let Some(bytes) = props_pod(&chain::controls(effect)) else {
+    let Some(bytes) = props_pod(&controls) else {
         return false;
     };
     let Some(pod) = Pod::from_bytes(&bytes) else {

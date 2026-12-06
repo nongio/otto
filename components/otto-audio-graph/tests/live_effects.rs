@@ -58,7 +58,7 @@ fn node_id(graph: &Graph, name: &str) -> Option<u32> {
 }
 
 /// Node `id`'s params as `pw-dump` prints them, with the white space taken
-/// out: `"mix_0:Gain2",1.000000`.
+/// out: `"mix_0:Gain1",1.000000`.
 fn dumped(id: u32) -> String {
     let out = Command::new("pw-dump")
         .arg(id.to_string())
@@ -151,12 +151,12 @@ fn an_equaliser_is_made_changed_live_and_removed() {
     );
     let node = node_id(&graph, &sink).expect("the effect's sink");
     assert!(
-        shows(node, r#""mix_0:Gain2",0.000000"#),
-        "on: the dry path is shut"
+        shows(node, r#""mix_0:Gain1",1.000000"#),
+        "made: the mixer passes the processed sound at unity"
     );
 
-    // Another connection, as the window is, turns it off through its
-    // controls: the node stays, the dry path opens.
+    // Another connection, as the window is, lowers the preamp through its
+    // controls: the node stays, the mixer's gain follows.
     let (window_tx, window_rx) = mpsc::channel();
     let window = Connection::start("otto-effects-test-window", move |event| {
         let _ = window_tx.send(event);
@@ -164,14 +164,14 @@ fn an_equaliser_is_made_changed_live_and_removed() {
     let mut window_graph = Graph::new();
     assert!(wait(&window_rx, &mut window_graph, |g| node_id(g, &sink)
         .is_some()));
-    let mut off = effect.clone();
-    off.enabled = false;
-    window.set_effect_controls(&off);
+    let mut quieter = effect.clone();
+    quieter.preamp = -6.0;
+    window.set_effect_controls(&quieter);
     // A filter chain reports the controls it was given once it runs.
     play_silence(&sink);
     assert!(
-        shows(node, r#""mix_0:Gain2",1.000000"#),
-        "off: the dry path is open"
+        shows(node, r#""mix_0:Gain1",0.501187"#),
+        "the preamp is the mixer's gain"
     );
     assert_eq!(node_id(&graph, &sink), Some(node), "not made again");
 

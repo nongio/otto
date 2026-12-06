@@ -83,12 +83,13 @@ opens on Mixer, or on the section that was open when it was last closed.
 Where sound plays and how loud, by device and by app.
 
 - **Outputs**, as cards: the device's name, its kind (Built-in, USB,
-  Bluetooth, HDMI, AirPlay, Virtual), a *Default* badge on the default
-  one, mute, a volume slider and its percentage, and a line with the
+  Bluetooth, HDMI, AirPlay, Virtual), a radio before the name that is
+  chosen on the default one, mute, a volume slider and its percentage, and a line with the
   device's tuning, the effects on it in the order sound meets them
   (*Framework 13 (AutoEQ) · Limiter*), or *No tuning*. Pressing a card's
-  name makes it the default. Otto's own effects are not outputs here; they
-  show as an output's tuning.
+  radio or name makes it the default. Otto's own effects are not outputs here; they
+  show as an output's tuning, and while one is the default the radio marks
+  the device under it.
 - **Apps playing**: one row per playback stream, not per app: its icon
   (from the person's theme, else its initial), the app's name and what it
   plays (`media.name`), mute, volume and an output picker. The picker
@@ -97,8 +98,23 @@ Where sound plays and how loud, by device and by app.
   item, *Always play <app> here*, keeps the choice as a rule (see Rules);
   it is ticked while the app has a rule, and picking it again forgets the
   rule. Moving a ruled app's stream updates its rule.
-- **Inputs**: input devices with mute and volume, and the apps recording
-  from each (directly, or through the input effects on it).
+- **Inputs**: input devices with a radio for the default, mute and volume,
+  a live level meter under the volume, and the apps recording from each
+  (directly, or through the input effects on it). Under them each input
+  effect on the device has a row with its name and its On switch, and the
+  card grows to fit them. While an effect that is on sits on the input, the
+  meter shows what apps hear (the effect at the apps' end of the chain)
+  over the microphone's own level in grey. Otto's effects are not inputs
+  here, and while one is the default the radio marks the device under it.
+- **Level meters** read in dBFS from -60 to 0, green, then yellow from
+  -12 dB and red from -3 dB, and fall back at 30 dB a second. Each is a
+  capture stream on its node (`Connection::watch_levels`, reported as
+  `Event::Level` about 30 times a second while there is sound), open only
+  while the meter is drawn in view and the window is shown (a minimised
+  window, off every output, closes them all): a capture stream keeps its
+  node running, and opening a microphone counts as recording it. The streams carry
+  `stream.monitor = true`, so they are not app streams: they are not listed,
+  and the service does not treat them as a call.
 - **During calls**: *When an app uses the microphone, lower other apps to
   [slider] %*, with an on/off switch, kept in the routing file (see Calls).
 
@@ -248,7 +264,8 @@ AirPlay speakers as the list's last entry. The detail has:
   off the device without deleting it (it stays in the file on no device,
   shown as *Not in use* in Effects, and is not made). *Edit…* opens it in
   Effects. *Compare* (Off, Tuned) is the tuning's On switch, so the device
-  can be heard with and without it. *Loudness* is the tuning's preamp (a
+  can be heard with and without it; off, the tuning is not made, so each
+  switch takes a moment. *Loudness* is the tuning's preamp (a
   speaker correction's output gain), −12 to +12 dB. *Protect from clipping*
   is a limiter in the device's chain, after the tuning; turning it off
   removes the chain's limiters. It is offered only when the limiter plugin
@@ -307,14 +324,28 @@ The kinds are:
 - **Dynamics**: compressor and limiter, for loudness levelling.
 - **Noise suppression**: for microphones. Offered only when a suppression
   plugin is installed; otherwise the kind says which package provides it.
+  Its sliders are Voice threshold, Hold and Strength; lowering Strength
+  lets some of the untouched sound back in. Its Cleaned meter has a dot
+  beside it saying whether the mic is let through (*Mic open*) or held
+  back (*Muted*) while the microphone picks up sound.
+- **Voice cleanup**: for microphones. Takes out what the speakers play
+  (echo cancellation), and as chosen steady noise, keyboard clicks,
+  rumble and uneven loudness.
 - **Speaker correction**: an impulse response file (convolution), for the
   speaker tuning a laptop maker ships, room correction or headphone
   virtualisation, with an optional high-pass before it.
 
+An input effect's editor shows the microphone's level over the cleaned
+voice's, the Cleaned bar shading in grey the sound taken out, so what each
+setting takes away shows, and a Listen switch plays the cleaned voice on
+the default output while the editor is shown, with a note to use
+headphones.
+
 Effects can be chained: an effect's output can be another effect. Every
 parameter change is heard immediately, without a gap in the sound. Each
-effect has a bypass toggle that passes the sound through unchanged, and
-shows on the graph as a card like any device.
+effect has an On switch: off, it keeps its settings but is not made, so
+the sound passes between the device and the apps as if it were not there.
+A made effect shows on the graph as a card like any device.
 
 Effects exist while the service runs and are created when it starts. They
 are part of the current setup.
@@ -430,10 +461,18 @@ app does in depth. It follows the graph live, like the app, and never polls.
   button, and the output's name. Under it, every output device and virtual
   output by its name, the default one check-marked; picking one makes it
   the default, and playing streams move to it unless a rule or a saved link
-  holds them.
+  holds them. Otto's effects are never listed as devices: under the
+  check-marked device, each effect placed on it (straight or through other
+  effects) has a row with its name and a switch that turns it on or off in
+  the routing file, as the Mixer's switches do, and the menu stays open.
+  While an effect's node is the default, the device under it is the one
+  check-marked and the slider is that device's. The menu reads the effects
+  from the routing file through `otto-audio-graph`, again only when the
+  file changed.
 - **Input.** The same for the default input: a slider with mute, and the
-  inputs to pick from. A level meter under the slider moves while the menu
-  is open, so a person can see the microphone hears them.
+  inputs to pick from, the chosen one's effects as switches under it. A
+  level meter under the slider, moving while the menu is open so a person
+  can see the microphone hears them, comes later (see First version).
 - **Apps.** Every stream playing sound, by app, each with its own slider
   and mute. An app with several streams shows once. Event sounds
   (`media.role` `Event`, such as the click a volume key plays, which
@@ -499,8 +538,12 @@ Setups, a rules list and meters come later, and the sidebar shows only the
 sections that exist. Where it consciously differs from the above:
 
 - **Saved routing file.** The saved links live in
-  `$XDG_CONFIG_HOME/otto/audio/routing.toml`, written by the app and
-  followed by the service through a file watch; card positions live in
+  `$XDG_CONFIG_HOME/otto/audio/routing.toml`, written by the app (and by
+  the top bar's effect switches) and followed by the service through a
+  file watch. The window reads the file again when it changed on disk
+  since the window last read or wrote it, before drawing and before
+  handling a press, key or file dialog's answer, so it never writes back a
+  stale copy; a change being dragged waits until it is saved; card positions live in
   `$XDG_STATE_HOME/otto/audio/layout.toml`. There is one implicit setup.
 - **Links the service makes are its own.** They last while the service runs
   and go with it when it stops; the service makes them again when it
@@ -567,14 +610,14 @@ sections that exist. Where it consciously differs from the above:
   apps.
 - **Status.** As above. A dropout fix forces the buffer through the
   Engine's own setting.
-- **Mixer.** No level meters on the app rows yet (they wait for step 2);
-  the inputs have no picker of their own.
+- **Mixer.** The inputs have level meters (`Connection::watch_levels`);
+  the app rows have none yet, and the inputs have no picker of their own.
 - **Engine.** A *Low latency* button beside Reset forces 128 frames at 48
   kHz (about 2.7 ms).
 - **Top bar.** The sound indicator and menu are in `otto-bar`, as above,
-  with three differences. The input has no level meter yet: it waits for
-  the meters (step 2). There is no setup row, since there is one implicit
-  setup. Each output and input shows what kind of device it is (Bluetooth,
+  with three differences. The input has no level meter yet, though
+  `Connection::watch_levels` could provide one. There is no setup row,
+  since there is one implicit setup. Each output and input shows what kind of device it is (Bluetooth,
   USB, HDMI, Built-in or Virtual) beside its name. The defaults are read
   from `default.audio.sink` and `.source` in the `default` metadata, and a
   choice is written to `default.configured.audio.sink` and `.source`, as
@@ -609,13 +652,19 @@ sections that exist. Where it consciously differs from the above:
   apps for a recorder. Unticking forgets those links and removes them. The section lists each device's state from its node;
   with the service off it says the devices need it, and they are still
   added, renamed and removed in the file.
-- **Effects.** Five kinds: a parametric *equaliser* of up to 10 bands (low
+- **Effects.** Six kinds: a parametric *equaliser* of up to 10 bands (low
   shelf, peak, high shelf, low-pass, high-pass) and a preamp, a *limiter*, a
-  *compressor*, *noise suppression* and *speaker correction*. Each is a filter
+  *compressor*, *noise suppression*, *voice cleanup* and *speaker
+  correction*. Each is a filter
   chain (`libpipewire-module-filter-chain`) the service loads into its own
   context, kept in the routing file as `[[effect]]` with its kind, name,
   side, the `node.name` of the device it sits on, On, and its values
-  (`[[effect.band]]`, `preamp`, `params`). An output effect is a sink named
+  (`[[effect.band]]`, `preamp`, `params`). On is `enabled`, true when the
+  file leaves it out. An effect that is off keeps every value but is not
+  made: no filter chain and no node, so apps play to or record from the
+  device itself, the service moves no streams onto it, and an effect that
+  sat on it is made on the device it sat on instead (it keeps its place in
+  the file). Turning it on makes it again. An output effect is a sink named
   `otto-effect.<id>` whose stream `otto-effect.<id>.play` targets its device;
   an input effect records from its device on `otto-effect.<id>.rec` and is a
   source named `otto-effect.<id>`. A device can be another effect of the same
@@ -625,20 +674,19 @@ sections that exist. Where it consciously differs from the above:
   - **Live changes.** Every chain has the same shape: an equaliser is always
     10 PipeWire `bq_raw` biquads per channel whose coefficients the app and
     service compute (Audio EQ Cookbook), unused ones passing sound
-    unchanged, and every kind ends in a mixer of the processed (wet) and
-    untouched (dry) sound. So moving, adding and removing a band, changing
-    its type, the preamp, any parameter and On are all control changes set
-    through the filter node's `Props`, heard without a gap; On picks wet or
-    dry, so Off passes the sound through unchanged and the effect stays on
-    the graph. While a value is being dragged the window sets the controls
+    unchanged, and every kind ends in a mixer carrying its gain (an
+    equaliser's preamp, a speaker correction's output gain). So moving, adding and removing a band, changing
+    its type, the preamp and any parameter are all control changes set
+    through the filter node's `Props`, heard without a gap. On is not: off,
+    the effect is not made at all. While a value is being dragged the window sets the controls
     on the node itself and writes the file when the drag ends; the service
     sets them from the file otherwise. Only a new name, kind, side or device
     makes the chain again, which interrupts the sound on it for a moment.
   - **Speaker correction.** PipeWire's builtins only: per channel two
     `bq_raw` biquads (a 24 dB/octave Butterworth high-pass, passing sound
     unchanged while the high-pass is off), then the `convolver` builtin,
-    then the wet/dry mixer, whose wet gain is the output gain (±12 dB). The
-    high-pass switch and frequency (20 to 300 Hz), the output gain and On
+    then the mixer, whose gain is the output gain (±12 dB). The
+    high-pass switch and frequency (20 to 300 Hz) and the output gain
     are controls; the impulse response is the convolver's `config`
     (`filename`, `channel` = the chain's channel, a mono file's one channel
     for both), read when the chain is made, so choosing another file makes
@@ -654,10 +702,35 @@ sections that exist. Where it consciously differs from the above:
     and the editor says so. The kind is offered when the installed filter
     chain's builtins (`libspa-filter-graph-plugin-builtin.so`, or the
     module before PipeWire 1.4) have the convolver.
+  - **Voice cleanup.** Not a filter chain: PipeWire's echo canceller
+    (`libpipewire-module-echo-cancel`) with the WebRTC library
+    (`aec/libspa-aec-webrtc`), in `monitor.mode`, so the default output's
+    monitor is what it cancels. Its capture stream is
+    `otto-effect.<id>.rec` on its device and its source
+    `otto-effect.<id>`, mono, as any input effect. Four switches, kept
+    under `params` as 0 or 1: *Noise suppression*
+    (`webrtc.noise_suppression`, on), *Keyboard clicks*
+    (`webrtc.transient_suppression`, off), *Cut rumble*
+    (`webrtc.high_pass_filter`, on) and *Even out loudness*
+    (`webrtc.gain_control`, off); echo cancellation is always on. The
+    module has no live controls, so any change makes it again. The kind is offered when `libspa-aec-webrtc.so` is installed
+    (the `pipewire` package).
+    Listen is the window's, not the service's: its connection makes a copy
+    of the effect, `otto-effect.<id>.listen`, with the same switches on the
+    same microphone and its echo reference left unlinked (silence), and a
+    loopback from it to the default output. The effect itself cannot be
+    listened to: it would cancel its own voice coming back out of the
+    output. Listen stops when the editor is no longer shown, the effect is
+    turned off, the window is hidden or it closes, and a level meter
+    follows its node by name, so it reopens on an effect made again.
   - **Plugins.** The equaliser uses PipeWire's builtins. The limiter is SWH's
     `fast_lookahead_limiter_1913` and the compressor SWH's `sc4_1882`
     (`swh-plugins`), noise suppression RNNoise's `librnnoise_ladspa`
-    (`noise-suppression-for-voice`), found on `LADSPA_PATH` or the usual
+    (`noise-suppression-for-voice`, `noise_suppressor_mono` once per
+    channel; `threshold`, `grace` and `strength` under `params` set its
+    *VAD Threshold (%)*, *VAD Grace Period (ms)* and *Dry Mix*, which is
+    1 - `strength` / 100, so a file without `strength` is fully processed),
+    found on `LADSPA_PATH` or the usual
     LADSPA directories. PipeWire's builtins have no compressor or limiter. A
     kind whose plugin is missing is offered dimmed in the New effect form
     with the package it needs, and an effect of that kind in the file says
@@ -675,6 +748,12 @@ sections that exist. Where it consciously differs from the above:
     streams back onto its device first. Because the session manager records
     moves, an app it remembers on an effect goes to the default when that
     effect is gone.
+  - **Defaults.** An effect's node never stays the default output or input.
+    When the session manager makes one the default (a new filter source can
+    outrank the microphone), the service makes the device under it the
+    default instead, once per change, so a refusal is not retried in a loop.
+    Apps still reach the effect: the service moves the streams on the device
+    onto it.
   - **Hot unplug.** While an effect's device is gone, the session manager
     plays (or records) the effect on the default device, as it does any
     stream, and moves it back when the device returns. A chain that ends by
@@ -688,7 +767,21 @@ sections that exist. Where it consciously differs from the above:
     and the preamp, scrubbed in the curve's header. Presets are *Flat* and
     an AutoEQ `ParametricEQ.txt` imported through the file chooser portal;
     presets cannot be saved yet. The other kinds have a slider per
-    parameter. A speaker correction shows its impulse response's file name
+    parameter. An input effect's editor has a card above them with the
+    Microphone and Cleaned meters (the Cleaned bar drawn over the
+    microphone's level in grey) and Listen. The Microphone meter is the
+    device under the whole chain. While the effect is off it is not made,
+    so the card has the Microphone row alone: no Cleaned row, no dot and
+    no Listen. On a noise suppressor's Cleaned
+    row a dot says *Mic open* (green) or *Muted* (grey): nothing while the
+    microphone is under -60 dBFS, *Muted* when the cleaned peak is more
+    than 24 dB under the microphone's, *Mic open* otherwise. A setting
+    that needs a word of help shows it inside its own row, under the
+    control, in the secondary colour and at most two lines, and the row
+    grows to fit: the Cleaned row says what the grey part is, and a noise
+    suppressor's Strength, Voice threshold and Hold rows say how to set
+    them. The about text follows the sliders. A speaker correction shows
+    its impulse response's file name
     with Choose File… (the file chooser portal, filtered to `.irs`, `.wav`
     and `.flac`), the high-pass switch and frequency, and the output gain.
     *Import EasyEffects Preset…* reads an EasyEffects output preset (JSON):
@@ -735,8 +828,10 @@ updates this spec's First version notes.
    output and input marked on their cards; momentum on the canvas pan.
 2. **Meters.** A level bar on every running card and in the details panel,
    read from a monitor stream per visible node while the window is open,
-   none while it is hidden. Needs a capture path in `otto-audio-graph` that
-   never shows as an app using the microphone.
+   none while it is hidden. The capture path is built
+   (`Connection::watch_levels`, streams that never show as an app using
+   the microphone) and meters the Mixer's inputs and the input effects'
+   levels card; the Graph's cards and details panel have none yet.
 3. **Top bar sound menu.** The indicator and menu above, in `otto-bar`:
    default sink and source from the `default` metadata, volume and mute
    through the node's Props, per-app streams. The meter reuses step 2.
