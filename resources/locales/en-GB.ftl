@@ -2879,6 +2879,8 @@ audio-effects-about-equaliser = Shapes the sound with up to ten bands, or a head
 audio-effects-about-limiter = Keeps peaks under a ceiling, so nothing gets louder than you set.
 audio-effects-about-compressor = Evens out loud and quiet passages, for steady listening.
 audio-effects-about-noise = Takes background noise out of a voice. For microphones.
+audio-effects-kind-voice = Voice cleanup
+audio-effects-about-voice = Takes out what your speakers play, so others don't hear themselves, and as you choose, steady noise, keyboard clicks, rumble and uneven loudness. For microphones.
 audio-effects-kind-speaker = Speaker correction
 audio-effects-about-speaker = Tunes speakers with an impulse response file, like the speaker tuning a laptop maker ships. It can cut the lows first.
 # A kind whose plugin is missing, in the new effect form. $package is a
@@ -2964,6 +2966,22 @@ audio-effects-param-makeup = Makeup gain
 audio-effects-param-voice-threshold = Voice threshold
 # How long sound keeps going through after the voice stops.
 audio-effects-param-grace = Hold
+audio-effects-param-strength = Strength
+audio-effects-param-rumble = Cut rumble
+audio-effects-param-auto-gain = Even out loudness
+audio-effects-param-clicks = Keyboard clicks
+audio-effects-level-in = Microphone
+audio-effects-level-out = Cleaned
+audio-effects-listen = Listen
+audio-effects-listen-hint = Use headphones, or the mic hears itself
+# Noise suppression's Cleaned row: whether it lets the mic through.
+audio-effects-gate-open = Mic open
+audio-effects-gate-closed = Muted
+# Tips under the noise suppression and voice cleanup controls.
+audio-effects-hint-strength = Lower it to let some room sound back if your voice sounds processed.
+audio-effects-hint-threshold = How sure it must be that you're talking before your mic opens. Stay quiet and raise it until Cleaned says Muted; lower it if your first words get cut.
+audio-effects-hint-grace = How long the mic stays open after you stop. Raise it if the ends of words get cut.
+audio-effects-hint-cleaned = The grey part is the sound taken out.
 # Example effects the offscreen preview shows when none are saved.
 audio-effects-sample-eq = Headphone EQ
 audio-effects-sample-mic = Mic cleanup
@@ -3021,7 +3039,6 @@ audio-mixer-outputs = Outputs
 audio-mixer-apps = Apps playing
 audio-mixer-inputs = Inputs
 audio-mixer-calls-heading = During calls
-audio-mixer-default = Default
 audio-mixer-no-tuning = No tuning
 audio-mixer-tuning-off = { $name } (off)
 audio-mixer-used-by = Used by { $apps }

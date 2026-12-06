@@ -164,9 +164,10 @@ thread_local! {
     /// Surfaces whose opaque region covers all of them. See
     /// [`AppContext::surface_is_opaque`].
     static OPAQUE_SURFACES: RefCell<HashSet<ObjectId>> = RefCell::new(HashSet::new());
-    /// The output each surface most recently entered, keyed by the surface.
+    /// The outputs each surface is on, the most recently entered last, keyed
+    /// by the surface.
     /// See [`AppContext::surface_output`].
-    static SURFACE_OUTPUTS: RefCell<HashMap<ObjectId, wl_output::WlOutput>> = RefCell::new(HashMap::new());
+    static SURFACE_OUTPUTS: RefCell<HashMap<ObjectId, Vec<wl_output::WlOutput>>> = RefCell::new(HashMap::new());
     /// Which `wl_surface` a style object augments, for the style objects on a
     /// window's own surface. Only those: the compositor reports a desktop
     /// position for a surface that is a window in its own right, never for a
@@ -1575,28 +1576,34 @@ impl<'a> AppContext<'a> {
     /// Record that `surface` has entered `output` (`wl_surface.enter`).
     pub(crate) fn note_surface_enter(surface: &ObjectId, output: &wl_output::WlOutput) {
         SURFACE_OUTPUTS.with(|outputs| {
-            outputs.borrow_mut().insert(surface.clone(), output.clone());
+            let mut outputs = outputs.borrow_mut();
+            let on = outputs.entry(surface.clone()).or_default();
+            on.retain(|o| o != output);
+            on.push(output.clone());
         });
     }
 
-    /// Record that `surface` has left `output` (`wl_surface.leave`). An enter
-    /// on the next output usually arrives first, and is kept.
+    /// Record that `surface` has left `output` (`wl_surface.leave`).
     pub(crate) fn note_surface_leave(surface: &ObjectId, output: &wl_output::WlOutput) {
         SURFACE_OUTPUTS.with(|outputs| {
             let mut outputs = outputs.borrow_mut();
-            if outputs.get(surface) == Some(output) {
-                outputs.remove(surface);
+            if let Some(on) = outputs.get_mut(surface) {
+                on.retain(|o| o != output);
+                if on.is_empty() {
+                    outputs.remove(surface);
+                }
             }
         });
     }
 
-    /// The output `surface` most recently entered, if the compositor has said.
+    /// The output `surface` most recently entered and is still on, if the
+    /// compositor has said.
     ///
     /// What a surface that belongs with a window but is not part of it — an
     /// overlay opened from the window — is created on, so it comes up on the
     /// display the window is on rather than wherever the pointer is.
     pub fn surface_output(surface: &ObjectId) -> Option<wl_output::WlOutput> {
-        SURFACE_OUTPUTS.with(|outputs| outputs.borrow().get(surface).cloned())
+        SURFACE_OUTPUTS.with(|outputs| outputs.borrow().get(surface)?.last().cloned())
     }
 
     /// Forget what the compositor last said, so [`AppContext::output_frame`]

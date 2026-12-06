@@ -977,6 +977,18 @@ impl Window {
         guard.as_ref().map(|s| s.wl_surface().clone())
     }
 
+    /// Whether the window is on an output.
+    ///
+    /// `false` before the compositor first shows it, and while it is taken
+    /// off every output, as a minimised window is. An app stops what only
+    /// matters on screen (level meters, previews) while this is `false`,
+    /// checking it from [`App::on_update`](crate::app_runner::App::on_update),
+    /// which runs after the `wl_surface.leave` and `enter` that change it.
+    pub fn is_on_output(&self) -> bool {
+        self.wl_surface()
+            .is_some_and(|surface| AppContext::surface_output(&surface.id()).is_some())
+    }
+
     /// Register a pointer event handler for this window
     /// The callback receives all pointer events when they occur
     ///

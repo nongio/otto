@@ -2650,6 +2650,8 @@ audio-effects-about-equaliser = 最大 10 バンド、または AutoEQ のヘッ
 audio-effects-about-limiter = ピークを上限以下に抑え、設定した音量より大きくならないようにします。
 audio-effects-about-compressor = 大きな部分と小さな部分の差をならし、安定して聴けるようにします。
 audio-effects-about-noise = 声から背景ノイズを取り除きます。マイク用です。
+audio-effects-kind-voice = 音声クリーンアップ
+audio-effects-about-voice = スピーカーの音を取り除き、相手に自分の声が返らないようにします。選べば、一定のノイズ、キーボードの打鍵音、低いうなり、音量のむらも整えます。マイク用です。
 audio-effects-kind-speaker = スピーカー補正
 audio-effects-about-speaker = インパルス応答ファイルでスピーカーを調整します。ノートパソコンのメーカーが行うスピーカーチューニングと同じものです。先に低音をカットすることもできます。
 # A kind whose plugin is missing, in the new effect form. $package is a
@@ -2724,6 +2726,22 @@ audio-effects-param-makeup = メイクアップゲイン
 audio-effects-param-voice-threshold = 音声のしきい値
 # How long sound keeps going through after the voice stops.
 audio-effects-param-grace = ホールド
+audio-effects-param-strength = 強さ
+audio-effects-param-rumble = 低いうなりを除去
+audio-effects-param-auto-gain = 音量をそろえる
+audio-effects-param-clicks = キーボードの打鍵音
+audio-effects-level-in = マイク
+audio-effects-level-out = クリーン後
+audio-effects-listen = 試聴
+audio-effects-listen-hint = ヘッドホンを使ってください。マイクが自分の音を拾います
+# Noise suppression's Cleaned row: whether it lets the mic through.
+audio-effects-gate-open = マイクオン
+audio-effects-gate-closed = ミュート中
+# Tips under the noise suppression and voice cleanup controls.
+audio-effects-hint-strength = 声が加工されたように聞こえるなら、下げると部屋の音が少し戻ります。
+audio-effects-hint-threshold = 話していると判断してマイクを開くまでの確かさです。黙った状態で、「クリーン後」が「ミュート中」になるまで上げてください。話し始めが切れるなら下げます。
+audio-effects-hint-grace = 話し終えてからマイクが開いたままの時間です。語尾が切れるなら上げてください。
+audio-effects-hint-cleaned = 灰色の部分が、取り除かれた音です。
 # Example effects the offscreen preview shows when none are saved.
 audio-effects-sample-eq = ヘッドフォン EQ
 audio-effects-sample-mic = マイクのノイズ除去
@@ -2781,7 +2799,6 @@ audio-mixer-outputs = 出力
 audio-mixer-apps = 再生中のアプリ
 audio-mixer-inputs = 入力
 audio-mixer-calls-heading = 通話中
-audio-mixer-default = デフォルト
 audio-mixer-no-tuning = 調整なし
 audio-mixer-tuning-off = { $name }（オフ）
 audio-mixer-used-by = 使用中: { $apps }

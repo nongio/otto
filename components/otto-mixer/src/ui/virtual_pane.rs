@@ -725,6 +725,7 @@ impl Ui {
         if self.pane != Pane::VirtualDevices {
             return None;
         }
+        self.follow_routing_file();
         let renaming = self
             .virtual_form
             .renaming

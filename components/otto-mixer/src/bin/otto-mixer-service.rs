@@ -6,8 +6,10 @@
 //! changes, which is how the otto-mixer window tells it about a new save.
 //! It also makes the virtual devices and effects the file lists, which last
 //! while it runs, and moves the streams on an effect's device onto the
-//! effect. When the file turns AirPlay on it keeps PipeWire's AirPlay
-//! discovery loaded, which makes a sink for every receiver on the network.
+//! effect. An effect turned off is not made, and an effect's node never
+//! stays the default output or input: the default goes to its device. When
+//! the file turns AirPlay on it keeps PipeWire's AirPlay discovery loaded,
+//! which makes a sink for every receiver on the network.
 //! It moves app streams to the output their rule names, lowers other apps
 //! while one records from a microphone and switches the Bluetooth headsets
 //! `[calls]` lists to their headset profile for it.
@@ -22,7 +24,7 @@ use std::time::{Duration, Instant};
 use otto_audio_graph::{AirPlay, AirPlayMissing, Connection, Event, Graph, LinkLifetime, Routing};
 use otto_mixer::app_rules::RuleMover;
 use otto_mixer::calls::{Ducker, HeadsetSwitcher};
-use otto_mixer::effect_streams::{Move, StreamMover};
+use otto_mixer::effect_streams::{defaults_off_effects, Move, StreamMover};
 use otto_mixer::keeper::Keeper;
 use otto_mixer::SERVICE_APP;
 
@@ -72,13 +74,16 @@ fn main() {
     connection.keep_airplay(routing.airplay);
     let mut graph = Graph::new();
     let mut mover = StreamMover::default();
-    mover.set_effects(routing.effects().to_vec(), &graph);
+    mover.set_effects(routing.made_effects(), &graph);
     let mut rules = RuleMover::default();
     let mut ducker = Ducker::default();
     let mut headsets = HeadsetSwitcher::default();
     let mut current = routing.clone();
     let mut keeper = Keeper::new(routing);
     let mut due: Option<Instant> = None;
+    // The defaults last moved off effects, so a refusal is not retried on
+    // every change of the graph.
+    let mut defaults_moved = Vec::new();
     loop {
         let message = match due {
             Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
@@ -118,7 +123,7 @@ fn main() {
                 // rather than to the default.
                 move_streams(
                     &connection,
-                    mover.set_effects(routing.effects().to_vec(), &graph),
+                    mover.set_effects(routing.made_effects(), &graph),
                 );
                 connection.keep_effects(routing.effects().to_vec());
                 connection.keep_airplay(routing.airplay);
@@ -146,6 +151,18 @@ fn main() {
                     connection.set_target(rule_move.stream, rule_move.target.as_deref());
                 }
                 move_streams(&connection, mover.step(&graph));
+                let defaults = defaults_off_effects(&graph, &current);
+                if defaults != defaults_moved {
+                    for (endpoint, device) in &defaults {
+                        tracing::info!(
+                            ?endpoint,
+                            device,
+                            "an effect was the default, moving it to its device"
+                        );
+                        connection.set_default(*endpoint, device);
+                    }
+                    defaults_moved = defaults;
+                }
                 let was_lowering = ducker.is_lowering();
                 for change in ducker.step(&current.calls, &graph) {
                     connection.set_volume(change.node, change.linear);

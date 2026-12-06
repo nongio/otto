@@ -57,6 +57,8 @@ pub(crate) enum Command {
     AirPlay(bool),
     EffectControls(Box<Effect>),
     Dropouts(bool),
+    Levels(Vec<String>),
+    Listen(Option<Box<Effect>>),
     Device(crate::devices::DeviceCommand),
     Mixer(crate::mixer::Command),
 }
@@ -149,6 +151,22 @@ impl Connection {
         self.send(Command::Dropouts(on));
     }
 
+    /// Report the level of exactly the nodes in `nodes`, by `node.name`, as
+    /// [`Event::Level`] while this connection lasts. Each is metered through
+    /// a capture stream, which keeps its node running, so watch only the
+    /// levels on screen and pass an empty list when none are.
+    pub fn watch_levels(&self, nodes: Vec<String>) {
+        self.send(Command::Levels(nodes));
+    }
+
+    /// Play what input effect `effect` makes on the default output, or
+    /// stop with `None`, so a person hears it on their own voice. Use
+    /// headphones: on speakers the microphone hears itself. It stops when
+    /// this program ends.
+    pub fn listen(&self, effect: Option<Effect>) {
+        self.send(Command::Listen(effect.map(Box::new)));
+    }
+
     /// Set `effect`'s controls on its node now, whoever made it, so a change
     /// is heard while it is being made, before the routing file is saved.
     pub fn set_effect_controls(&self, effect: &Effect) {
@@ -231,6 +249,15 @@ fn session(
     {
         emit(Event::AirPlay(status));
     }
+    state
+        .listening
+        .borrow_mut()
+        .sync(&context, wanted.listen.borrow().as_ref());
+    // No node is known yet: each meter opens as its node is announced.
+    state
+        .levels
+        .borrow_mut()
+        .sync(&core, &wanted.levels.borrow(), |_| false, emit);
 
     let pending = core.sync(0).ok();
     let _core_listener = core
@@ -275,6 +302,12 @@ fn session(
                     return;
                 }
                 on_global(&registry, &state, &emit, global);
+                if global.type_ == ObjectType::Node {
+                    let name = global.props.and_then(|p| p.get(*pw::keys::NODE_NAME));
+                    if let (Some(name), Some(core)) = (name, core.upgrade()) {
+                        state.levels.borrow_mut().appeared(&core, name, &emit);
+                    }
+                }
             }
         })
         .global_remove({
@@ -282,7 +315,13 @@ fn session(
             let emit = emit.clone();
             move |id| {
                 state.bound.borrow_mut().remove(&id);
-                state.nodes.borrow_mut().remove(&id);
+                let gone = state.nodes.borrow_mut().remove(&id);
+                if let Some(gone) = gone {
+                    let name = gone.name();
+                    if !state.has_node(name) {
+                        state.levels.borrow_mut().gone(name, &emit);
+                    }
+                }
                 state.port_nodes.borrow_mut().remove(&id);
                 if let Some(ports) = state.links.borrow_mut().remove(&id) {
                     state.owned.borrow_mut().remove(&ports);
@@ -328,6 +367,22 @@ fn session(
                 state.dropouts_wanted.set(on);
                 state.follow_dropouts(&registry, &emit);
             }
+            Command::Levels(nodes) => {
+                *wanted.levels.borrow_mut() = nodes;
+                state.levels.borrow_mut().sync(
+                    &core,
+                    &wanted.levels.borrow(),
+                    |name| state.has_node(name),
+                    &emit,
+                );
+            }
+            Command::Listen(effect) => {
+                *wanted.listen.borrow_mut() = effect.map(|e| *e);
+                state
+                    .listening
+                    .borrow_mut()
+                    .sync(&context, wanted.listen.borrow().as_ref());
+            }
             Command::AirPlay(on) => {
                 wanted.airplay.set(on);
                 if let Some(status) = state.airplay.borrow_mut().sync(&context, on) {
@@ -352,6 +407,8 @@ struct Wanted {
     effects: RefCell<Vec<Effect>>,
     airplay: Cell<bool>,
     dropouts: Cell<bool>,
+    levels: RefCell<Vec<String>>,
+    listen: RefCell<Option<Effect>>,
 }
 
 /// What the thread keeps for one connection.
@@ -384,11 +441,22 @@ pub(crate) struct State {
     profiler_id: Cell<Option<u32>>,
     profiler: RefCell<Option<crate::profiler::Profiler>>,
     dropouts_wanted: Cell<bool>,
+    /// The level meters open on this connection.
+    levels: RefCell<crate::levels::Meters>,
+    /// The effect listened to on this connection.
+    listening: RefCell<crate::effects::Listening>,
 }
 
 impl State {
+    /// Whether a node named `name` is announced.
+    fn has_node(&self, name: &str) -> bool {
+        self.nodes.borrow().values().any(|n| n.name() == name)
+    }
+
     fn clear(&self) {
         *self.profiler.borrow_mut() = None;
+        self.levels.borrow_mut().clear();
+        self.listening.borrow_mut().clear();
         self.airplay.borrow_mut().clear();
         self.effects.borrow_mut().clear();
         self.virtual_devices.borrow_mut().clear();
@@ -671,7 +739,9 @@ fn run_command(
         Command::VirtualDevices(_)
         | Command::Effects(_)
         | Command::AirPlay(_)
-        | Command::Dropouts(_) => {}
+        | Command::Dropouts(_)
+        | Command::Levels(_)
+        | Command::Listen(_) => {}
         Command::EffectControls(effect) => {
             if !crate::effects::set_controls(state, &effect) {
                 tracing::debug!(id = effect.id, "the effect's node is not there to set");

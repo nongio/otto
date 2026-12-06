@@ -255,6 +255,11 @@ pub enum Event {
     /// [`Connection::keep_airplay`](crate::Connection::keep_airplay), or
     /// unable to work.
     AirPlay(crate::airplay::AirPlay),
+    /// The node called `node` peaks at `peak` (linear, 1.0 full scale),
+    /// as a meter shows it: reported to a connection that watches its level
+    /// with [`Connection::watch_levels`](crate::Connection::watch_levels),
+    /// with 0.0 once it is silent or no longer watched.
+    Level { node: String, peak: f32 },
 }
 
 /// The graph as last reported, keyed by global id.
@@ -272,6 +277,8 @@ pub struct Graph {
     airplay: crate::airplay::AirPlay,
     /// Each driver's dropout count and name, by node id.
     dropouts: BTreeMap<u32, (String, u32)>,
+    /// The level of each node watched, by `node.name`.
+    levels: BTreeMap<String, f32>,
 }
 
 impl Graph {
@@ -336,6 +343,13 @@ impl Graph {
                 self.dropouts.insert(driver, (name, count));
             }
             Event::AirPlay(airplay) => self.airplay = airplay,
+            Event::Level { node, peak } => {
+                if peak > 0.0 {
+                    self.levels.insert(node, peak);
+                } else {
+                    self.levels.remove(&node);
+                }
+            }
         }
     }
 
@@ -347,6 +361,7 @@ impl Graph {
         self.settings.clear();
         self.devices.clear();
         self.dropouts.clear();
+        self.levels.clear();
         self.mixer = crate::mixer::Mixer::default();
         self.airplay = crate::airplay::AirPlay::Off;
         self.synced = false;
@@ -466,6 +481,13 @@ impl Graph {
         self.dropouts
             .iter()
             .map(|(id, (name, count))| (*id, name.as_str(), *count))
+    }
+
+    /// The level of the node called `name`, linear with 1.0 full scale, on
+    /// a connection that watches it; 0.0 when silent or not watched.
+    #[must_use]
+    pub fn level(&self, name: &str) -> f32 {
+        self.levels.get(name).copied().unwrap_or(0.0)
     }
 
     /// Every device, by id.

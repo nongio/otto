@@ -1,5 +1,6 @@
-//! Effects: equalisers, limiters, compressors, noise suppression and speaker
-//! correction the service hosts as PipeWire filter chains.
+//! Effects: equalisers, limiters, compressors, noise suppression, voice
+//! cleanup and speaker correction the service hosts as PipeWire filter
+//! chains, voice cleanup as PipeWire's echo canceller.
 //!
 //! An effect sits on a device. An **output** effect is a sink apps play into,
 //! whose processed sound plays on its device; an **input** effect records
@@ -27,9 +28,10 @@
 //!
 //! The service makes each with `libpipewire-module-filter-chain`, loaded into
 //! its own context (see `chain.rs` for the graph and `made.rs` for the
-//! thread). Every value a person edits, On included, is a control of the
-//! chain and is changed live through the filter node's `Props`; only a new
-//! kind, side, device, name or impulse response makes the chain again.
+//! thread). Every value a person edits is a control of the chain and is
+//! changed live through the filter node's `Props`; only a new kind, side,
+//! device, name or impulse response makes the chain again. An effect turned
+//! off is not made at all (see [`Routing::made_effects`](crate::Routing::made_effects)).
 //!
 //! A speaker correction keeps its impulse response by file name, in
 //! `$XDG_DATA_HOME/otto/audio/impulses/` (see `impulse.rs`):
@@ -56,23 +58,28 @@ mod biquad;
 mod chain;
 mod easyeffects;
 mod impulse;
+mod listen;
 mod made;
+mod placement;
+mod plugins;
+mod voice;
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::model::Node;
-use crate::routing::Routing;
 
 pub use autoeq::{parse_autoeq, AutoEq, AutoEqError};
 pub use biquad::{response_db, Coefficients};
-pub use chain::{support, Support};
 pub use easyeffects::{
     find_kernel, parse_easyeffects, EasyEffects, EasyEffectsError, EasyEffectsLimiter,
 };
 pub use impulse::{import_impulse, impulses_dir, ImpulseError, MAX_IMPULSE_BYTES};
+pub(crate) use listen::Listening;
 pub(crate) use made::{set_controls, Made};
+pub(crate) use placement::made_effects;
+pub use plugins::{support, Support};
 
 /// What every effect's node names start with.
 pub const EFFECT_PREFIX: &str = "otto-effect.";
@@ -112,17 +119,28 @@ pub enum EffectKind {
     /// high-pass: the tuning a laptop's maker ships for its speakers, or a
     /// room correction.
     SpeakerCorrection,
+    /// WebRTC's voice processing on a microphone: takes out what the
+    /// speakers play, and as its switches say, steady noise, rumble and
+    /// uneven loudness.
+    VoiceCleanup,
 }
 
 impl EffectKind {
     /// Every kind, in the order they are offered.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Equaliser,
         Self::Limiter,
         Self::Compressor,
         Self::NoiseSuppression,
+        Self::VoiceCleanup,
         Self::SpeakerCorrection,
     ];
+
+    /// Whether it only makes sense on a microphone.
+    #[must_use]
+    pub fn input_only(self) -> bool {
+        matches!(self, Self::NoiseSuppression | Self::VoiceCleanup)
+    }
 
     /// The parameters this kind has besides On; an equaliser's are its
     /// bands and preamp instead.
@@ -130,10 +148,11 @@ impl EffectKind {
     pub fn params(self) -> &'static [ParamSpec] {
         match self {
             Self::Equaliser => &[],
-            Self::Limiter => &chain::LIMITER_PARAMS,
-            Self::Compressor => &chain::COMPRESSOR_PARAMS,
-            Self::NoiseSuppression => &chain::NOISE_PARAMS,
-            Self::SpeakerCorrection => &chain::SPEAKER_PARAMS,
+            Self::Limiter => &plugins::LIMITER_PARAMS,
+            Self::Compressor => &plugins::COMPRESSOR_PARAMS,
+            Self::NoiseSuppression => &plugins::NOISE_PARAMS,
+            Self::SpeakerCorrection => &plugins::SPEAKER_PARAMS,
+            Self::VoiceCleanup => &voice::VOICE_PARAMS,
         }
     }
 }
@@ -158,9 +177,12 @@ pub enum Unit {
     Ratio,
     Percent,
     Hertz,
+    /// On (1) or off (0), shown as a switch.
+    Switch,
 }
 
-/// One parameter of a limiter, compressor or noise suppressor.
+/// One parameter of a limiter, compressor, noise suppressor or voice
+/// cleanup.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ParamSpec {
     /// What the routing file calls it.
@@ -271,7 +293,8 @@ pub struct Effect {
     /// The `node.name` of the device it sits on: a sink for an output
     /// effect, a source for an input one, or another effect's node.
     pub device: String,
-    /// Off passes sound through unchanged.
+    /// Off keeps every setting, but nothing is made for it: the sound
+    /// passes between its device and the apps as if it were not there.
     #[serde(default = "yes")]
     pub enabled: bool,
     /// An equaliser's gain before its bands, in dB.
@@ -351,9 +374,19 @@ impl Effect {
             .clamp(spec.min, spec.max)
     }
 
+    /// Whether switch parameter `spec` is on.
+    #[must_use]
+    pub fn switch(&self, spec: &ParamSpec) -> bool {
+        self.param(spec) >= 0.5
+    }
+
     /// What makes the chain itself; a change to any of it makes the chain
-    /// again, while everything else is changed live.
+    /// again, while everything else is changed live. A voice cleanup has no
+    /// live controls, so any change makes it again.
     pub(crate) fn same_chain(&self, other: &Self) -> bool {
+        if self.kind == EffectKind::VoiceCleanup && self != other {
+            return false;
+        }
         self.id == other.id
             && self.name == other.name
             && self.kind == other.kind
@@ -407,381 +440,5 @@ impl Effect {
     }
 }
 
-impl Routing {
-    /// The effects, in the order they were added.
-    #[must_use]
-    pub fn effects(&self) -> &[Effect] {
-        &self.effects
-    }
-
-    /// The effect `id`.
-    #[must_use]
-    pub fn effect(&self, id: &str) -> Option<&Effect> {
-        self.effects.iter().find(|e| e.id == id)
-    }
-
-    /// Change the effect `id` with `change`; the bands and values are kept
-    /// in range afterwards. `false` when there is none or nothing changed.
-    pub fn update_effect(&mut self, id: &str, change: impl FnOnce(&mut Effect)) -> bool {
-        let Some(effect) = self.effects.iter_mut().find(|e| e.id == id) else {
-            return false;
-        };
-        let before = effect.clone();
-        change(effect);
-        effect.bands.truncate(MAX_BANDS);
-        for band in &mut effect.bands {
-            *band = band.clamped();
-        }
-        effect.preamp = finite_or(effect.preamp, 0.0).clamp(-MAX_GAIN, MAX_GAIN);
-        *effect != before
-    }
-
-    /// Add an effect of `kind` on `device`, called `name`; returns its id. A
-    /// new equaliser starts flat.
-    pub fn add_effect(
-        &mut self,
-        name: &str,
-        kind: EffectKind,
-        side: EffectSide,
-        device: &str,
-    ) -> String {
-        let taken: Vec<&str> = self.effects.iter().map(|e| e.id.as_str()).collect();
-        let id = crate::virtual_devices::id_for(name, &taken);
-        let bands = if kind == EffectKind::Equaliser {
-            flat_bands()
-        } else {
-            Vec::new()
-        };
-        self.effects.push(Effect {
-            id: id.clone(),
-            name: name.trim().to_string(),
-            kind,
-            side,
-            device: device.to_string(),
-            enabled: true,
-            preamp: 0.0,
-            bands,
-            preset: None,
-            params: BTreeMap::new(),
-            impulse: None,
-            highpass: false,
-        });
-        id
-    }
-
-    /// Add an effect of `kind`, called `name`, after the effect `id` as the
-    /// sound flows: it sits on `id`'s device and `id` moves onto it. Returns
-    /// its id, or `None` when there is no effect `id`.
-    pub fn add_effect_after(&mut self, id: &str, name: &str, kind: EffectKind) -> Option<String> {
-        let (side, device) = {
-            let effect = self.effect(id)?;
-            (effect.side, effect.device.clone())
-        };
-        let added = self.add_effect(name, kind, side, &device);
-        let node = self.effect(&added)?.node_name();
-        self.update_effect(id, |e| e.device = node);
-        Some(added)
-    }
-
-    /// The node an app plays to for its sound to reach `device` through the
-    /// output effects on it: the effect at the top of its chain, or the
-    /// device itself when none sits on it.
-    #[must_use]
-    pub fn output_entry(&self, device: &str) -> String {
-        let chain = self.output_chain(device);
-        chain
-            .first()
-            .map_or_else(|| device.to_string(), |e| e.node_name())
-    }
-
-    /// The output effects sound passes on its way to `device`, from the
-    /// apps' end to the device's.
-    #[must_use]
-    pub fn output_chain(&self, device: &str) -> Vec<&Effect> {
-        let mut chain: Vec<&Effect> = Vec::new();
-        let mut at = device.to_string();
-        // Bounded, so a hand-edited file that loops cannot hang anyone.
-        for _ in 0..8 {
-            let Some(effect) = self
-                .effects
-                .iter()
-                .find(|e| e.side == EffectSide::Output && e.device == at && !chain.contains(e))
-            else {
-                break;
-            };
-            at = effect.node_name();
-            chain.push(effect);
-        }
-        chain.reverse();
-        chain
-    }
-
-    /// Move the effect `id` onto `device`, right before it: what sat on the
-    /// effect moves onto where the effect was, and what sat on `device`
-    /// moves onto the effect. An empty `device` takes the effect out of its
-    /// chain and keeps it unmade. `false` when there is no effect `id` or it
-    /// is there already.
-    pub fn move_effect(&mut self, id: &str, device: &str) -> bool {
-        let Some(moved) = self.effect(id).cloned() else {
-            return false;
-        };
-        if moved.device == device {
-            return false;
-        }
-        let node = moved.node_name();
-        for effect in &mut self.effects {
-            if effect.id != id && effect.device == node {
-                effect.device.clone_from(&moved.device);
-            }
-        }
-        if !device.is_empty() {
-            for effect in &mut self.effects {
-                if effect.id != id && effect.side == moved.side && effect.device == device {
-                    effect.device.clone_from(&node);
-                }
-            }
-        }
-        self.update_effect(id, |e| e.device = device.to_string())
-    }
-
-    /// Remove the effect `id`. An effect that sat on it moves onto the
-    /// device it sat on, so a chain stays whole. `false` when there is none.
-    pub fn remove_effect(&mut self, id: &str) -> bool {
-        let Some(at) = self.effects.iter().position(|e| e.id == id) else {
-            return false;
-        };
-        let removed = self.effects.remove(at);
-        let node = removed.node_name();
-        for effect in &mut self.effects {
-            if effect.device == node {
-                effect.device.clone_from(&removed.device);
-            }
-        }
-        true
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_new_equaliser_starts_flat_and_others_have_no_bands() {
-        let mut routing = Routing::default();
-        let eq = routing.add_effect(
-            "Headphone EQ",
-            EffectKind::Equaliser,
-            EffectSide::Output,
-            "hp",
-        );
-        let lim = routing.add_effect("Limiter", EffectKind::Limiter, EffectSide::Output, "hp");
-        assert_eq!(eq, "headphone-eq");
-        let eq = routing.effect(&eq).unwrap();
-        assert_eq!(eq.bands, flat_bands());
-        assert_eq!(eq.node_name(), "otto-effect.headphone-eq");
-        assert_eq!(eq.stream_name(), "otto-effect.headphone-eq.play");
-        assert!(routing.effect(&lim).unwrap().bands.is_empty());
-    }
-
-    #[test]
-    fn removing_an_effect_keeps_the_chain_whole() {
-        let mut routing = Routing::default();
-        let eq = routing.add_effect("EQ", EffectKind::Equaliser, EffectSide::Output, "hp");
-        let node = routing.effect(&eq).unwrap().node_name();
-        let lim = routing.add_effect("Limiter", EffectKind::Limiter, EffectSide::Output, &node);
-        assert!(routing.remove_effect(&eq));
-        assert!(!routing.remove_effect(&eq));
-        assert_eq!(routing.effect(&lim).unwrap().device, "hp");
-    }
-
-    #[test]
-    fn updates_stay_in_range() {
-        let mut routing = Routing::default();
-        let eq = routing.add_effect("EQ", EffectKind::Equaliser, EffectSide::Output, "hp");
-        assert!(routing.update_effect(&eq, |e| {
-            e.bands[0].freq = 1.0;
-            e.bands[0].gain = f32::NAN;
-            e.bands[0].q = 99.0;
-            e.preamp = -100.0;
-            e.bands.extend(std::iter::repeat_n(flat_bands()[1], 20));
-        }));
-        let effect = routing.effect(&eq).unwrap();
-        assert_eq!(effect.bands.len(), MAX_BANDS);
-        assert_eq!(effect.bands[0].freq, MIN_FREQ);
-        assert_eq!(effect.bands[0].gain, 0.0);
-        assert_eq!(effect.bands[0].q, MAX_Q);
-        assert_eq!(effect.preamp, -MAX_GAIN);
-        assert!(!routing.update_effect(&eq, |_| {}));
-        assert!(!routing.update_effect("none", |e| e.enabled = false));
-    }
-
-    #[test]
-    fn missing_params_read_as_their_defaults() {
-        let mut routing = Routing::default();
-        let id = routing.add_effect("C", EffectKind::Compressor, EffectSide::Output, "hp");
-        let spec = EffectKind::Compressor.params()[0];
-        let effect = routing.effect(&id).unwrap();
-        assert_eq!(effect.param(&spec), spec.default);
-        routing.update_effect(&id, |e| {
-            e.params.insert(spec.key.into(), spec.max + 100.0);
-        });
-        assert_eq!(routing.effect(&id).unwrap().param(&spec), spec.max);
-    }
-
-    #[test]
-    fn the_file_keeps_effects_and_old_files_still_read() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("routing.toml");
-        let mut routing = Routing::default();
-        routing.add_virtual("Mix", crate::VirtualKind::Output, 2);
-        let eq = routing.add_effect("EQ", EffectKind::Equaliser, EffectSide::Output, "hp");
-        routing.update_effect(&eq, |e| e.preamp = -3.5);
-        let ns = routing.add_effect(
-            "Mic",
-            EffectKind::NoiseSuppression,
-            EffectSide::Input,
-            "mic",
-        );
-        routing.update_effect(&ns, |e| {
-            e.params.insert("threshold".into(), 80.0);
-            e.enabled = false;
-        });
-        routing.save_to(&path).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("[[effect]]"), "{text}");
-        assert!(text.contains("[[effect.band]]"), "{text}");
-        let back = Routing::load_from(&path).unwrap();
-        assert_eq!(back.effects(), routing.effects());
-
-        let old: Routing = toml::from_str(
-            "version = 1\n[[virtual]]\nid = \"a\"\nname = \"A\"\nkind = \"output\"\n",
-        )
-        .unwrap();
-        assert!(old.effects().is_empty());
-        let bare: Routing = toml::from_str(
-            "[[effect]]\nid = \"l\"\nname = \"L\"\nkind = \"limiter\"\nside = \"output\"\ndevice = \"hp\"\n",
-        )
-        .unwrap();
-        assert!(bare.effects()[0].enabled);
-    }
-
-    #[test]
-    fn a_speaker_correction_keeps_its_impulse_and_high_pass() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("routing.toml");
-        let mut routing = Routing::default();
-        let id = routing.add_effect(
-            "Speakers",
-            EffectKind::SpeakerCorrection,
-            EffectSide::Output,
-            "spk",
-        );
-        assert!(routing.effect(&id).unwrap().impulse.is_none());
-        routing.update_effect(&id, |e| {
-            e.impulse = Some("fw13.irs".into());
-            e.highpass = true;
-            e.params.insert("gain".into(), 6.0);
-            e.params.insert("highpass-freq".into(), 60.0);
-        });
-        routing.save_to(&path).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("kind = \"speaker-correction\""), "{text}");
-        assert!(text.contains("impulse = \"fw13.irs\""), "{text}");
-        assert!(text.contains("highpass = true"), "{text}");
-        assert_eq!(
-            Routing::load_from(&path).unwrap().effects(),
-            routing.effects()
-        );
-
-        // Neither field is written for other kinds, and a file without them
-        // reads with no impulse and the high-pass off.
-        let eq = routing.add_effect("EQ", EffectKind::Equaliser, EffectSide::Output, "hp");
-        let text = toml::to_string(&routing).unwrap();
-        assert_eq!(text.matches("impulse").count(), 1, "{text}");
-        assert!(!routing.effect(&eq).unwrap().highpass);
-        let bare: Routing = toml::from_str(
-            "[[effect]]\nid = \"s\"\nname = \"S\"\nkind = \"speaker-correction\"\nside = \"output\"\ndevice = \"spk\"\n",
-        )
-        .unwrap();
-        assert_eq!(bare.effects()[0].impulse, None);
-        assert!(!bare.effects()[0].highpass);
-    }
-
-    #[test]
-    fn an_absolute_impulse_is_read_where_it_is() {
-        let mut routing = Routing::default();
-        let id = routing.add_effect(
-            "S",
-            EffectKind::SpeakerCorrection,
-            EffectSide::Output,
-            "spk",
-        );
-        routing.update_effect(&id, |e| e.impulse = Some("/srv/ir/room.wav".into()));
-        assert_eq!(
-            routing.effect(&id).unwrap().impulse_path(),
-            Some(std::path::PathBuf::from("/srv/ir/room.wav"))
-        );
-    }
-
-    #[test]
-    fn a_tuning_moves_between_devices_and_its_chains_stay_whole() {
-        let mut routing = Routing::default();
-        let eq = routing.add_effect("EQ", EffectKind::Equaliser, EffectSide::Output, "hp");
-        let lim = routing
-            .add_effect_after(&eq, "Limiter", EffectKind::Limiter)
-            .unwrap();
-        // apps -> EQ -> Limiter -> hp
-        let names = |r: &Routing, d: &str| -> Vec<String> {
-            r.output_chain(d).iter().map(|e| e.id.clone()).collect()
-        };
-        assert_eq!(names(&routing, "hp"), vec![eq.clone(), lim.clone()]);
-        assert_eq!(routing.output_entry("hp"), "otto-effect.eq");
-        assert_eq!(routing.output_entry("spk"), "spk");
-
-        // To the speakers: the limiter stays on the headphones.
-        assert!(routing.move_effect(&eq, "spk"));
-        assert_eq!(names(&routing, "hp"), vec![lim.clone()]);
-        assert_eq!(names(&routing, "spk"), vec![eq.clone()]);
-        assert!(!routing.move_effect(&eq, "spk"));
-
-        // Taken off: kept, but on no device.
-        assert!(routing.move_effect(&eq, ""));
-        assert!(!routing.effect(&eq).unwrap().is_placed());
-        assert!(names(&routing, "spk").is_empty());
-    }
-
-    #[test]
-    fn an_equaliser_s_peak_counts_its_preamp() {
-        let mut routing = Routing::default();
-        let eq = routing.add_effect("EQ", EffectKind::Equaliser, EffectSide::Output, "hp");
-        let peak = |r: &Routing| r.effect(&eq).unwrap().peak_gain_db().unwrap();
-        assert!(peak(&routing).abs() < 0.1);
-        routing.update_effect(&eq, |e| e.bands[2].gain = 6.0);
-        assert!((peak(&routing) - 6.0).abs() < 0.3, "{}", peak(&routing));
-        routing.update_effect(&eq, |e| e.preamp = -6.0);
-        assert!(peak(&routing).abs() < 0.3);
-        let lim = routing.add_effect("L", EffectKind::Limiter, EffectSide::Output, "hp");
-        assert_eq!(routing.effect(&lim).unwrap().peak_gain_db(), None);
-    }
-
-    #[test]
-    fn an_effect_added_after_another_takes_its_place_before_the_device() {
-        let mut routing = Routing::default();
-        let sc = routing.add_effect(
-            "S",
-            EffectKind::SpeakerCorrection,
-            EffectSide::Output,
-            "spk",
-        );
-        let lim = routing
-            .add_effect_after(&sc, "Limiter", EffectKind::Limiter)
-            .unwrap();
-        let lim = routing.effect(&lim).unwrap().clone();
-        assert_eq!(lim.device, "spk");
-        assert_eq!(routing.effect(&sc).unwrap().device, lim.node_name());
-        assert_eq!(
-            routing.add_effect_after("none", "L", EffectKind::Limiter),
-            None
-        );
-    }
-}
+mod tests;

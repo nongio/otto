@@ -290,6 +290,39 @@ if toggle::hit_test(rect, x, y) {
 }
 ```
 
+### Radio
+
+One choice of several, only one of them chosen: a ring, or an accent disc
+with a white dot when chosen. The caller owns which one is selected.
+
+- **Shape:** draw function. `radio::draw(canvas, rect, selected, interaction, theme)`, with `radio::hit_test`.
+- **Types:** `draw`, `hit_test`, `RadioInteraction`, `SIZE`.
+- **Source:** [`radio.rs`](../../components/otto-kit/src/components/radio.rs)
+- **Used by:** otto-mixer.
+
+```rust
+let rect = Rect::from_xywh(0.0, 0.0, radio::SIZE, radio::SIZE);
+radio::draw(canvas, rect, is_default, RadioInteraction::Normal, theme);
+```
+
+### Level meter
+
+How loud a signal is now, as a bar that reads in dBFS from -60 to 0: green,
+yellow from -12 dB, red from -3 dB. The caller passes the level each draw
+and owns how it rises and falls. `draw_against` draws the level over a
+second one, the same signal before processing, in grey, so the grey left
+showing is what the processing took out.
+
+- **Shape:** draw function. `level_meter::draw(canvas, rect, peak, enabled, theme)` and `level_meter::draw_against(canvas, rect, peak, before, theme)`, with `level_meter::fraction`.
+- **Types:** `draw`, `draw_against`, `fraction`, `THICKNESS`, `FLOOR_DB`, `WARM_DB`, `HOT_DB`.
+- **Source:** [`level_meter.rs`](../../components/otto-kit/src/components/level_meter.rs)
+- **Used by:** otto-mixer.
+
+```rust
+let rect = Rect::from_xywh(0.0, 0.0, 200.0, level_meter::THICKNESS);
+level_meter::draw(canvas, rect, graph.level("alsa_input.mic"), true, theme);
+```
+
 ### Slider
 
 ![A slider at 48 percent with its readout](images/otto-kit/slider.png)

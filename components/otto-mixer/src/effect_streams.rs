@@ -8,12 +8,16 @@
 //! relinks it. A stream is moved once per appearance, so a person who moves
 //! it back by hand is not overruled. When an effect is removed, the streams
 //! on it are moved back onto its device.
+//!
+//! An effect's node is never left the default output or input: the default
+//! goes to the device under it ([`defaults_off_effects`]), and its streams
+//! still reach the effect, since they are moved onto it.
 
 // Rust guideline compliant 2026-02-21
 
 use std::collections::{HashMap, HashSet};
 
-use otto_audio_graph::{Effect, EffectSide, Graph, Node, EFFECT_PREFIX};
+use otto_audio_graph::{Effect, EffectSide, Endpoint, Graph, Node, Routing, EFFECT_PREFIX};
 
 /// One stream to move: `stream` (a node id) onto the node called `target`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +103,24 @@ impl StreamMover {
     }
 }
 
+/// The defaults to set because an effect's node is the default output or
+/// input now: for each, the endpoint and the device under the effect, when
+/// that device is in the graph.
+#[must_use]
+pub fn defaults_off_effects(graph: &Graph, routing: &Routing) -> Vec<(Endpoint, String)> {
+    [Endpoint::Output, Endpoint::Input]
+        .into_iter()
+        .filter_map(|endpoint| {
+            let name = graph.default_name(endpoint)?;
+            if !name.starts_with(EFFECT_PREFIX) {
+                return None;
+            }
+            let device = routing.device_under(name)?;
+            node_named(graph, &device).map(|_| (endpoint, device))
+        })
+        .collect()
+}
+
 fn node_named<'a>(graph: &'a Graph, name: &str) -> Option<&'a Node> {
     graph.nodes().find(|n| n.name() == name)
 }
@@ -139,7 +161,7 @@ fn movable(node: &Node, side: EffectSide) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use otto_audio_graph::{EffectKind, Event, Link, NodeState, Routing};
+    use otto_audio_graph::{EffectKind, Event, Link, NodeState};
 
     fn node(id: u32, props: &[(&str, &str)]) -> Event {
         Event::Node(Node {
@@ -263,5 +285,23 @@ mod tests {
             }]
         );
         assert!(mover.step(&graph).is_empty());
+    }
+
+    #[test]
+    fn an_effect_is_never_left_the_default() {
+        let mut graph = graph();
+        let mut routing = Routing::default();
+        routing.add_effect("EQ", EffectKind::Equaliser, EffectSide::Output, "speakers");
+        assert!(defaults_off_effects(&graph, &routing).is_empty());
+        graph.apply(Event::Default {
+            endpoint: Endpoint::Output,
+            name: Some("otto-effect.eq".into()),
+        });
+        assert_eq!(
+            defaults_off_effects(&graph, &routing),
+            [(Endpoint::Output, "speakers".to_string())]
+        );
+        // An effect the routing file does not know is left alone.
+        assert!(defaults_off_effects(&graph, &Routing::default()).is_empty());
     }
 }

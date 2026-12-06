@@ -2764,6 +2764,8 @@ audio-effects-about-equaliser = Формує звук за допомогою д
 audio-effects-about-limiter = Тримає піки нижче стелі, щоб ніщо не звучало гучніше за заданий рівень.
 audio-effects-about-compressor = Вирівнює гучні й тихі фрагменти для рівного звучання.
 audio-effects-about-noise = Прибирає фоновий шум із голосу. Для мікрофонів.
+audio-effects-kind-voice = Очищення голосу
+audio-effects-about-voice = Прибирає те, що грають динаміки, щоб співрозмовники не чули себе, а за вибором ще рівний шум, клацання клавіатури, гул і нерівну гучність. Для мікрофонів.
 audio-effects-kind-speaker = Корекція динаміків
 audio-effects-about-speaker = Налаштовує динаміки за файлом імпульсної характеристики, як це робить виробник ноутбука. Може спершу зрізати низькі частоти.
 # A kind whose plugin is missing, in the new effect form. $package is a
@@ -2855,6 +2857,22 @@ audio-effects-param-makeup = Компенсація підсилення
 audio-effects-param-voice-threshold = Поріг голосу
 # How long sound keeps going through after the voice stops.
 audio-effects-param-grace = Утримання
+audio-effects-param-strength = Сила
+audio-effects-param-rumble = Прибрати гул
+audio-effects-param-auto-gain = Вирівнювати гучність
+audio-effects-param-clicks = Клацання клавіатури
+audio-effects-level-in = Мікрофон
+audio-effects-level-out = Очищений
+audio-effects-listen = Прослухати
+audio-effects-listen-hint = Надягніть навушники, інакше мікрофон чутиме сам себе
+# Noise suppression's Cleaned row: whether it lets the mic through.
+audio-effects-gate-open = Мікрофон відкритий
+audio-effects-gate-closed = Вимкнено
+# Tips under the noise suppression and voice cleanup controls.
+audio-effects-hint-strength = Зменште, щоб повернути трохи звуку кімнати, якщо голос звучить надто обробленим.
+audio-effects-hint-threshold = Наскільки він має бути впевнений, що ви говорите, перш ніж відкрити мікрофон. Помовчіть і піднімайте його, доки біля «Очищений» не з'явиться «Вимкнено»; опустіть, якщо обрізаються перші слова.
+audio-effects-hint-grace = Скільки мікрофон лишається відкритим після того, як ви замовкли. Збільште, якщо обрізаються кінці слів.
+audio-effects-hint-cleaned = Сіра частина — це прибраний звук.
 # Example effects the offscreen preview shows when none are saved.
 audio-effects-sample-eq = EQ для навушників
 audio-effects-sample-mic = Очищення мікрофона
@@ -2912,7 +2930,6 @@ audio-mixer-outputs = Виходи
 audio-mixer-apps = Застосунки, що грають
 audio-mixer-inputs = Входи
 audio-mixer-calls-heading = Під час дзвінків
-audio-mixer-default = Типовий
 audio-mixer-no-tuning = Без налаштування
 audio-mixer-tuning-off = { $name } (вимк.)
 audio-mixer-used-by = Використовують: { $apps }

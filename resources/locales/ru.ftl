@@ -2769,6 +2769,8 @@ audio-effects-about-equaliser = Формирует звук с помощью д
 audio-effects-about-limiter = Держит пики ниже потолка, чтобы ничто не звучало громче заданного уровня.
 audio-effects-about-compressor = Выравнивает громкие и тихие фрагменты для ровного звучания.
 audio-effects-about-noise = Убирает фоновый шум из голоса. Для микрофонов.
+audio-effects-kind-voice = Очистка голоса
+audio-effects-about-voice = Убирает то, что играют динамики, чтобы собеседники не слышали себя, а по выбору ещё ровный шум, щелчки клавиатуры, гул и неровную громкость. Для микрофонов.
 audio-effects-kind-speaker = Коррекция динамиков
 audio-effects-about-speaker = Настраивает динамики по файлу импульсной характеристики, как это делает производитель ноутбука. Может сначала срезать низкие частоты.
 # A kind whose plugin is missing, in the new effect form. $package is a
@@ -2860,6 +2862,22 @@ audio-effects-param-makeup = Компенсация усиления
 audio-effects-param-voice-threshold = Порог голоса
 # How long sound keeps going through after the voice stops.
 audio-effects-param-grace = Удержание
+audio-effects-param-strength = Сила
+audio-effects-param-rumble = Убрать гул
+audio-effects-param-auto-gain = Выравнивать громкость
+audio-effects-param-clicks = Щелчки клавиатуры
+audio-effects-level-in = Микрофон
+audio-effects-level-out = Очищенный
+audio-effects-listen = Прослушать
+audio-effects-listen-hint = Наденьте наушники, иначе микрофон услышит сам себя
+# Noise suppression's Cleaned row: whether it lets the mic through.
+audio-effects-gate-open = Микрофон открыт
+audio-effects-gate-closed = Заглушён
+# Tips under the noise suppression and voice cleanup controls.
+audio-effects-hint-strength = Уменьшите, чтобы вернуть немного звука комнаты, если голос звучит слишком обработанно.
+audio-effects-hint-threshold = Насколько он должен быть уверен, что вы говорите, прежде чем открыть микрофон. Помолчите и поднимайте его, пока у «Очищенный» не появится «Заглушён»; опустите, если обрезаются первые слова.
+audio-effects-hint-grace = Сколько микрофон остаётся открытым после того, как вы замолчали. Увеличьте, если обрезаются концы слов.
+audio-effects-hint-cleaned = Серая часть — это убранный звук.
 # Example effects the offscreen preview shows when none are saved.
 audio-effects-sample-eq = EQ для наушников
 audio-effects-sample-mic = Очистка микрофона
@@ -2917,7 +2935,6 @@ audio-mixer-outputs = Выходы
 audio-mixer-apps = Играющие приложения
 audio-mixer-inputs = Входы
 audio-mixer-calls-heading = Во время звонков
-audio-mixer-default = По умолчанию
 audio-mixer-no-tuning = Без настройки
 audio-mixer-tuning-off = { $name } (выкл.)
 audio-mixer-used-by = Используют: { $apps }

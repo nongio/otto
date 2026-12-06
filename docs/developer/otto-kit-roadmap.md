@@ -153,6 +153,8 @@ built from them:
 | Grouped list / rows | Done: `components/list/`, with `row_at` |
 | Colour well and picker | Done: `components/color_picker/` |
 | Toggle switch | Done: `components/toggle/`, with `hit_test` and an animated flip |
+| Radio button | Done: `components/radio.rs`, with `hit_test` |
+| Level meter | Done: `components/level_meter.rs`, dBFS bar |
 | Search field | Open: `TextInput` plus field chrome and a clear button |
 
 **Specialised**, each driven by one settings pane:
