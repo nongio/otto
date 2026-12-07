@@ -49,6 +49,8 @@ depends=(
     "polkit"
     "seatd"
     "systemd-libs"
+    # otto-stt links libvulkan; the compositor loads it only when it can.
+    "vulkan-icd-loader"
     "wayland"
     "xorg-xwayland"
 )
@@ -65,7 +67,6 @@ optdepends=(
     "ffmpegthumbnailer: video thumbnails and poster frames in Files and Peek"
     "libvips: HEIC and AVIF photos in Files and Peek"
     "localsearch: file search and the Recent listing in otto-files"
-    "vulkan-icd-loader: the Vulkan renderer"
     "vulkan-intel: the Vulkan renderer on Intel GPUs"
     "vulkan-radeon: the Vulkan renderer on AMD GPUs"
     "ewwii: the desktop widgets in Settings ▸ Appearance"
@@ -122,6 +123,13 @@ package() {
     install -Dm755 target/release/otto-emoji "$pkgdir/usr/bin/otto-emoji"
     install -Dm755 target/release/otto-stash "$pkgdir/usr/bin/otto-stash"
     install -Dm755 target/release/otto-dictate "$pkgdir/usr/bin/otto-dictate"
+    # The dictation service, started by D-Bus on the first dictation; older
+    # tarballs predate it.
+    if [ -f target/release/otto-stt ]; then
+        install -Dm755 target/release/otto-stt "$pkgdir/usr/bin/otto-stt"
+        install -Dm644 components/otto-stt/org.otto.Dictation.service \
+            "$pkgdir/usr/share/dbus-1/services/org.otto.Dictation.service"
+    fi
     install -Dm755 target/release/otto-canvas "$pkgdir/usr/bin/otto-canvas"
     install -Dm755 target/release/otto-peek "$pkgdir/usr/bin/otto-peek"
     install -Dm755 target/release/otto-preview "$pkgdir/usr/bin/otto-preview"

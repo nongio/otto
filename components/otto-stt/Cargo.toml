@@ -23,7 +23,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2 = "0.11"
 strsim.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 toml = { workspace = true, features = ["std", "serde", "parse"] }
 tracing.workspace = true
 transcribe-cpp.workspace = true

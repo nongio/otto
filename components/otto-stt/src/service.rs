@@ -6,7 +6,8 @@
 //! per dictation, and the audio goes to the recogniser's thread
 //! (`worker.rs`), whose events come back as signals. A dictation whose
 //! caller leaves the bus is cancelled, so no client can keep the microphone
-//! open after it is gone.
+//! open after it is gone, and one still listening after [`MAX_LENGTH`] is
+//! stopped, so neither can a client that forgot it.
 //!
 //! The manager also lists the catalogue's models and downloads or removes
 //! them; which one a dictation runs on is `dictation.toml`'s (`choice.rs`).
@@ -37,6 +38,10 @@ use crate::levels::Levels;
 use crate::sounds::{self, Sound};
 use crate::worker::{self, Event, Job};
 
+/// How long a dictation may listen; then it stops as the stop key would.
+/// Longer than anyone dictates in one go, it closes a microphone left on and
+/// bounds how long a model that decodes at the stop works on the recording.
+pub(crate) const MAX_LENGTH: Duration = Duration::from_secs(5 * 60);
 /// How often a download says how far it got.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
@@ -124,16 +129,20 @@ impl Daemon {
         }
     }
 
-    /// Stops listening; the recogniser finishes on what it has.
-    fn stop(&mut self, id: u64) {
-        if let Some(session) = self.sessions.get_mut(&id) {
-            if session.capture.take().is_some() {
-                tracing::info!(id, "dictation stopped");
-                if session.sounds {
-                    sounds::play(Sound::Stop);
-                }
-            }
+    /// Stops listening; the recogniser finishes on what it has. Answers
+    /// whether the dictation was listening.
+    fn stop(&mut self, id: u64) -> bool {
+        let Some(session) = self.sessions.get_mut(&id) else {
+            return false;
+        };
+        if session.capture.take().is_none() {
+            return false;
         }
+        tracing::info!(id, "dictation stopped");
+        if session.sounds {
+            sounds::play(Sound::Stop);
+        }
+        true
     }
 
     fn cancel(&mut self, id: u64) {
@@ -249,6 +258,11 @@ impl Manager {
             );
             daemon.active = Some(id);
             daemon.error.clear();
+            let events = daemon.events.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(MAX_LENGTH).await;
+                let _ = events.send(Event::TooLong { id });
+            });
             (id, job)
         };
         // The session's object is there before the recogniser starts, so a
@@ -510,7 +524,10 @@ impl SessionObject {
 /// Turns one event from the capture or the recogniser into signals.
 async fn on_event(connection: &Connection, daemon: &Mutex<Daemon>, event: Event) -> Result<()> {
     let (id, ended) = match &event {
-        Event::Levels { id, .. } | Event::Words { id, .. } | Event::Silent { id } => (*id, false),
+        Event::Levels { id, .. }
+        | Event::Words { id, .. }
+        | Event::Silent { id }
+        | Event::TooLong { id } => (*id, false),
         Event::Finished { id, .. } | Event::Failed { id, .. } => (*id, true),
     };
     let path = session_path(id);
@@ -521,8 +538,15 @@ async fn on_event(connection: &Connection, daemon: &Mutex<Daemon>, event: Event)
             settled, tentative, ..
         } => SessionObject::words(&emitter, &settled, &tentative).await?,
         Event::Silent { .. } => {
-            lock(daemon).stop(id);
-            notify(connection).await?;
+            if lock(daemon).stop(id) {
+                notify(connection).await?;
+            }
+        }
+        Event::TooLong { .. } => {
+            if lock(daemon).stop(id) {
+                tracing::info!(id, "dictation reached its length limit");
+                notify(connection).await?;
+            }
         }
         Event::Finished { text, .. } => {
             let text = text.unwrap_or_default();

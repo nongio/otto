@@ -35,9 +35,13 @@ depends=(
     "polkit"
     "seatd"
     "systemd-libs"
+    # otto-stt links libvulkan; the compositor loads it only when it can.
+    "vulkan-icd-loader"
     "wayland"
 )
-makedepends=("git" "rust" "libdisplay-info" "clang")
+# cmake, shaderc (glslc), spirv-headers and vulkan-headers build otto-stt's
+# speech recogniser with its Vulkan backend.
+makedepends=("git" "rust" "libdisplay-info" "clang" "cmake" "shaderc" "spirv-headers" "vulkan-headers")
 optdepends=(
     "networkmanager: the network indicator, its menu and the Network pane in Settings"
     "xdg-desktop-portal: desktop integration"
@@ -51,7 +55,6 @@ optdepends=(
     "ffmpegthumbnailer: video thumbnails and poster frames in Files and Peek"
     "libvips: HEIC and AVIF photos in Files and Peek"
     "localsearch: file search and the Recent listing in otto-files"
-    "vulkan-icd-loader: the Vulkan renderer"
     "vulkan-intel: the Vulkan renderer on Intel GPUs"
     "vulkan-radeon: the Vulkan renderer on AMD GPUs"
     "ewwii: the desktop widgets in Settings ▸ Appearance"
@@ -119,7 +122,7 @@ build() {
     cargo build --frozen --release -p otto "${_otto_features[@]}"
     for _pkg in otto-bar otto-islands otto-lock otto-authorize otto-greeter \
             xdg-desktop-portal-otto otto-rdp otto-settings otto-files otto-launcher \
-            otto-emoji otto-stash otto-dictate otto-canvas otto-peek otto-preview otto-media-kit \
+            otto-emoji otto-stash otto-dictate otto-stt otto-canvas otto-peek otto-preview otto-media-kit \
             otto-msg otto-setup otto-search otto-agents otto-mixer otto-system-config; do
         cargo build --frozen --release -p "$_pkg"
     done
@@ -149,6 +152,10 @@ package() {
     install -Dm755 target/release/otto-emoji "$pkgdir/usr/bin/otto-emoji"
     install -Dm755 target/release/otto-stash "$pkgdir/usr/bin/otto-stash"
     install -Dm755 target/release/otto-dictate "$pkgdir/usr/bin/otto-dictate"
+    # The dictation service, started by D-Bus on the first dictation.
+    install -Dm755 target/release/otto-stt "$pkgdir/usr/bin/otto-stt"
+    install -Dm644 components/otto-stt/org.otto.Dictation.service \
+        "$pkgdir/usr/share/dbus-1/services/org.otto.Dictation.service"
     install -Dm755 target/release/otto-canvas "$pkgdir/usr/bin/otto-canvas"
     install -Dm755 target/release/otto-peek "$pkgdir/usr/bin/otto-peek"
     install -Dm755 target/release/otto-preview "$pkgdir/usr/bin/otto-preview"
