@@ -39,6 +39,8 @@ use crate::sounds::{self, Sound};
 use crate::worker::{self, Event, Job};
 
 /// How long a dictation may listen; then it stops as the stop key would.
+/// Longer than anyone dictates in one go, it closes a microphone left on and
+/// bounds how long a model that decodes at the stop works on the recording.
 pub(crate) const MAX_LENGTH: Duration = Duration::from_secs(5 * 60);
 /// How often a download says how far it got.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -127,16 +129,20 @@ impl Daemon {
         }
     }
 
-    /// Stops listening; the recogniser finishes on what it has.
-    fn stop(&mut self, id: u64) {
-        if let Some(session) = self.sessions.get_mut(&id) {
-            if session.capture.take().is_some() {
-                tracing::info!(id, "dictation stopped");
-                if session.sounds {
-                    sounds::play(Sound::Stop);
-                }
-            }
+    /// Stops listening; the recogniser finishes on what it has. Answers
+    /// whether the dictation was listening.
+    fn stop(&mut self, id: u64) -> bool {
+        let Some(session) = self.sessions.get_mut(&id) else {
+            return false;
+        };
+        if session.capture.take().is_none() {
+            return false;
         }
+        tracing::info!(id, "dictation stopped");
+        if session.sounds {
+            sounds::play(Sound::Stop);
+        }
+        true
     }
 
     fn cancel(&mut self, id: u64) {
@@ -532,20 +538,12 @@ async fn on_event(connection: &Connection, daemon: &Mutex<Daemon>, event: Event)
             settled, tentative, ..
         } => SessionObject::words(&emitter, &settled, &tentative).await?,
         Event::Silent { .. } => {
-            lock(daemon).stop(id);
-            notify(connection).await?;
+            if lock(daemon).stop(id) {
+                notify(connection).await?;
+            }
         }
         Event::TooLong { .. } => {
-            let listening = {
-                let mut daemon = lock(daemon);
-                let listening = daemon
-                    .sessions
-                    .get(&id)
-                    .is_some_and(|session| session.capture.is_some());
-                daemon.stop(id);
-                listening
-            };
-            if listening {
+            if lock(daemon).stop(id) {
                 tracing::info!(id, "dictation reached its length limit");
                 notify(connection).await?;
             }
