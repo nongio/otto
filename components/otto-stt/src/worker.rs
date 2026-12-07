@@ -41,6 +41,8 @@ pub(crate) enum Event {
     },
     /// The speaker paused long enough: listening stops.
     Silent { id: u64 },
+    /// The dictation reached [`crate::service::MAX_LENGTH`]: listening stops.
+    TooLong { id: u64 },
     /// The final text, or `None` when the dictation was cancelled.
     Finished { id: u64, text: Option<String> },
     /// The dictation could not run.

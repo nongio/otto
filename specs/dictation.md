@@ -94,7 +94,9 @@ character the dictation typed is removed. The rest of the field is left as it
 was, with the caret where dictation started. The selection removed at the start
 is not restored.
 
-**Long dictation.** A dictation can run for as long as the user speaks. With
+**Long dictation.** A dictation listens for at most five minutes; then it
+stops as the stop key would, and the text so far is kept. This also closes a
+microphone left on with nothing said, or with `stop_after_silence` off. With
 a streaming model words do not come slower as it goes on; any other model
 decodes the whole recording when it stops, which takes longer the longer it
 ran.
