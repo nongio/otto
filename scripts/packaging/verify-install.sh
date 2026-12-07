@@ -33,7 +33,7 @@ check() {
 
 echo "== binaries =="
 for b in otto otto-bar otto-islands otto-lock otto-authorize otto-settings otto-files \
-         otto-launcher otto-emoji otto-stash otto-dictate otto-canvas otto-peek otto-preview otto-media-worker otto-msg otto-setup otto-search otto-greeter otto-rdp otto-agents \
+         otto-launcher otto-emoji otto-stash otto-dictate otto-stt otto-canvas otto-peek otto-preview otto-media-worker otto-msg otto-setup otto-search otto-greeter otto-rdp otto-agents \
          otto-mixer otto-mixer-service; do
     check "/usr/bin/$b" exec
 done
@@ -80,6 +80,9 @@ done
 
 echo "== agent service =="
 check /usr/lib/systemd/user/otto-agents.service
+
+echo "== dictation service =="
+check /usr/share/dbus-1/services/org.otto.Dictation.service
 
 echo "== audio routing service =="
 check /usr/lib/systemd/user/otto-mixer-service.service
@@ -280,7 +283,7 @@ if [[ "${OTTO_SKIP_RUN:-0}" == 1 ]]; then
     echo "  (skipped: locally built package, dependency list is not authoritative)"
 else
 for b in /usr/bin/otto /usr/bin/otto-bar /usr/bin/otto-islands /usr/bin/otto-lock /usr/bin/otto-authorize \
-         /usr/bin/otto-settings /usr/bin/otto-files /usr/bin/otto-launcher /usr/bin/otto-emoji /usr/bin/otto-stash /usr/bin/otto-dictate /usr/bin/otto-canvas /usr/bin/otto-msg /usr/bin/otto-setup /usr/bin/otto-search \
+         /usr/bin/otto-settings /usr/bin/otto-files /usr/bin/otto-launcher /usr/bin/otto-emoji /usr/bin/otto-stash /usr/bin/otto-dictate /usr/bin/otto-stt /usr/bin/otto-canvas /usr/bin/otto-msg /usr/bin/otto-setup /usr/bin/otto-search \
          /usr/bin/otto-peek /usr/bin/otto-preview /usr/bin/otto-media-worker \
          /usr/bin/otto-greeter /usr/bin/otto-rdp /usr/bin/otto-agents \
          /usr/bin/otto-mixer /usr/bin/otto-mixer-service \
@@ -315,7 +318,7 @@ else
 # to prove the install is runnable without a seat, a GPU or a compositor.
 "/usr/bin/otto" --version || { echo "otto --version failed"; fail=1; }
 for b in otto-bar otto-islands otto-lock otto-authorize otto-settings otto-files \
-         otto-launcher otto-emoji otto-stash otto-dictate otto-canvas otto-peek otto-preview otto-media-worker otto-msg otto-setup otto-search otto-greeter otto-rdp otto-agents \
+         otto-launcher otto-emoji otto-stash otto-dictate otto-stt otto-canvas otto-peek otto-preview otto-media-worker otto-msg otto-setup otto-search otto-greeter otto-rdp otto-agents \
          otto-mixer otto-mixer-service; do
     [[ -x "/usr/bin/$b" ]] || continue
     # Not every component parses --version; a component that instead prints

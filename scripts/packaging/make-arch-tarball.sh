@@ -31,7 +31,7 @@ mkdir -p "$outdir"
 outdir=$(cd "$outdir" && pwd)
 
 BINARIES=(otto otto-bar otto-islands otto-lock otto-authorize otto-greeter otto-rdp
-          otto-settings otto-files otto-launcher otto-emoji otto-stash otto-dictate otto-canvas otto-peek otto-preview
+          otto-settings otto-files otto-launcher otto-emoji otto-stash otto-dictate otto-stt otto-canvas otto-peek otto-preview
           otto-media-worker otto-msg otto-setup otto-search otto-agents otto-mixer otto-mixer-service
           otto-system-config xdg-desktop-portal-otto)
 
@@ -94,6 +94,7 @@ for f in otto.portal \
 done
 install -Dm644 components/otto-agents/otto-agents.service "$tmpdir/$PKGDIR/components/otto-agents/otto-agents.service"
 install -Dm644 components/otto-mixer/otto-mixer-service.service "$tmpdir/$PKGDIR/components/otto-mixer/otto-mixer-service.service"
+install -Dm644 components/otto-stt/org.otto.Dictation.service "$tmpdir/$PKGDIR/components/otto-stt/org.otto.Dictation.service"
 install -Dm644 components/otto-lock/otto-lock.pam \
     "$tmpdir/$PKGDIR/components/otto-lock/otto-lock.pam"
 install -Dm644 resources/polkit/org.otto.settings.policy \

@@ -484,7 +484,7 @@ jobs:
       - name: System dependencies
         run: sudo apt-get update; sudo apt-get install -y libdrm-dev libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libpipewire-0.3-dev glslc libvulkan-dev spirv-headers libfreetype-dev libfontconfig-dev libdisplay-info-dev libpixman-1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpam0g-dev libpolkit-agent-1-dev hicolor-icon-theme fonts-dejavu-core
       - name: Build workspace binaries
-        run: cargo build --locked --release -p otto -p otto-bar -p otto-islands -p otto-lock -p otto-authorize -p otto-greeter -p otto-rdp -p xdg-desktop-portal-otto -p otto-settings -p otto-files -p otto-launcher -p otto-emoji -p otto-stash -p otto-dictate -p otto-canvas -p otto-peek -p otto-preview -p otto-media-kit -p otto-msg -p otto-setup -p otto-search -p otto-agents -p otto-mixer -p otto-system-config
+        run: cargo build --locked --release -p otto -p otto-bar -p otto-islands -p otto-lock -p otto-authorize -p otto-greeter -p otto-rdp -p xdg-desktop-portal-otto -p otto-settings -p otto-files -p otto-launcher -p otto-emoji -p otto-stash -p otto-dictate -p otto-stt -p otto-canvas -p otto-peek -p otto-preview -p otto-media-kit -p otto-msg -p otto-setup -p otto-search -p otto-agents -p otto-mixer -p otto-system-config
       - name: Binary sizes
         # Every packaged binary embeds its own copy of the Rust crates it
         # uses (Skia and otto-kit among them), so the sizes are the cost of
@@ -496,7 +496,7 @@ jobs:
             total=0
             for f in otto otto-bar otto-islands otto-lock otto-authorize otto-greeter \
                      otto-rdp xdg-desktop-portal-otto otto-settings otto-files otto-launcher \
-                     otto-emoji otto-stash otto-dictate otto-canvas otto-peek otto-preview otto-media-worker \
+                     otto-emoji otto-stash otto-dictate otto-stt otto-canvas otto-peek otto-preview otto-media-worker \
                      otto-msg otto-setup otto-search otto-agents otto-mixer otto-mixer-service \
                      otto-system-config; do
               bytes=$(stat -c %s "target/release/$f")
@@ -524,6 +524,7 @@ jobs:
             target/release/otto-emoji
             target/release/otto-stash
             target/release/otto-dictate
+            target/release/otto-stt
             target/release/otto-canvas
             target/release/otto-peek
             target/release/otto-preview

@@ -368,6 +368,7 @@ assets = [
     ["target/release/otto-emoji", "usr/bin/", "755"],
     ["target/release/otto-stash", "usr/bin/", "755"],
     ["target/release/otto-dictate", "usr/bin/", "755"],
+    ["target/release/otto-stt", "usr/bin/", "755"],
     ["target/release/otto-canvas", "usr/bin/", "755"],
     ["target/release/otto-peek", "usr/bin/", "755"],
     ["target/release/otto-preview", "usr/bin/", "755"],
@@ -412,6 +413,7 @@ assets = [
     ["components/xdg-desktop-portal-otto/xdg-desktop-portal-otto.service", "usr/lib/systemd/user/", "644"],
     ["components/otto-agents/otto-agents.service", "usr/lib/systemd/user/", "644"],
     ["components/otto-mixer/otto-mixer-service.service", "usr/lib/systemd/user/", "644"],
+    ["components/otto-stt/org.otto.Dictation.service", "usr/share/dbus-1/services/", "644"],
     # The plugin otto-agents hands agents, by directory (see resources/plugins/README.md).
     # Globs keep the path under their fixed prefix; the script is listed apart so it stays executable.
     ["resources/plugins/otto/.claude-plugin/*", "usr/share/otto/plugins/otto/.claude-plugin/", "644"],
@@ -486,6 +488,7 @@ assets = [
     { source = "target/release/otto-emoji", dest = "/usr/bin/otto-emoji", mode = "755" },
     { source = "target/release/otto-stash", dest = "/usr/bin/otto-stash", mode = "755" },
     { source = "target/release/otto-dictate", dest = "/usr/bin/otto-dictate", mode = "755" },
+    { source = "target/release/otto-stt", dest = "/usr/bin/otto-stt", mode = "755" },
     { source = "target/release/otto-canvas", dest = "/usr/bin/otto-canvas", mode = "755" },
     { source = "target/release/otto-peek", dest = "/usr/bin/otto-peek", mode = "755" },
     { source = "target/release/otto-preview", dest = "/usr/bin/otto-preview", mode = "755" },
@@ -549,6 +552,7 @@ assets = [
     { source = "components/xdg-desktop-portal-otto/xdg-desktop-portal-otto.service", dest = "/usr/lib/systemd/user/xdg-desktop-portal-otto.service", mode = "644" },
     { source = "components/otto-agents/otto-agents.service", dest = "/usr/lib/systemd/user/otto-agents.service", mode = "644" },
     { source = "components/otto-mixer/otto-mixer-service.service", dest = "/usr/lib/systemd/user/otto-mixer-service.service", mode = "644" },
+    { source = "components/otto-stt/org.otto.Dictation.service", dest = "/usr/share/dbus-1/services/org.otto.Dictation.service", mode = "644" },
     # The plugin otto-agents hands agents (see resources/plugins/README.md); the script is listed apart so it stays executable.
     { source = "resources/plugins/otto/.claude-plugin/*", dest = "/usr/share/otto/plugins/otto/.claude-plugin/", mode = "644" },
     { source = "resources/plugins/otto/agents/*.md", dest = "/usr/share/otto/plugins/otto/agents/", mode = "644" },
@@ -603,6 +607,8 @@ libinput = "*"
 dbus-libs = "*"
 libseat = "*"
 pipewire-libs = "*"
+# otto-stt links libvulkan.
+vulkan-loader = "*"
 freetype = "*"
 fontconfig = "*"
 pixman = "*"
@@ -641,6 +647,7 @@ depends = [
     "polkit",
     "xorg-xwayland",
     "accountsservice",
+    "vulkan-icd-loader",
 ]
 optdepends = [
     "xdg-desktop-portal: Desktop integration",
@@ -675,6 +682,8 @@ files = [
     ["target/release/otto-emoji", "/usr/bin/otto-emoji", "755"],
     ["target/release/otto-stash", "/usr/bin/otto-stash", "755"],
     ["target/release/otto-dictate", "/usr/bin/otto-dictate", "755"],
+    ["target/release/otto-stt", "/usr/bin/otto-stt", "755"],
+    ["components/otto-stt/org.otto.Dictation.service", "/usr/share/dbus-1/services/org.otto.Dictation.service", "644"],
     ["target/release/otto-canvas", "/usr/bin/otto-canvas", "755"],
     ["target/release/otto-peek", "/usr/bin/otto-peek", "755"],
     ["target/release/otto-preview", "/usr/bin/otto-preview", "755"],
