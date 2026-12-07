@@ -36,6 +36,7 @@ pub mod render;
 #[cfg(feature = "metrics")]
 pub mod render_metrics;
 pub mod sandbox;
+pub mod scheduling;
 pub mod screenshare;
 pub mod session_log;
 pub mod settings;

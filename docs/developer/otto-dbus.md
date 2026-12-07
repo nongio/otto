@@ -29,6 +29,7 @@ The interfaces other software serves:
 |--------|-----------|-----------|-----------|
 | `upower` | `org.freedesktop.UPower`, `org.freedesktop.UPower.Device` | UPower (system bus) | otto-bar (battery), compositor (`OnBattery` for the idle timeouts) |
 | `networkmanager` | `org.freedesktop.NetworkManager` and its device, access point, settings and active-connection interfaces | NetworkManager (system bus) | otto-network |
+| `rtkit` | `org.freedesktop.RealtimeKit1` | rtkit-daemon (system bus) | compositor (realtime scheduling for its thread) |
 | `login1` | `org.freedesktop.login1.Manager` | systemd-logind (system bus) | otto-kit `power` (login and lock screens, the Otto menu, the compositor's lid and power button) |
 | `polkit` | `org.freedesktop.PolicyKit1.Authority` | polkitd (system bus) | compositor, protected settings; otto-network, showing a Wi-Fi password |
 | `portal_settings` | `org.freedesktop.portal.Settings` | xdg-desktop-portal | otto-kit, `portal_settings.rs` |
