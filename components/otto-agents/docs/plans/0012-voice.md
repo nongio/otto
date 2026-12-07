@@ -42,7 +42,8 @@ saying, with the same bars moving to its voice.
   launcher, islands and the service all use. It has no AHP, Wayland or Skia code.
 - **Bars are shared UI.** `BarAnimator` and `draw_bars` move from `otto-islands` into
   otto-kit, so the launcher's field and the islands draw the same bars.
-- **Engines are external.** No speech models are linked into Otto. Whisper runs as a
+- **Engines are external.** *Revised by 0016: otto-stt runs the models
+  in-process, downloaded from Handy's catalogue.* No speech models are linked into Otto. Whisper runs as a
   server (whisper.cpp `whisper-server`, faster-whisper, or any OpenAI-compatible
   endpoint) or as a command. Piper and similar engines run as commands. Models are
   large and change quickly, and linking whisper.cpp would add a long C++ build to
@@ -53,7 +54,9 @@ saying, with the same bars moving to its voice.
   answers whisper.cpp's `/inference` API through a small server
   (`components/otto-dictate/engines/parakeet-server`), because whisper.cpp ships
   none for it, so the `whisper` provider covers both.
-- **Whisper sync, fed from PipeWire.** Whisper is synchronous: a whole clip goes in
+- **Whisper sync, fed from PipeWire.** *Revised by 0016: otto-stt streams
+  with Handy's pipeline and the model commits words, so there are no passes.*
+  Whisper is synchronous: a whole clip goes in
   and text comes out, with no streaming protocol. Live text comes from a loop in
   `otto-voice` (`WhisperSync`) that owns the whole path from the mic to the text:
   - A PipeWire capture stream (16 kHz mono f32) writes into a ring buffer holding the

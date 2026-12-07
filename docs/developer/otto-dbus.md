@@ -17,6 +17,7 @@ declared anywhere else.
 | `screencast` | `org.otto.ScreenCast`, `.Session`, `.Stream` | compositor, `src/screenshare/dbus_service.rs` |
 | `compositor` | `org.otto.Compositor` | compositor, `src/screenshare/dbus_service.rs` ([contract](compositor-dbus-api.md)) |
 | `dialog` | `org.otto.Dialog1` | otto-islands, `src/dbus_service.rs` |
+| `dictation` | `org.otto.Dictation1`, `.Session` | otto-stt, `src/service.rs` |
 | `island` | `org.otto.Island1` | otto-islands, `src/dbus_service.rs` |
 | `file_picker` | `org.otto.FilePicker1` | otto-files, `src/dbus.rs` |
 | `files` | `org.otto.Files1` | otto-files, `src/files_service.rs` |

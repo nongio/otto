@@ -341,6 +341,8 @@ settings-startup-bar = トップバー
 settings-startup-bar-detail = 画面上部のバー
 settings-startup-islands = ダイナミックアイランド
 settings-startup-islands-detail = 通知、アクティビティ、システムダイアログ
+settings-startup-dictate = 音声入力
+settings-startup-dictate-detail = どのテキスト欄でも音声をテキストに
 settings-startup-stash = 収集
 settings-startup-stash-detail = 「質問」で尋ねたいものを集めるカード
 settings-startup-canvas = エージェントパネル
@@ -1835,6 +1837,10 @@ peek-error-timeout = このファイルはプレビューに時間がかかり�
 ## Islands — notification card
 
 islands-music-elsewhere = 別のデバイスで再生中
+islands-dictation = 聞き取り中…
+islands-dictation-sending = 送信中…
+islands-dictation-needs-model = 音声入力にはモデルが必要です
+islands-dictation-needs-model-body = クリックして設定でダウンロード
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is
@@ -2080,28 +2086,31 @@ settings-users-password-missing = アカウントのパスワードを入力し�
 ## 設定 › 音声入力
 
 settings-pane-dictation = 音声入力
-settings-dictation-intro = 話した言葉をこのコンピュータ上で認識し、テキストフィールドに入力します。ランチャーでは Ctrl+D で音声入力でき、ほかのアプリでは otto-dictate toggle に割り当てたショートカットで行えます。
-settings-dictation-engine = エンジン
-settings-dictation-engine-detail = 選ぶとその音声サーバーが起動し、ほかは停止します
-settings-dictation-engine-parakeet = Parakeet
-settings-dictation-engine-whisper = Whisper（英語のみ）
-settings-dictation-engine-crispasr = CrispASR
-settings-dictation-server = 音声サーバー
-settings-dictation-server-checking = 確認中…
-settings-dictation-server-running = 実行中
-settings-dictation-server-stopped = 停止中。起動するまで、音声入力は何も聞き取りません。
-settings-dictation-server-failed = エラーで停止しました。理由は journalctl --user -u { $unit } で確認できます。
-settings-dictation-server-missing = 未インストール。components/otto-dictate/engines/install.sh { $engine } で導入できます。
-settings-dictation-server-unmanaged = 不明：このシステムには systemctl がありません
-settings-dictation-start = 起動
-settings-dictation-restart = 再起動
+settings-dictation-intro = 話した言葉をこのコンピュータ上で認識し、テキストフィールドに入力します。ランチャーでは Ctrl+D、ほかのアプリでは Ctrl+Alt+M で音声入力できます。
+settings-dictation-model = モデル
+settings-dictation-model-missing = { $name } はまだダウンロードされていません（{ $size }）。ダウンロードすると音声入力を始められます。
+settings-dictation-models = モデル
+settings-dictation-models-checking = 確認中…
+settings-dictation-models-unavailable = 音声サービス otto-stt がインストールされていないか、起動しませんでした。
+settings-dictation-download = ダウンロード
+settings-dictation-cancel = キャンセル
+settings-dictation-use = 使用
+settings-dictation-remove = 削除
+settings-dictation-show = 表示
+settings-dictation-hide = 隠す
+settings-dictation-more-models = ほかのモデル（{ $count }）
+settings-dictation-fewer-models = 表示を減らす
+settings-dictation-more-models-detail = ほかの言語向け、またはより大きく正確なモデル。
+settings-dictation-in-use = 使用中
+settings-dictation-downloading = ダウンロード中… { $done } / { $total }
+settings-dictation-download-failed = ダウンロードが完了しませんでした: { $error }
 settings-dictation-language = 言語
 settings-dictation-language-auto = 自動
-settings-dictation-language-detail = 話す言語。Parakeet と CrispASR は自分で判別します。
-settings-dictation-hotwords-boost = 名前の優先度
-settings-dictation-hotwords-boost-detail = フィールドが想定する名前をどれだけ優先するか。6 を超えると、名前の前後の言葉が崩れはじめます。
+settings-dictation-language-detail = 話す言語。複数の言語に対応したモデルは、自動にすると言語を判別します。
+settings-dictation-sounds = サウンド
+settings-dictation-sounds-detail = マイクがオンになるときとオフになるときに音を鳴らします
 settings-dictation-autostart = ログイン時に音声入力を起動
-settings-dictation-autostart-detail = ~/.config/autostart から otto-dictate を起動します。Otto は xdg_autostart がオンのときにこのフォルダを読み込みます
+settings-dictation-autostart-detail = トップバーと同じく、セッションと一緒に otto-dictate を起動します。次回のログインから有効になります
 
 ## Studio — menus and the keyboard shortcuts sheet
 

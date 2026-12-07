@@ -382,14 +382,12 @@ pub enum BarStyle {
     Large,
 }
 
-/// Draw `levels` into `rect` in `colour`.
-pub fn draw_bars(
-    canvas: &Canvas,
-    rect: Rect,
-    levels: &[f32; BAR_COUNT],
-    colour: Color,
-    style: BarStyle,
-) {
+/// Draw `levels`, low band first, into `rect` in `colour`. A style with
+/// fewer bars than `levels` picks every so many.
+pub fn draw_bars(canvas: &Canvas, rect: Rect, levels: &[f32], colour: Color, style: BarStyle) {
+    if levels.is_empty() {
+        return;
+    }
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
     let with_alpha = |a: u8| Color::from_argb(a, colour.r(), colour.g(), colour.b());
@@ -403,7 +401,7 @@ pub fn draw_bars(
             let max_h = rect.height() * 0.5;
             paint.set_color(with_alpha(220));
             for i in 0..count {
-                let level = levels[i * BAR_COUNT / count];
+                let level = levels[i * levels.len() / count];
                 let bar_h = level.clamp(0.1, 1.0) * max_h;
                 let bx = start_x + i as f32 * (bar_w + gap);
                 canvas.draw_rrect(
@@ -423,7 +421,7 @@ pub fn draw_bars(
             let center_y = rect.top + rect.height() / 2.0;
             paint.set_color(with_alpha(220));
             for i in 0..count {
-                let bar_h = levels[i * BAR_COUNT / count].clamp(0.05, 1.0) * rect.height();
+                let bar_h = levels[i * levels.len() / count].clamp(0.05, 1.0) * rect.height();
                 let bx = start_x + i as f32 * (bar_w + gap);
                 canvas.draw_rrect(
                     RRect::new_rect_xy(
@@ -437,7 +435,7 @@ pub fn draw_bars(
         }
         BarStyle::Large => {
             let (bar_w, gap) = (4.0f32, 3.0f32);
-            let total = BAR_COUNT as f32 * bar_w + (BAR_COUNT - 1) as f32 * gap;
+            let total = levels.len() as f32 * bar_w + levels.len().saturating_sub(1) as f32 * gap;
             let start_x = rect.left + (rect.width() - total) / 2.0;
             for (i, level) in levels.iter().enumerate() {
                 let level = level.clamp(0.08, 1.0);

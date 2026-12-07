@@ -68,6 +68,9 @@ pub fn buffer_scale() -> f64 {
 // Drawing: group pill (Compact mode)
 // ---------------------------------------------------------------------------
 
+/// The widest a pill grows for its title.
+const PILL_MAX_W: f32 = 300.0;
+
 /// Compute the width a Compact pill needs for one notification's own title.
 pub fn pill_width(title: &str) -> f32 {
     let pad = 8.0;
@@ -80,7 +83,7 @@ pub fn pill_width(title: &str) -> f32 {
     }
     .font();
     let (title_w, _) = font.measure_str(title, None);
-    (text_x + title_w + pad).clamp(MINI_H, 300.0)
+    (text_x + title_w + pad).clamp(MINI_H, PILL_MAX_W)
 }
 
 /// The ring a live activity wears: the whole circle dim, the fraction done
@@ -368,7 +371,7 @@ pub fn draw_card(canvas: &Canvas, activity: &Activity, w: f32, h: f32) {
 
 // ---------------------------------------------------------------------------
 
-fn draw_app_icon(canvas: &Canvas, icon_name: &str, x: f32, y: f32, size: f32) {
+pub(crate) fn draw_app_icon(canvas: &Canvas, icon_name: &str, x: f32, y: f32, size: f32) {
     if !icon_name.is_empty() {
         // Rasterised in device pixels so it lands 1:1 on a scaled output.
         let scale = canvas.local_to_device_as_3x3().scale_x().abs().max(1.0);

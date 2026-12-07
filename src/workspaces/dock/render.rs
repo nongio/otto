@@ -506,13 +506,16 @@ pub fn setup_label(new_layer: &Layer, label_text: String, position: DockPosition
             },
             // Anchored to the middle of the icon's far edge; the offset below
             // then places the balloon so its arrow tip lands on the icon.
+            // No dock sits at the top, so no label points up.
             inset: match arrow {
-                BalloonArrow::Bottom => taffy::geometry::Rect::<LengthPercentageAuto> {
-                    top: LengthPercentageAuto::Auto,
-                    right: LengthPercentageAuto::Auto,
-                    bottom: LengthPercentageAuto::Auto,
-                    left: LengthPercentageAuto::Percent(0.5),
-                },
+                BalloonArrow::Bottom | BalloonArrow::Top => {
+                    taffy::geometry::Rect::<LengthPercentageAuto> {
+                        top: LengthPercentageAuto::Auto,
+                        right: LengthPercentageAuto::Auto,
+                        bottom: LengthPercentageAuto::Auto,
+                        left: LengthPercentageAuto::Percent(0.5),
+                    }
+                }
                 BalloonArrow::Left => taffy::geometry::Rect::<LengthPercentageAuto> {
                     top: LengthPercentageAuto::Percent(0.5),
                     right: LengthPercentageAuto::Auto,
@@ -539,7 +542,7 @@ pub fn setup_label(new_layer: &Layer, label_text: String, position: DockPosition
         .border_width((otto_kit::theme::Theme::HAIRLINE_WIDTH * scale, None))
         .border_color(theme_colors().hairline)
         .position(match arrow {
-            BalloonArrow::Bottom => Point {
+            BalloonArrow::Bottom | BalloonArrow::Top => Point {
                 x: -label_size_width / 2.0,
                 y: -label_size_height - 5.0 * scale + safe_margin,
             },

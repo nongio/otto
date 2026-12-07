@@ -345,6 +345,8 @@ settings-startup-bar = Barra superiore
 settings-startup-bar-detail = La barra nella parte alta dello schermo
 settings-startup-islands = Isola dinamica
 settings-startup-islands-detail = Notifiche, attività e finestre di sistema
+settings-startup-dictate = Dettatura
+settings-startup-dictate-detail = Dalla voce al testo in qualsiasi campo
 settings-startup-stash = Raccolta
 settings-startup-stash-detail = La scheda che raccoglie ciò che vuoi chiedere in Chiedi
 settings-startup-canvas = Pannello degli agenti
@@ -1878,6 +1880,10 @@ peek-error-timeout = questo file ha richiesto troppo tempo per l’anteprima
 ## Islands — notification card
 
 islands-music-elsewhere = In riproduzione su un altro dispositivo
+islands-dictation = In ascolto…
+islands-dictation-sending = Invio…
+islands-dictation-needs-model = Per dettare serve un modello
+islands-dictation-needs-model-body = Fai clic per scaricarne uno in Impostazioni
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is
@@ -2109,28 +2115,31 @@ settings-users-password-missing = Inserisci una password per l'account
 ## Impostazioni › Dettatura
 
 settings-pane-dictation = Dettatura
-settings-dictation-intro = La voce viene scritta in un campo di testo e riconosciuta su questo computer. Ctrl+D detta nel launcher; nelle altre app lo fa una scorciatoia assegnata a otto-dictate toggle.
-settings-dictation-engine = Motore
-settings-dictation-engine-detail = Sceglierne uno avvia il suo server vocale e ferma gli altri
-settings-dictation-engine-parakeet = Parakeet
-settings-dictation-engine-whisper = Whisper (solo inglese)
-settings-dictation-engine-crispasr = CrispASR
-settings-dictation-server = Server vocale
-settings-dictation-server-checking = Verifica…
-settings-dictation-server-running = Attivo
-settings-dictation-server-stopped = Fermo. La dettatura non sente nulla finché non parte.
-settings-dictation-server-failed = Fermato da un errore. journalctl --user -u { $unit } dice perché.
-settings-dictation-server-missing = Non installato. components/otto-dictate/engines/install.sh { $engine } lo installa.
-settings-dictation-server-unmanaged = Non si sa: questo sistema non ha systemctl
-settings-dictation-start = Avvia
-settings-dictation-restart = Riavvia
+settings-dictation-intro = La voce viene scritta in un campo di testo e riconosciuta su questo computer. Ctrl+D detta nel launcher, Ctrl+Alt+M nelle altre app.
+settings-dictation-model = Modello
+settings-dictation-model-missing = { $name } non è ancora scaricato ({ $size }). Scaricalo per iniziare a dettare.
+settings-dictation-models = Modelli
+settings-dictation-models-checking = Verifica…
+settings-dictation-models-unavailable = Il servizio vocale, otto-stt, non è installato o non si è avviato.
+settings-dictation-download = Scarica
+settings-dictation-cancel = Annulla
+settings-dictation-use = Usa
+settings-dictation-remove = Rimuovi
+settings-dictation-show = Mostra
+settings-dictation-hide = Nascondi
+settings-dictation-more-models = Altri { $count } modelli
+settings-dictation-fewer-models = Meno modelli
+settings-dictation-more-models-detail = Per altre lingue, o più grandi e precisi.
+settings-dictation-in-use = In uso
+settings-dictation-downloading = Download… { $done } di { $total }
+settings-dictation-download-failed = Il download non è terminato: { $error }
 settings-dictation-language = Lingua
 settings-dictation-language-auto = Automatica
-settings-dictation-language-detail = La lingua parlata. Parakeet e CrispASR la riconoscono da soli.
-settings-dictation-hotwords-boost = Rinforzo dei nomi
-settings-dictation-hotwords-boost-detail = Quanto sono favoriti i nomi che un campo si aspetta. Oltre 6, le parole intorno a un nome iniziano a storpiarsi.
+settings-dictation-language-detail = La lingua parlata. I modelli multilingue la riconoscono da soli in Automatica.
+settings-dictation-sounds = Suoni
+settings-dictation-sounds-detail = Un suono quando il microfono si apre e un altro quando si chiude
 settings-dictation-autostart = Avvia la dettatura all'accesso
-settings-dictation-autostart-detail = Avvia otto-dictate da ~/.config/autostart, che Otto legge quando xdg_autostart è attivo
+settings-dictation-autostart-detail = Avvia otto-dictate con la sessione, come la barra in alto. Vale dal prossimo accesso
 
 ## Studio — menus and the keyboard shortcuts sheet
 

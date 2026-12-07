@@ -91,6 +91,7 @@ flowchart BT
     otto_lock[otto-lock]
     otto_authorize[otto-authorize]
     otto_dictate[otto-dictate]
+    otto_stt[otto-stt]
     otto_msg[otto-msg]
     otto_setup[otto-setup]
     otto_agents[otto-agents]
@@ -170,6 +171,8 @@ flowchart BT
   otto_setup --> otto_term_kit
   otto_stash --> otto_kit
   otto_stash --> otto_peek
+  otto_stt --> otto_dbus
+  otto_stt --> otto_foundations
   xdg_desktop_portal_otto --> otto_dbus
   xdg_desktop_portal_otto --> otto_foundations
 ```

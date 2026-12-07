@@ -345,6 +345,8 @@ settings-startup-bar = Barra superior
 settings-startup-bar-detail = A barra no topo da tela
 settings-startup-islands = Ilha dinâmica
 settings-startup-islands-detail = Notificações, atividades e diálogos do sistema
+settings-startup-dictate = Ditado
+settings-startup-dictate-detail = Voz em texto em qualquer campo de texto
 settings-startup-stash = Reserva
 settings-startup-stash-detail = O cartão que reúne o que você quer perguntar em Perguntar
 settings-startup-canvas = Painel de agentes
@@ -1882,6 +1884,10 @@ peek-error-timeout = este arquivo demorou demais para ser visualizado
 ## Islands — notification card
 
 islands-music-elsewhere = Tocando em outro dispositivo
+islands-dictation = Ouvindo…
+islands-dictation-sending = Enviando…
+islands-dictation-needs-model = O ditado precisa de um modelo
+islands-dictation-needs-model-body = Clique para baixar um nos Ajustes
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is
@@ -2113,28 +2119,31 @@ settings-users-password-missing = Digite uma senha para a conta
 ## Ajustes › Ditado
 
 settings-pane-dictation = Ditado
-settings-dictation-intro = A fala é digitada em um campo de texto e reconhecida neste computador. Ctrl+D dita no lançador; em outros apps, um atalho associado a otto-dictate toggle faz isso.
-settings-dictation-engine = Motor
-settings-dictation-engine-detail = Escolher um inicia o servidor de voz dele e para os outros
-settings-dictation-engine-parakeet = Parakeet
-settings-dictation-engine-whisper = Whisper (só inglês)
-settings-dictation-engine-crispasr = CrispASR
-settings-dictation-server = Servidor de voz
-settings-dictation-server-checking = Verificando…
-settings-dictation-server-running = Em execução
-settings-dictation-server-stopped = Parado. O ditado não ouve nada até que ele inicie.
-settings-dictation-server-failed = Parado após um erro. journalctl --user -u { $unit } mostra o motivo.
-settings-dictation-server-missing = Não instalado. components/otto-dictate/engines/install.sh { $engine } faz a instalação.
-settings-dictation-server-unmanaged = Não dá para saber: este sistema não tem systemctl
-settings-dictation-start = Iniciar
-settings-dictation-restart = Reiniciar
+settings-dictation-intro = A fala é digitada em um campo de texto e reconhecida neste computador. Ctrl+D dita no lançador, e Ctrl+Alt+M em outros apps.
+settings-dictation-model = Modelo
+settings-dictation-model-missing = { $name } ainda não foi baixado ({ $size }). Baixe-o para começar a ditar.
+settings-dictation-models = Modelos
+settings-dictation-models-checking = Verificando…
+settings-dictation-models-unavailable = O serviço de voz, otto-stt, não está instalado ou não iniciou.
+settings-dictation-download = Baixar
+settings-dictation-cancel = Cancelar
+settings-dictation-use = Usar
+settings-dictation-remove = Remover
+settings-dictation-show = Mostrar
+settings-dictation-hide = Ocultar
+settings-dictation-more-models = Mais { $count } modelos
+settings-dictation-fewer-models = Menos modelos
+settings-dictation-more-models-detail = Para outros idiomas, ou maiores e mais precisos.
+settings-dictation-in-use = Em uso
+settings-dictation-downloading = Baixando… { $done } de { $total }
+settings-dictation-download-failed = O download não terminou: { $error }
 settings-dictation-language = Idioma
 settings-dictation-language-auto = Automático
-settings-dictation-language-detail = O idioma falado. Parakeet e CrispASR o detectam sozinhos.
-settings-dictation-hotwords-boost = Reforço de nomes
-settings-dictation-hotwords-boost-detail = O quanto os nomes que um campo espera são favorecidos. Acima de 6, as palavras em volta de um nome começam a se deformar.
+settings-dictation-language-detail = O idioma falado. Modelos que entendem vários idiomas o detectam no Automático.
+settings-dictation-sounds = Sons
+settings-dictation-sounds-detail = Um som quando o microfone abre e outro quando fecha
 settings-dictation-autostart = Iniciar o ditado ao entrar
-settings-dictation-autostart-detail = Executa o otto-dictate a partir de ~/.config/autostart, que o Otto lê quando xdg_autostart está ativado
+settings-dictation-autostart-detail = Inicia o otto-dictate com a sessão, como a barra superior. Vale a partir do próximo login
 
 ## Studio — menus and the keyboard shortcuts sheet
 

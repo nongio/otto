@@ -6,9 +6,9 @@
 ## Summary
 
 Speech typed into a text field. While the user speaks, the words heard so far
-appear at the caret and settle into the field as the recogniser becomes sure of
-them. Recognition runs on a local speech server, so audio never leaves the
-machine. An otto-kit app opts in for its own fields; a standalone input method
+appear at the caret and settle into the field as the model commits to them.
+Recognition runs in otto-stt, Otto's speech service on the session bus, so
+audio never leaves the machine. An otto-kit app opts in for its own fields; a standalone input method
 offers the same in any field that supports input methods.
 
 ## Goals
@@ -20,7 +20,7 @@ offers the same in any field that supports input methods.
 - Cancelling leaves the field as it was before dictation started.
 - Names the field expects, such as the launcher's apps, come out spelled as
   those names.
-- Recognition is local, and the engine can be swapped without touching the
+- Recognition is local, and the model can be swapped without touching the
   apps.
 
 ## Non-Goals
@@ -31,8 +31,8 @@ offers the same in any field that supports input methods.
   `org.otto.Settings`. Dictation has a file of its own (see
   [Settings](#settings)).
 - Voice commands. What is said is text, never an instruction to the app.
-- Installing the speech server. Each engine is a user service the user
-  installs; the Settings app only picks, starts and restarts one.
+- Shipping speech models in the packages. They are downloaded on request
+  from the Settings app (see [Models](#models)).
 
 ## Behavior
 
@@ -59,13 +59,14 @@ microphone is the system's default source.
 - The placeholder and any completion hint are hidden, even while the field is
   still empty.
 
-**Settling.** Twice a second, once at least half a second has been heard, what
-was heard is sent for recognition. A word is settled when two passes in a row
-agree on it, ignoring case and punctuation. Settled words are typed into the
-field at the caret, exactly as if typed on the keyboard, and are never taken
-back by later passes. A space is put in front of them when the character before
-the caret is not a space, unless they start with punctuation. Sounds the
-engine marks as non-speech, such as `[BLANK_AUDIO]` or `(music)`, are dropped.
+**Settling.** otto-stt opens the microphone, not the app, and sends back the
+band levels for the equaliser and the words its model commits as you speak.
+Only streaming models commit words while you speak; with any other model the
+words all come when the dictation stops.
+Committed words are settled: they are typed into the field at the caret,
+exactly as if typed on the keyboard, as they arrive. The words after them are
+drawn dimmed. Settled text only grows; a space is put in front of it when the
+character before the caret is not a space, unless it starts with punctuation.
 
 **The noise floor.** Each bar measures its band against the room's background
 level, not against silence. The background level drops at once to anything
@@ -76,18 +77,27 @@ sound starts to show 6 dB above the background and fills a bar at about 46 dB
 above it. Digital silence at the start of a capture does not pull the floor
 down so far that the bars jump to full height when the room's sound arrives.
 
-**Stopping.** When dictation stops, the microphone closes and everything heard
-is recognised once more. The equaliser rests at its minimum height while that
-final pass runs. When it returns, the words not yet settled are typed in, the
-dimmed words and the equaliser disappear, and the ordinary caret comes back.
+**Stopping.** When dictation stops, the microphone closes and otto-stt works
+out the last words. The equaliser rests at its minimum height meanwhile. Its
+final text, cleaned of filler words and stutters, then replaces what was typed
+while listening if the two differ; the dimmed words and the equaliser
+disappear, and the ordinary caret comes back.
+
+**Stopping after a pause.** Once something was said, two seconds without
+speech stop the dictation as the stop key would: otto-stt's voice detector
+decides what is speech, so room noise doesn't keep it going. Nothing stops a
+dictation in which nothing was said yet. A client can pass
+`stop_after_silence` (milliseconds, `u`) to `Start`; 0 turns it off.
 
 **Cancelling.** When dictation is cancelled, the microphone closes and every
 character the dictation typed is removed. The rest of the field is left as it
 was, with the caret where dictation started. The selection removed at the start
 is not restored.
 
-**Long dictation.** A dictation can run for as long as the user speaks. Passes
-do not grow slower as it goes on.
+**Long dictation.** A dictation can run for as long as the user speaks. With
+a streaming model words do not come slower as it goes on; any other model
+decodes the whole recording when it stops, which takes longer the longer it
+ran.
 
 ### Dictation in the launcher
 
@@ -105,7 +115,7 @@ The launcher is the first app with dictation.
   acted on.
 - After Return, the launcher does what Return does with the field as it then
   reads (launch the selected item, or send the request in ask mode), once the
-  final pass has typed the last words in. Cancelling before then also cancels
+  final text is in. Cancelling before then also cancels
   the send.
 - The list refilters whenever dictation types into the field, just as it does
   for typing.
@@ -127,69 +137,67 @@ When the launcher is picking from a list, the titles of the items listed when
 dictation starts are its vocabulary. In ask mode the request is free speech and
 there is no vocabulary.
 
-- The vocabulary is sent with each pass, as a prompt for engines that take one
-  and as hotwords for engines that favour given words while decoding. At most
-  100 names are sent as hotwords, and the prompt is kept to about 200
-  characters of names followed by the end of what has been settled so far.
-- A run of up to four heard words that comes close to a name is written as that
-  name, in both the dimmed and the settled words: "ghost tea" becomes
-  "Ghostty", "fire fox" becomes "Firefox". Leading and trailing punctuation is
-  kept.
-- How close is close depends on the name's length: names of five or six
-  letters and digits allow one edit, longer ones two.
+- The vocabulary goes to otto-stt once, when the dictation starts: at most 100
+  names. otto-stt gives them to a model that takes custom words, and otherwise
+  corrects the final text to them the way Handy does: a heard word close to a
+  name, by spelling or by sound, is written as that name.
 - Names shorter than four letters and digits, or longer than four words, are
   not in the vocabulary, since short names match too much ordinary speech.
-- A word that already spells a name is left alone, case and all: "settings"
-  stays "settings" even when "Settings" is listed.
-
-Without a vocabulary, only the end of what has been settled is sent as the
-prompt, so a pass that starts mid-sentence keeps its context.
+- The words shown while listening are the model's own; the correction applies
+  to the final text.
 
 ### Language
 
 - The language is `language` in `dictation.toml`: an ISO 639-1 code, or
-  `auto` to let the engine detect it.
+  `auto` to let the model detect it.
 - Without one, it is taken from the system locale, the first of `LC_ALL`,
   `LC_MESSAGES`, `LANG` and `LANGUAGE` that names a language:
-  `it_IT.UTF-8` means Italian. When none does (unset, or `C`), the engine
+  `it_IT.UTF-8` means Italian. When none does (unset, or `C`), the model
   detects the language.
 - `OTTO_DICTATE_LANGUAGE` overrides both with an ISO 639-1 code, or `auto`.
-- The language is sent with every pass. Parakeet detects the language itself
-  and ignores it.
+- The language goes to otto-stt when the dictation starts. A model that knows
+  one language, or detects it itself, ignores it.
 
-### Engines
+### Models
 
-Recognition runs on a speech server at `http://127.0.0.1:8080/inference`,
-speaking whisper.cpp's server API. `url` in `dictation.toml`, or
-`OTTO_DICTATE_URL`, points elsewhere. Three engines can serve it, each as a
-user service, `otto-stt-<engine>.service`; one runs at a time, and starting
-one stops the others.
+Recognition runs in otto-stt (`org.otto.Dictation1` on the session bus),
+started by D-Bus activation on the first dictation. Its models are Handy's
+curated catalogue, each at the quantisation the catalogue declares. They are downloaded from the Settings
+app's Dictation pane into `$XDG_DATA_HOME/otto/speech/`, with the Silero voice
+activity detector they all need, and checked against the catalogue's size and
+SHA-256 before use.
 
-| Engine | Languages | Notes |
-|---|---|---|
-| Parakeet (the default) | 25 European, detected | Ignores the language, prompt and hotwords |
-| Whisper | English | Uses the prompt |
-| CrispASR, serving Parakeet | 25 European, detected | Uses the hotwords |
+- `model` in `dictation.toml` names the catalogue id to use. otto-stt reads it
+  at each `Start`, so a change applies to the next dictation.
+- Without `model`, the recommended model is the first in Handy's order that
+  hears the language (`language` in the file, else the locale's
+  `LC_ALL`/`LC_MESSAGES`/`LANG`) and is at most 1 GB to download: Parakeet
+  Unified English 0.6B (Handy's default) for English or an unknown language,
+  Nemotron Streaming 3.5 for the European and Asian languages Otto has a
+  catalogue for. otto-stt uses it when it is downloaded, else the first
+  downloaded model in Handy's order, so the first download works without
+  being picked too. The `Model` property says which, and changes when a
+  download finishes or a model is removed.
+- A dictation whose model isn't downloaded fails at once, with the reason in
+  otto-stt's `Error` ("X isn't downloaded"), and otto-stt emits
+  `ModelMissing(id)` with the model it would have run on. Downloading that id
+  also fetches the voice activity detector when it is missing. The island
+  shows a card for it (see below).
+- Cancelling drops the text and closes the microphone. If the app leaves the
+  bus, otto-stt cancels its dictation.
+- While otto-stt listens, whichever app asked, the top bar's sound indicator
+  is a red microphone, as for any app recording, and its menu has Stop
+  Dictation and Dictation Settings…. An app with nowhere to show
+  the words passes `island` to `Start`, and the island then shows the app's
+  icon, the words and the bars; clicking it stops the dictation too (see the
+  top bar and dynamic island specs).
 
-`hotwords_boost` in `dictation.toml`, or `OTTO_DICTATE_HOTWORDS_BOOST`, sets
-how strongly hotwords are favoured (default 4).
-
-**When the engine is unreachable.** A pass that cannot reach the server, gets
-an error back, or gets an answer with no timed words counts as a pass that
-heard nothing. Nothing is shown to the user:
-
-- While listening, the equaliser still moves, but no words appear, dimmed or
-  settled.
-- On stopping, the final pass fails the same way, dictation ends and the field
-  keeps whatever had already been typed.
-- A pass that gets no answer is given up after 20 seconds. No new pass is sent
-  while one is outstanding, so with a server that hangs, words come at most
-  once every 20 seconds and stopping can take that long to finish.
-- In the launcher, Return still acts once the final pass is given up, on the
-  field as it then reads.
-
-When the microphone cannot be opened, the bars stay at rest, no pass is sent,
-and stopping ends dictation with nothing typed.
+**When otto-stt fails.** When otto-stt can't be reached, has no model, or the
+dictation fails, dictation ends and the field keeps whatever had already been
+typed. Without a model, the island shows "Dictation needs a model" for eight
+seconds, and a click on it opens Settings ▸ Dictation (`otto-settings --pane
+microphone`), where the Model row downloads it in one press. Otherwise
+nothing else is shown; otto-stt's `Error` says why.
 
 ### Settings
 
@@ -197,44 +205,53 @@ Dictation's settings are a file of its own,
 `$XDG_CONFIG_HOME/otto/dictation.toml`:
 
 ```toml
-engine = "parakeet"        # parakeet | whisper | crispasr
-language = "auto"          # auto, or an ISO 639-1 code
-hotwords_boost = 4.0
-url = "http://127.0.0.1:8080/inference"
+model = "parakeet-unified-en-0.6b"   # a catalogue id
+language = "auto"                    # auto, or an ISO 639-1 code
+sounds = true                        # a sound as the microphone opens and closes
 ```
 
-- Every key is optional. Each value comes from the first of these that sets
-  it: the environment (`OTTO_DICTATE_URL`, `OTTO_DICTATE_LANGUAGE`,
-  `OTTO_DICTATE_HOTWORDS_BOOST`), then `dictation.toml`, then the defaults
-  above, with the language from the system locale.
-- The file is read as each dictation starts, in the launcher and in
-  otto-dictate alike, so a change applies to the next dictation without
-  restarting anything.
+- Every key is optional. `OTTO_DICTATE_LANGUAGE` overrides `language`; without
+  either, the language comes from the system locale. Without `model`, otto-stt
+  uses the recommended model, or a downloaded one (see [Models](#models)). `sounds` is off unless set: then otto-stt plays Handy's
+  marimba sounds (bundled) as the microphone opens, and as it closes on a stop
+  or a pause. A cancel closes it silently.
+- The file is read as each dictation starts, by otto-stt and the apps alike,
+  so a change applies to the next dictation without restarting anything.
 - A file that does not parse, or a key of the wrong type, sets nothing.
-- `engine` records which engine's service serves the endpoint. Every engine
-  is spoken to the same way, so the apps do not use it; the Settings app does.
+- Keys from earlier versions (`engine`, `url`, `hotwords_boost`) are ignored.
 
-The Settings app's Dictation pane writes the file and switches the engine's
-service (see [settings-app.md](./settings-app.md#dictation)).
+The Settings app's Dictation pane writes the file and downloads and removes
+models (see [settings-app.md](./settings-app.md#dictation)).
 
 ### The otto-dictate input method
 
 otto-dictate brings dictation to any field whose app supports input methods.
-It runs for the whole session, started from autostart, as the seat's input
-method.
+It runs for the whole session as the seat's input method, started from
+`[[exec_once]]` like the top bar; Settings switches that entry from the
+Dictation pane or the Start at login list.
 
 - `otto-dictate toggle` starts dictating into the focused text field, and
-  stops it again. No key is bound to it by default; the user binds a shortcut
-  in Otto to that command.
+  stops it again. The shipped configuration binds it to Ctrl+Alt+m.
 - The toggle travels over `otto-dictate.sock` in the user's runtime directory
   (`$XDG_RUNTIME_DIR`, else `/run/user/<uid>`). There is no `/tmp` fallback:
   without a runtime directory otto-dictate exits with an error. Each
   connection gets one second to send one line (`toggle`); a client that stays
   silent is dropped instead of blocking the next.
 - With no text field focused, toggle does nothing.
+- `otto-dictate ask` dictates a request to Ask, and stops it again; the
+  shipped configuration binds it to Ctrl+Alt+Shift+m. It needs no field and
+  needs no keys of its own: the island shows the words, and when the dictation
+  stops it shows what was said for two seconds, then starts an Ask session
+  with it (`otto-launcher --ask --send`). Meanwhile the island holds the
+  keyboard: Escape or its cancel button drops the request, Enter or a click
+  sends it at once. The app given to otto-stt is `org.otto.Ask`.
+- When the focused field has no caret Otto knows the place of
+  (`otto_text_cursor_v1` says `unavailable`, as for most terminals), there is
+  no balloon: the island shows the words, and the keys work as below.
 - While listening, a balloon under the caret shows an equaliser and the words
   heard so far, settled words bright and the rest dimmed. It grows to three
-  lines, then shows the latest.
+  lines, then shows the latest. It is the dock label's balloon, arrow up at
+  the caret, in the label's material, following the light or dark scheme.
 - The field is not touched while listening. When dictation stops, the whole
   text goes into the field at once, with a space in front when the character
   before the caret is not a space.
@@ -249,18 +266,29 @@ method.
     not stop it.
 - When the field loses focus while listening, the dictation is dropped and
   nothing is typed.
-- When another input method already holds the seat, otto-dictate asks again
-  every three seconds, so it takes over once the other one goes.
+- The seat has one input method, and one set up for typing keeps it:
+  otto-dictate doesn't take the seat when `GTK_IM_MODULE`, `QT_IM_MODULE`,
+  `XMODIFIERS`, `SDL_IM_MODULE` or `INPUT_METHOD` names IBus, fcitx or
+  another known input method, and it gives the seat up for good when another
+  input method asks for it later. Dictation in apps is then off;
+  `otto-dictate ask` still works, as it needs no field.
 - It has no vocabulary: no names are sent and nothing is corrected. Language
-  and engine are chosen as above.
+  and model are chosen as above.
+- The balloon shows the words otto-stt's model committed, bright, and the
+  rest dimmed, and the equaliser follows otto-stt's levels. The app
+  given to otto-stt is the one with the focused window when the dictation
+  starts, as the compositor's tree reports it, so `ActiveApp` names the app
+  being typed into.
+  - On stopping, otto-stt's final text is what goes into the field.
+  - Backspace drops what the model last committed. Once it has, the field gets
+    what is left in the balloon and whatever the final text adds after the
+    committed words, rather than the final text whole.
+  - When the dictation fails, the committed words still go into the field.
 
 ## Constraints & Edge Cases
 
-- Recognition never blocks the app. A slow or hung engine delays words, never
-  typing, drawing or input.
-- A pass that returns after a later buffer has replaced its audio is dropped,
-  so stopping never types words from a stale pass.
-- A word the engine repeats across a cut in the audio is not typed twice.
+- Recognition never blocks the app. A slow or hung otto-stt delays words,
+  never typing, drawing or input.
 - The dimmed words and the equaliser take room at the caret without becoming
   part of the value: the value, the caret offset and copy and paste see only
   settled text.
@@ -269,19 +297,19 @@ method.
 
 ## Rationale
 
-- **Settle on agreement.** A single pass over half-said words is often wrong
-  at its end. Typing only what two passes agree on keeps the field free of
-  words that would have to be taken back, while the dimmed words show that
-  speech is being heard.
+- **Settle on the model's commit.** A streaming model knows which words it
+  won't revise. Typing only those keeps the field free of words that would
+  have to be taken back, while the dimmed words show that speech is being
+  heard.
 - **The equaliser stands in for the caret.** It says where the words will go
   and that the microphone hears the user, without a separate indicator.
 - **A noise floor, not a fixed scale.** Against a fixed scale, a noisy room
   keeps the bars up the whole time and they stop saying anything about the
   voice. Measuring against the room's own background means only speech moves
   them.
-- **Correcting to the vocabulary after recognition.** Only one engine takes
-  hotwords and only one takes a prompt. Correcting heard words to near names
-  helps every engine, and hotwords or a prompt help where they are understood.
+- **Correcting to the vocabulary in otto-stt.** Handy's custom-word
+  correction works with every model, and a model that takes custom words gets
+  them instead. One place does it for every app.
 - **No vocabulary in ask mode.** A request to an agent is free text; forcing
   it towards app names would corrupt ordinary words.
 - **Cancelling removes what was dictated.** Escape and Backspace are the keys
@@ -289,8 +317,10 @@ method.
   text by hand.
 - **Any other key stops.** Starting to type means the user has finished
   speaking. Modifiers are exempt because the start shortcut uses one.
-- **A local server on a fixed port.** Apps talk to one address and the user
-  picks the engine by starting its service, without reconfiguring anything.
+- **One service on the bus.** otto-stt owns the microphone, the model and
+  the clean-up, so the launcher, the chat and otto-dictate behave the same,
+  and the top bar and the island can show any dictation, whichever app
+  started it.
 - **A file of its own, not `config.toml`.** Dictation runs inside otto-kit
   clients and otto-dictate, not in the compositor, so nothing in the
   compositor would use its settings, and serving them over `org.otto.Settings`
@@ -305,11 +335,11 @@ method.
 
 ## Open Questions
 
-- Should an unreachable engine be reported to the user, for example in the
-  placeholder, rather than only in the logs?
+- Where should a failed dictation be reported: in the field, for example in
+  the placeholder, or in the island?
 - Without a language in `dictation.toml`, should it follow Otto's own
   `locales` setting rather than the locale variables?
-- Should otto-dictate have a default shortcut, and should the standalone
-  input method and in-app dictation share one?
+- Should the standalone input method and in-app dictation share one
+  shortcut?
 - Should Backspace in the launcher drop the last phrase, as otto-dictate does,
   rather than cancel the whole dictation?

@@ -10,6 +10,7 @@ pub mod accessibility;
 pub mod app_menu;
 pub mod app_runner;
 pub mod backdrop;
+pub mod balloon;
 pub mod clipboard;
 pub mod color;
 pub mod color_scheme;
@@ -23,6 +24,7 @@ pub mod desktop_appearance;
 pub mod desktop_entry;
 #[cfg(feature = "dictation")]
 pub mod dictation;
+pub mod dictation_status;
 pub mod dnd;
 pub mod filetype;
 pub mod focus;

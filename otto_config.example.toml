@@ -92,6 +92,12 @@ args = []
 cmd = "otto-islands"
 args = []
 
+# Dictation into any text field: the otto-dictate input method. Its shortcut,
+# Ctrl+Alt+m, is under [keyboard_shortcuts]; otto-stt does the listening.
+[[exec_once]]
+cmd = "otto-dictate"
+args = []
+
 # Stash: the card that collects things to ask about in Ask.
 [[exec_once]]
 cmd = "otto-stash"
@@ -431,6 +437,10 @@ sound_enabled = true
 "Ctrl+Alt+Shift+r" = { run = { cmd = "otto-stash", args = ["add-region"] } }
 "Ctrl+Alt+Shift+g" = { run = { cmd = "otto-stash", args = ["send"] } }
 "Ctrl+Alt+Shift+c" = { run = { cmd = "otto-stash", args = ["cancel"] } }
+# Dictation: start listening in the focused text field, and stop again
+"Ctrl+Alt+m" = { run = { cmd = "otto-dictate", args = ["toggle"] } }
+# Dictate a request to Ask; the island shows the words, then Ask takes them
+"Ctrl+Alt+Shift+m" = { run = { cmd = "otto-dictate", args = ["ask"] } }
 # "Logo+Space" = { run = { cmd = "dolphin", args = [] } }
 # Show or hide the side canvas (also: a two-finger swipe from the right edge
 # of the touchpad; Escape or a click outside hides it).

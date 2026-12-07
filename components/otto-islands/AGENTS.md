@@ -8,7 +8,7 @@ How it works: [otto-islands](../../docs/developer/otto-islands.md).
 
 ## Dependencies
 - **Internal:** `otto-kit` for the app runner, drawing, Otto's client protocols and i18n, and for the `otto-dbus` proxies as `otto_kit::dbus`.
-- **External:** owns `org.freedesktop.Notifications` and `org.otto.Island` on the session bus through `zbus` on tokio; `org.otto.Island` serves `org.otto.Island1` at `/org/otto/Island` and `org.otto.Dialog1` at `/org/otto/Dialog`. Follows MPRIS players over D-Bus and their audio through PipeWire (`deny.toml` lets only this crate, the compositor, `otto-kit` and `otto-rdp` link it). Keeps the `notifications` table in xdg-permission-store. Needs `otto_surface_style_v1`, `otto_dock_v1` and `wlr-layer-shell`, so it runs only on Otto. `ureq` fetches album art.
+- **External:** owns `org.freedesktop.Notifications` and `org.otto.Island` on the session bus through `zbus` on tokio; `org.otto.Island` serves `org.otto.Island1` at `/org/otto/Island` and `org.otto.Dialog1` at `/org/otto/Dialog`. Follows otto-stt's `org.otto.Dictation1` for the Dictation activity, and MPRIS players over D-Bus and their audio through PipeWire (`deny.toml` lets only this crate, the compositor, `otto-kit` and `otto-rdp` link it). Keeps the `notifications` table in xdg-permission-store. Needs `otto_surface_style_v1`, `otto_dock_v1` and `wlr-layer-shell`, so it runs only on Otto. `ureq` fetches album art.
 
 ## Develop
 - Against a dev compositor: `cargo run -- --winit`, then `WAYLAND_DISPLAY=wayland-1 cargo run -p otto-islands`. Send a test with `notify-send -a Test "Title" "Body"`.
@@ -22,6 +22,7 @@ How it works: [otto-islands](../../docs/developer/otto-islands.md).
 - The notification daemon and its permission check are `src/notifications.rs` and `src/notification_permission.rs`.
 - `src/dbus_service.rs` serves `Island1` and `Dialog1`; `src/dialog.rs` draws and runs the dialog.
 - The music island is `src/music.rs` with its MPRIS, audio-route and spectrum helpers; dock badges are `src/dock_overlays.rs`.
+- The Dictation activity is `src/dictation.rs`: it follows otto-stt through `otto_kit::dictation_status` and draws its bars with the kit's dictation `Bars` (the `dictation` feature).
 
 ## Rules
 - Animation, clipping, shadow and blur are the compositor's, through `otto_surface_style_v1`. The client redraws a buffer only when content changes. Do not add a client-side animation loop.

@@ -459,6 +459,7 @@ const BIN_TESTS: &[&str] = &[
     "otto-preview",
     "otto-settings",
     "otto-stash",
+    "otto-stt",
     "otto-launcher",
     "otto-search",
 ];

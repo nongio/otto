@@ -342,6 +342,8 @@ settings-startup-bar = 顶栏
 settings-startup-bar-detail = 屏幕顶部的栏
 settings-startup-islands = 灵动岛
 settings-startup-islands-detail = 通知、活动和系统对话框
+settings-startup-dictate = 听写
+settings-startup-dictate-detail = 在任何文本框中语音转文字
 settings-startup-stash = 暂存
 settings-startup-stash-detail = 收集你想在“提问”中询问内容的卡片
 settings-startup-canvas = 智能体面板
@@ -1839,6 +1841,10 @@ peek-error-timeout = 此文件预览耗时过长
 ## Islands — notification card
 
 islands-music-elsewhere = 正在其他设备上播放
+islands-dictation = 正在聆听…
+islands-dictation-sending = 正在发送…
+islands-dictation-needs-model = 听写需要一个模型
+islands-dictation-needs-model-body = 点击以在设置中下载
 
 # The button that dismisses a notification card. Drawn inside a fixed 40 px
 # column at 9 px, so it must fit in roughly 7 characters — a shorter word is
@@ -2084,28 +2090,31 @@ settings-users-password-missing = 请为该账户输入密码
 ## 设置 › 听写
 
 settings-pane-dictation = 听写
-settings-dictation-intro = 语音在本机识别后输入到文本框中。在启动器中按 Ctrl+D 即可听写；在其他应用中，可使用绑定到 otto-dictate toggle 的快捷键。
-settings-dictation-engine = 引擎
-settings-dictation-engine-detail = 选择一个引擎会启动其语音服务器，并停止其他引擎
-settings-dictation-engine-parakeet = Parakeet
-settings-dictation-engine-whisper = Whisper（仅英语）
-settings-dictation-engine-crispasr = CrispASR
-settings-dictation-server = 语音服务器
-settings-dictation-server-checking = 正在检查…
-settings-dictation-server-running = 正在运行
-settings-dictation-server-stopped = 已停止。服务器启动前，听写听不到任何内容。
-settings-dictation-server-failed = 因错误而停止。原因可通过 journalctl --user -u { $unit } 查看。
-settings-dictation-server-missing = 未安装。可通过 components/otto-dictate/engines/install.sh { $engine } 安装。
-settings-dictation-server-unmanaged = 无法确定：此系统没有 systemctl
-settings-dictation-start = 启动
-settings-dictation-restart = 重启
+settings-dictation-intro = 语音在本机识别后输入到文本框中。在启动器中按 Ctrl+D 听写，在其他应用中按 Ctrl+Alt+M。
+settings-dictation-model = 模型
+settings-dictation-model-missing = { $name } 尚未下载（{ $size }）。下载后即可开始听写。
+settings-dictation-models = 模型
+settings-dictation-models-checking = 正在检查…
+settings-dictation-models-unavailable = 语音服务 otto-stt 未安装或未能启动。
+settings-dictation-download = 下载
+settings-dictation-cancel = 取消
+settings-dictation-use = 使用
+settings-dictation-remove = 移除
+settings-dictation-show = 显示
+settings-dictation-hide = 隐藏
+settings-dictation-more-models = 另外 { $count } 个模型
+settings-dictation-fewer-models = 收起模型
+settings-dictation-more-models-detail = 适用于其他语言，或更大更准确的模型。
+settings-dictation-in-use = 使用中
+settings-dictation-downloading = 正在下载… { $done } / { $total }
+settings-dictation-download-failed = 下载未完成：{ $error }
 settings-dictation-language = 语言
 settings-dictation-language-auto = 自动
-settings-dictation-language-detail = 所说的语言。Parakeet 和 CrispASR 会自行识别。
-settings-dictation-hotwords-boost = 名称加权
-settings-dictation-hotwords-boost-detail = 对文本框预期的名称的偏好程度。超过 6 后，名称周围的词语会开始失真。
+settings-dictation-language-detail = 所说的语言。支持多种语言的模型在“自动”下会自行识别。
+settings-dictation-sounds = 声音
+settings-dictation-sounds-detail = 麦克风打开时和关闭时各播放一个提示音
 settings-dictation-autostart = 登录时启动听写
-settings-dictation-autostart-detail = 从 ~/.config/autostart 启动 otto-dictate；xdg_autostart 开启时 Otto 会读取该文件夹
+settings-dictation-autostart-detail = 像顶栏一样随会话启动 otto-dictate，下次登录时生效
 
 ## Studio — menus and the keyboard shortcuts sheet
 

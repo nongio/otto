@@ -255,6 +255,53 @@ like that (a player reports Playing a moment before its stream runs) the bars gi
 to a still cast glyph in the accent colour, and the open island adds "Playing on
 another device". No capture stream is open then. A paused track keeps what it showed.
 
+### Dictation activity
+
+While otto-stt (`org.otto.Dictation1`) is listening for an app that has nowhere
+to show the words (`ActiveInIsland`: a field with no caret to point at, or a
+request to Ask), the island shows a live activity for it (`dictation.rs`). A
+dictation into a field with a caret shows its words in the field or the balloon,
+and the island stays out of it; the top bar's microphone shows either.
+- **Mini**: three bars in a circle, in the recording red.
+- **Compact**: a first line with the receiving app's icon (for Ask, which has
+  no desktop entry, the Otto mark in white), "Listening…"
+  ("Sending…" while a request to Ask is held up), five thin bars, one per
+  speech band, and a round cancel button. The words go underneath as they
+  come, at the full width the words get; past it they wrap onto a second line
+  and the island grows taller; past two lines it keeps the latest, the first
+  line starting with an ellipsis. The corners keep the first line's radius.
+
+A request to Ask (`ActiveApp` is `org.otto.Ask`) is the island's to send: when
+its dictation finishes, the final text stays up for two seconds so it can be read,
+then starts an Ask session (`otto-launcher --ask --send`). A new dictation drops
+it. While a request to Ask is dictated or held up, the island's layer holds the
+keyboard (exclusive interactivity): Escape does what the cancel button does,
+Enter what a click does.
+
+It never opens. A click on it, at any size, calls `Stop` on the manager's
+`ActiveSession`, and the app takes what was said; on a request held up, it sends
+it at once. The cancel button calls `Cancel` instead, or drops the request held
+up. It stays up while the last words
+are worked out for a dictation it shows. Like music, it arrives as a pill rather than
+announcing itself, rests as one, and drops to a dot only to make room. It goes when
+`State` leaves `listening`: the last words being worked out don't keep it up.
+
+The status comes from `otto_kit::dictation_status`, shared with the top bar's
+microphone: it follows the manager's properties through `PropertiesChanged` and
+the service's owner, and reads them only while otto-stt is on the bus, so the
+island never starts it. The bars follow the current session's `Levels` signal
+(about 24 a second) through otto-kit's dictation `Bars`, the same equaliser the
+field and the balloon draw, on the same child subsurface as the music bars. They
+redraw only when a reading arrives. An island is dictation by its `app_id`
+(`org.otto.dictation`).
+
+When otto-stt emits `ModelMissing` (a dictation couldn't start because its model
+isn't downloaded), the island shows a card, "Dictation needs a model" with "Click
+to download one in Settings", with the microphone icon, for eight seconds
+(`org.otto.dictation.setup`). A click on it, at any size, dismisses it and opens
+Settings on the Dictation pane (`otto-settings --pane microphone`). A second
+failed start while it is up keeps the one there.
+
 ## Constraints & Edge Cases
 
 - **Multi-output:** the island appears on the primary output. Layer-shell scene

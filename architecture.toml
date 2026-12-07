@@ -107,6 +107,7 @@ crates = [
     "otto-lock",
     "otto-authorize",
     "otto-dictate",
+    "otto-stt",
     "otto-msg",
     "otto-setup",
     "otto-agents",
