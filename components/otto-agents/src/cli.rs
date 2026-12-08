@@ -19,7 +19,9 @@ use ahp_types::{PROTOCOL_VERSION, ROOT_RESOURCE_URI};
 use anyhow::{Context, bail};
 use serde_json::json;
 
+use crate::codex_status;
 use crate::herdr_look;
+use crate::opencode_status;
 use crate::skills::{self, AgentFile, Entry, Installed, LinkState, Plugin};
 use otto_agents_client::session::{self, SESSION_SCHEME, session_id};
 
@@ -361,9 +363,64 @@ pub fn install_plugins(
         let look = herdr_look::install(Path::new(herdr_look::SYSTEM_DIR), &target)
             .with_context(|| format!("could not copy Otto's look into {}", target.display()))?;
         out.push_str(&render_herdr(look.as_ref(), &home));
+        let done = opencode_status::install(&home.config).with_context(|| {
+            format!(
+                "could not write {}",
+                opencode_status::path(&home.config).display()
+            )
+        })?;
+        out.push_str(&render_opencode_status(
+            opencode_status::status(&home.config),
+            done,
+            &home,
+        ));
+        let codex = codex_dir(&home, explicit_home.is_none());
+        let done = codex_status::install(&codex).with_context(|| {
+            format!("could not install Otto's Codex hook in {}", codex.display())
+        })?;
+        out.push_str(&render_codex_status(
+            codex_status::status(&codex),
+            done,
+            &codex,
+            &home,
+        ));
     }
     print!("{out}");
     Ok(())
+}
+
+/// Codex's home folder under `home`: `$CODEX_HOME` when it is the person's
+/// own home (`from_env`), else `.codex` in it.
+fn codex_dir(home: &Home, from_env: bool) -> std::path::PathBuf {
+    from_env
+        .then(codex_status::codex_home)
+        .flatten()
+        .unwrap_or_else(|| home.root.join(".codex"))
+}
+
+/// Where Otto's Codex status report stands, or what installing it did: one
+/// line, after [`codex_status::LABEL`].
+fn render_codex_status(
+    state: codex_status::State,
+    done: Option<codex_status::Done>,
+    codex: &Path,
+    home: &Home,
+) -> String {
+    use codex_status::{Done, State};
+    let path = home.tilde(&codex_status::path(codex));
+    let line = match (done, state) {
+        (_, State::NoHarness) => {
+            format!("skipped: Codex is not set up; {path} is written once it is")
+        }
+        (_, State::Taken) => format!("left alone: {path} is not ours"),
+        (Some(Done::Created), _) => format!("wrote {path}, its hooks and their trust"),
+        (Some(Done::Updated), _) => format!("updated {path}, its hooks and their trust"),
+        (Some(Done::Unchanged), _) => format!("unchanged: {path}"),
+        (None, State::Current) => format!("current    {path}"),
+        (None, State::Stale) => format!("stale      {path}"),
+        (None, State::Absent) => format!("not there  {path}"),
+    };
+    format!("{} {line}\n", codex_status::LABEL)
 }
 
 /// `otto-agents plugins status`: the plugins found, their skills and whether
@@ -391,6 +448,18 @@ pub fn plugins_status(
         let target = herdr_look::herdr_home(&home, explicit_home.is_none());
         let look = herdr_look::status(Path::new(herdr_look::SYSTEM_DIR), &target);
         out.push_str(&render_herdr(look.as_ref(), &home));
+        out.push_str(&render_opencode_status(
+            opencode_status::status(&home.config),
+            None,
+            &home,
+        ));
+        let codex = codex_dir(&home, explicit_home.is_none());
+        out.push_str(&render_codex_status(
+            codex_status::status(&codex),
+            None,
+            &codex,
+            &home,
+        ));
     }
     print!("{out}");
     Ok(())
@@ -425,6 +494,30 @@ fn render_herdr(look: Option<&herdr_look::Look>, home: &Home) -> String {
         out.push_str(&format!("  {line}\n"));
     }
     out
+}
+
+/// Where Otto's opencode status report stands, or what installing it did:
+/// one line, after [`opencode_status::LABEL`].
+fn render_opencode_status(
+    state: opencode_status::State,
+    done: Option<opencode_status::Done>,
+    home: &Home,
+) -> String {
+    use opencode_status::{Done, State};
+    let path = home.tilde(&opencode_status::path(&home.config));
+    let line = match (done, state) {
+        (_, State::NoHarness) => {
+            format!("skipped: opencode is not set up; {path} is written once it is")
+        }
+        (_, State::Taken) => format!("left alone: {path} is not ours"),
+        (Some(Done::Created), _) => format!("wrote {path}"),
+        (Some(Done::Updated), _) => format!("updated {path}"),
+        (Some(Done::Unchanged), _) => format!("unchanged: {path}"),
+        (None, State::Current) => format!("current    {path}"),
+        (None, State::Stale) => format!("stale      {path}"),
+        (None, State::Absent) => format!("not there  {path}"),
+    };
+    format!("{} {line}\n", opencode_status::LABEL)
 }
 
 fn vendor(id: Option<&str>) -> anyhow::Result<Option<Vendor>> {
@@ -858,8 +951,8 @@ pub async fn doctor(url: &str, config_path: Option<&Path>) -> anyhow::Result<()>
         if herdr {
             println!(
                 "\nNothing wrong here. herdr starts each agent with a login shell's PATH, \n\
-                 close to this shell's. The service runs hc, herdr-app, opencode and \n\
-                 sqlite3 itself, with its own PATH under systemd, so one found here can \n\
+                 close to this shell's. The service runs hc, herdr-app, herdr, \n\
+                 opencode and sqlite3 itself, with its own PATH under systemd, so one found here can \n\
                  still be missing there: the journal says which."
             );
         } else {
@@ -899,6 +992,12 @@ fn doctor_herdr(config: &crate::config::Config, check: &mut dyn FnMut(bool, &str
         "herdr-app",
         "It comes with herdr, and shows the sessions",
     );
+    program(
+        check,
+        "herdr integrations",
+        "herdr",
+        "It comes with herdr, and installs herdr's integration for each agent",
+    );
     let login = "herdr starts it with a login shell's PATH: check `command -v` in a new terminal";
     // The service's own agent, which one with its id replaces.
     if !config
@@ -909,16 +1008,37 @@ fn doctor_herdr(config: &crate::config::Config, check: &mut dyn FnMut(bool, &str
         program(check, "agent claude (built in)", "claude", login);
     }
     let mut opencode = false;
+    let mut codex = false;
     for agent in &config.agents {
         let Some(name) = crate::herdr::agent_program(&agent.command, &agent.args) else {
             println!(
-                "[note] agent {}: not offered, herdr runs Claude Code, pi and opencode; it runs with backend = \"acp\"",
+                "[note] agent {}: not offered, herdr runs Claude Code, pi, opencode and Codex; it runs with backend = \"acp\"",
                 agent.id
             );
             continue;
         };
         opencode |= name == "opencode";
+        codex |= name == "codex";
         program(check, &format!("agent {}", agent.id), name, login);
+    }
+    if let Some(dir) = codex.then(codex_status::codex_home).flatten() {
+        let path = codex_status::path(&dir);
+        let path =
+            Home::from_env().map_or_else(|| path.display().to_string(), |home| home.tilde(&path));
+        let (ok, detail) = match codex_status::status(&dir) {
+            codex_status::State::Current => (true, path),
+            codex_status::State::Taken => (
+                false,
+                format!(
+                    "{path} is not ours: move it aside, then run `otto-agents plugins install`"
+                ),
+            ),
+            _ => (
+                false,
+                format!("{path} is missing, old or not trusted: run `otto-agents plugins install`"),
+            ),
+        };
+        check(ok, "Codex status report", detail);
     }
     if opencode {
         program(
@@ -927,6 +1047,23 @@ fn doctor_herdr(config: &crate::config::Config, check: &mut dyn FnMut(bool, &str
             "sqlite3",
             "The service reads opencode's sessions with it: install it from your distribution",
         );
+        if let Some(home) = Home::from_env() {
+            let path = home.tilde(&opencode_status::path(&home.config));
+            let (ok, detail) = match opencode_status::status(&home.config) {
+                opencode_status::State::Current => (true, path),
+                opencode_status::State::Taken => (
+                    false,
+                    format!(
+                        "{path} is not ours: move it aside, then run `otto-agents plugins install`"
+                    ),
+                ),
+                _ => (
+                    false,
+                    format!("{path} is missing or old: run `otto-agents plugins install`"),
+                ),
+            };
+            check(ok, "opencode status report", detail);
+        }
     }
 }
 

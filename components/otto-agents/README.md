@@ -11,13 +11,13 @@ Sessions run in one of two backends:
 
 - **herdr** ([plan 0016](docs/plans/0016-herdr-sessions.md)), in nightly builds and not
   yet in a release. With [herdr](https://herdr.dev) installed (`hc` on `PATH`), each
-  session is the agent's own program, Claude Code, pi or opencode, in a herdr-core
+  session is the agent's own program, Claude Code, pi, opencode or Codex, in a herdr-core
   terminal. otto-agents mirrors it: state from `hc events`, the conversation from the
   agent's transcript, prompts typed in with `hc send`. The agents keep running when
   Otto's windows close or the service restarts, and Ctrl+O shows a session's tab in
-  herdr-app. Only Claude Code, pi and opencode agents are offered.
+  herdr-app. Only Claude Code, pi, opencode and Codex agents are offered.
 - **ACP**, everywhere else: each agent runs as a child process speaking the Agent
-  Client Protocol on stdio. Codex, Hermes and Gemini run only here.
+  Client Protocol on stdio. Hermes and Gemini run only here.
 
 `backend = "herdr"` or `"acp"` in `agents.toml` picks one; unset, it is herdr when `hc`
 is on `PATH`. `serve --herdr` and `serve --acp` override it.
@@ -99,8 +99,8 @@ journalctl --user -u otto-agents -f    # its log
 
 What it needs:
 
-- **An agent to run.** Under herdr: herdr-core (`hc`, `herdr-app`), not packaged
-  with Otto yet, and the agents' own programs, logged in; `sqlite3` for opencode.
+- **An agent to run.** Under herdr: herdr (`hc`, `herdr-app`, `herdr`), which
+  Otto's packages depend on, and the agents' own programs, logged in; `sqlite3` for opencode.
   Under ACP: each entry in `agents.toml` names a command that speaks ACP. The default,
   Claude, runs through `npx -y @agentclientprotocol/claude-agent-acp@0.79.0`, so it
   needs Node.js and a Claude login.

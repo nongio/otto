@@ -1324,6 +1324,7 @@ launcher-search-agents = 搜索智能体会话…
 launcher-agents-untitled = 未命名会话
 # Agents mode: what a session in the list is doing, before its folder.
 launcher-agents-idle = 空闲
+launcher-agents-done = 已完成
 launcher-agents-working = 工作中
 launcher-agents-needs-input = 等待回答
 launcher-agents-error = 失败

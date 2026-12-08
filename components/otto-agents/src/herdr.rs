@@ -1,11 +1,11 @@
 //! herdr backend (plan 0016, prototype): each session is an agent's own
-//! interface, Claude Code, pi or opencode, in a herdr terminal. herdr-core
-//! owns the process; this backend only renders what herdr and the transcript
-//! say, and sends what Otto does back to the terminal.
+//! interface, Claude Code, pi, opencode or Codex, in a herdr terminal.
+//! herdr-core owns the process; this backend only renders what herdr and the
+//! transcript say, and sends what Otto does back to the terminal.
 //!
 //! - State comes from `hc events` for the session's terminal.
 //! - Text comes from the agent's transcript (Claude's JSONL, pi's JSONL,
-//!   opencode's database), read in Claude's shape.
+//!   opencode's database, Codex's rollout), read in Claude's shape.
 //! - Questions come from the `ask` MCP tool, which waits on the terminal's
 //!   `otto.ask` label; the answer goes back as `otto.answer`.
 //! - Prompts are typed in with `hc send`, Stop is `hc interrupt`.
@@ -25,6 +25,7 @@ use crate::agent::{
     Backend, FoundSession, HistoryPart, HistoryTurn, InputAnswer, SessionChange, SessionCommand,
     SessionEvent, SessionSpec, TurnOutcome, agent_info,
 };
+use crate::codex;
 use crate::elicitation;
 use crate::herdr_core;
 use crate::skills;
@@ -38,13 +39,14 @@ enum Harness {
     Claude,
     Pi,
     OpenCode,
+    Codex,
 }
 
 impl Harness {
     /// From a program: `pi` (or `pi-acp`, the same agent over ACP) is pi,
-    /// `opencode` opencode, `claude` (or its ACP adapter, such as
-    /// `@agentclientprotocol/claude-agent-acp@latest`) Claude Code. `None`
-    /// for any other program.
+    /// `opencode` opencode, `codex` (or `codex-acp`) Codex, `claude` (or its
+    /// ACP adapter, such as `@agentclientprotocol/claude-agent-acp@latest`)
+    /// Claude Code. `None` for any other program.
     fn of(program: &str) -> Option<Self> {
         let name = Path::new(program)
             .file_name()
@@ -55,6 +57,8 @@ impl Harness {
             Some(Self::Pi)
         } else if name == "opencode" {
             Some(Self::OpenCode)
+        } else if name == "codex" || name.starts_with("codex-") {
+            Some(Self::Codex)
         } else if name == "claude"
             || name.starts_with("claude-agent")
             || name.starts_with("claude-code")
@@ -87,12 +91,13 @@ impl Harness {
             Self::Claude => "claude",
             Self::Pi => "pi",
             Self::OpenCode => "opencode",
+            Self::Codex => "codex",
         }
     }
 }
 
-/// An agent Ask offers: Claude Code, pi or opencode, opening its sessions in
-/// a herdr space.
+/// An agent Ask offers: Claude Code, pi, opencode or Codex, opening its
+/// sessions in a herdr space.
 #[derive(Debug, Clone)]
 struct HerdrAgent {
     harness: Harness,
@@ -105,7 +110,7 @@ struct HerdrAgent {
     model: Option<String>,
     /// The permission mode its sessions start in, `mode` in `agents.toml`:
     /// Claude's `--permission-mode`, such as `acceptEdits`; `auto` is also
-    /// opencode's `--auto`.
+    /// opencode's `--auto`, and Codex working in its folder without asking.
     mode: Option<String>,
     /// Whether Claude loads the desktop's plugins (`skills = "claude"`).
     skills: bool,
@@ -147,8 +152,8 @@ fn not_started(started: &Started, session: &str) {
 }
 
 impl HerdrBackend {
-    /// The agents are `agents.toml`'s that run Claude Code, pi or opencode,
-    /// in its order, the default first. With none of those, the default
+    /// The agents are `agents.toml`'s that run Claude Code, pi, opencode or
+    /// Codex, in its order, the default first. With none of those, the default
     /// Claude agent the configuration falls back to when it lists none.
     pub fn new(config: &crate::config::Config) -> Self {
         let plugins = skills::discover();
@@ -162,7 +167,7 @@ impl HerdrBackend {
         };
         let herdr_agent = |agent: &crate::config::AgentConfig| {
             let Some(harness) = Harness::of_agent(&agent.command, &agent.args) else {
-                tracing::info!(id = %agent.id, "not offered: herdr runs Claude Code, pi and opencode");
+                tracing::info!(id = %agent.id, "not offered: herdr runs Claude Code, pi, opencode and Codex");
                 return None;
             };
             tracing::info!(id = %agent.id, space = ?agent.space, "herdr agent configured");
@@ -218,8 +223,11 @@ impl HerdrBackend {
     /// or out of date. With it,
     /// pi and opencode tell herdr whether they are working or waiting rather
     /// than herdr reading it off the screen, and every agent tells herdr its
-    /// session, so herdr can resume it. Runs on a thread of its own: the
-    /// service does not wait for it.
+    /// session, so herdr can resume it. Otto's own status reports for
+    /// opencode and Codex go in too ([`crate::opencode_status`],
+    /// [`crate::codex_status`]); Codex's after herdr's, as both are entries in
+    /// its `hooks.json`. Runs on a thread of its own: the service does not
+    /// wait for it.
     pub fn install_integrations(&self) {
         let mut wanted: Vec<&'static str> = self
             .agents
@@ -228,46 +236,85 @@ impl HerdrBackend {
             .collect();
         wanted.sort_unstable();
         wanted.dedup();
+        let opencode = wanted.contains(&Harness::OpenCode.label());
+        let codex = wanted.contains(&Harness::Codex.label());
         std::thread::spawn(move || {
-            let status = match std::process::Command::new("herdr")
-                .args(["integration", "status"])
-                .output()
-            {
-                Ok(output) => String::from_utf8_lossy(&output.stdout).into_owned(),
-                Err(err) => {
-                    tracing::warn!(%err, "cannot ask herdr about its integrations");
-                    return;
+            if let Some(config) = opencode.then(crate::xdg::config_home).flatten() {
+                match crate::opencode_status::install(&config) {
+                    Ok(Some(crate::opencode_status::Done::Unchanged) | None) => {}
+                    Ok(Some(_)) => tracing::info!("installed opencode's status report"),
+                    Err(err) => tracing::warn!(%err, "cannot install opencode's status report"),
                 }
-            };
-            for name in missing_integrations(&status, &wanted) {
-                match std::process::Command::new("herdr")
-                    .args(["integration", "install", name])
-                    .output()
-                {
-                    Ok(output) if output.status.success() => {
-                        tracing::info!(agent = name, "installed herdr's integration");
-                    }
-                    Ok(output) => tracing::warn!(
-                        agent = name,
-                        error = %String::from_utf8_lossy(&output.stderr).trim(),
-                        "herdr could not install its integration"
-                    ),
-                    Err(err) => tracing::warn!(%err, agent = name, "cannot run herdr"),
+            }
+            install_herdr_integrations(&wanted);
+            if let Some(home) = codex.then(crate::codex_status::codex_home).flatten() {
+                match crate::codex_status::install(&home) {
+                    Ok(Some(crate::codex_status::Done::Unchanged) | None) => {}
+                    Ok(Some(_)) => tracing::info!("installed Codex's status report"),
+                    Err(err) => tracing::warn!(%err, "cannot install Codex's status report"),
                 }
             }
         });
     }
 
-    /// The agent a Claude Code session started by hand is taken up as: plain
-    /// Claude, the one whose folder holds the session's, else the first.
-    fn adopt_as(&self) -> Vec<(String, Option<PathBuf>)> {
+    /// The agent a session started by hand is taken up as, by harness: one
+    /// running as the harness itself, the one whose folder holds the
+    /// session's, else the first.
+    fn adopt_as(&self) -> Vec<Adoptable> {
         self.agents
             .iter()
-            .filter(|agent| agent.harness == Harness::Claude && agent.profile.is_none())
-            .map(|agent| (agent.id.clone(), agent.folder.clone()))
+            .filter(|agent| {
+                matches!(agent.harness, Harness::Claude | Harness::Codex) && agent.profile.is_none()
+            })
+            .map(|agent| Adoptable {
+                harness: agent.harness,
+                id: agent.id.clone(),
+                folder: agent.folder.clone(),
+            })
             .collect()
     }
+}
 
+/// An agent a session started by hand in herdr can be taken up as.
+#[derive(Debug, Clone)]
+struct Adoptable {
+    harness: Harness,
+    id: String,
+    folder: Option<PathBuf>,
+}
+
+/// Installs herdr's integrations of `wanted` that `herdr integration status`
+/// does not list as current.
+fn install_herdr_integrations(wanted: &[&str]) {
+    let status = match std::process::Command::new("herdr")
+        .args(["integration", "status"])
+        .output()
+    {
+        Ok(output) => String::from_utf8_lossy(&output.stdout).into_owned(),
+        Err(err) => {
+            tracing::warn!(%err, "cannot ask herdr about its integrations");
+            return;
+        }
+    };
+    for name in missing_integrations(&status, wanted) {
+        match std::process::Command::new("herdr")
+            .args(["integration", "install", name])
+            .output()
+        {
+            Ok(output) if output.status.success() => {
+                tracing::info!(agent = name, "installed herdr's integration");
+            }
+            Ok(output) => tracing::warn!(
+                agent = name,
+                error = %String::from_utf8_lossy(&output.stderr).trim(),
+                "herdr could not install its integration"
+            ),
+            Err(err) => tracing::warn!(%err, agent = name, "cannot run herdr"),
+        }
+    }
+}
+
+impl HerdrBackend {
     fn agent(&self, provider: &str) -> &HerdrAgent {
         self.agents
             .iter()
@@ -297,7 +344,9 @@ impl HerdrBackend {
 
     /// The command line that starts or resumes `session`. What the client
     /// asked for goes in: its MCP servers (Studio's document tools), its
-    /// instructions, and the plugin agent to run as.
+    /// instructions, and the plugin agent to run as. Codex starts a new
+    /// thread here: [`HerdrBackend::start`] adds the one to resume, which it
+    /// finds on the session's terminals.
     fn launch(
         &self,
         agent: &HerdrAgent,
@@ -318,6 +367,20 @@ impl HerdrBackend {
             Harness::OpenCode => {
                 let config = opencode_config(session, profile, spec);
                 return opencode_launch(agent, session, agent.mode.as_deref(), config);
+            }
+            Harness::Codex => {
+                let instructions = profile
+                    .map(|profile| profile.body.as_str())
+                    .into_iter()
+                    .chain(spec.instructions.as_deref())
+                    .collect();
+                return Launch::argv(codex::argv(&codex::Start {
+                    thread: None,
+                    model: agent.model.as_deref(),
+                    mode: agent.mode.as_deref(),
+                    instructions,
+                    mcp_servers: &spec.mcp_servers,
+                }));
             }
             Harness::Claude => {}
         }
@@ -437,7 +500,23 @@ impl Backend for HerdrBackend {
     }
 
     fn live(&self, _provider: &str, agent_session: &str) -> bool {
-        terminals_blocking(agent_session).is_some_and(|terminals| terminals.iter().any(holds_agent))
+        terminals_blocking(agent_session).is_some_and(|terminals| {
+            terminals.iter().any(|terminal| {
+                holds_agent(terminal)
+                    || (maybe_codex(terminal)
+                        && terminal
+                            .get("address")
+                            .and_then(Value::as_str)
+                            .and_then(|address| {
+                                herdr_core::call_blocking(
+                                    "terminal.get",
+                                    json!({ "terminal": address }),
+                                )
+                                .ok()
+                            })
+                            .is_some_and(|full| holds_agent(&full)))
+            })
+        })
     }
 
     /// `otto-agents herdr-show`: herdr-app shows the session's tab.
@@ -539,10 +618,10 @@ impl Backend for HerdrBackend {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(session.clone());
-        let launch = self.launch(agent, &session, resume.is_some(), &spec);
+        let mut launch = self.launch(agent, &session, resume.is_some(), &spec);
         let space = agent.space.clone();
         let harness = agent.harness;
-        let labels = json!({
+        let mut labels = json!({
             "otto": "agent",
             "otto.session": session,
             "otto.agent": agent.id,
@@ -551,6 +630,18 @@ impl Backend for HerdrBackend {
         let ours = self.started.clone();
         let placing = self.placing.clone();
         tokio::spawn(async move {
+            // Codex resumes the thread the session's terminals recorded; one
+            // never prompted has none, and starts afresh.
+            let thread = match (harness, &resume) {
+                (Harness::Codex, Some(_)) => codex_thread(&session).await,
+                _ => None,
+            };
+            if let Some(thread) = &thread {
+                launch
+                    .argv
+                    .splice(1..1, ["resume".to_owned(), thread.clone()]);
+                labels[codex::THREAD_LABEL] = json!(thread);
+            }
             let terminal = match find(&session).await {
                 Some(terminal) => terminal,
                 None => {
@@ -597,6 +688,7 @@ impl Backend for HerdrBackend {
                 Harness::Claude => Transcript::Claude(transcript_path(&spec.cwd, &session)),
                 Harness::Pi => Transcript::pi(&session),
                 Harness::OpenCode => Transcript::OpenCode(session.clone()),
+                Harness::Codex => Transcript::codex(thread, Some(terminal.clone())),
             };
             // Before the session is ready, so a queued turn starts against a
             // chat that already holds what was said, here or in the terminal.
@@ -616,13 +708,13 @@ impl Backend for HerdrBackend {
 
 /// `word` as a POSIX shell reads it back: in single quotes, a quote inside
 /// closed and escaped. Claude runs a hook's command through the shell.
-fn shell_quote(word: &str) -> String {
+pub(crate) fn shell_quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
 }
 
-/// The program herdr runs for an `agents.toml` agent: `claude`, `pi` or
-/// `opencode`, told by its command the way [`HerdrBackend::new`] tells it.
-/// `None` for an agent herdr does not run, such as Codex or Gemini.
+/// The program herdr runs for an `agents.toml` agent: `claude`, `pi`,
+/// `opencode` or `codex`, told by its command the way [`HerdrBackend::new`]
+/// tells it. `None` for an agent herdr does not run, such as Gemini.
 pub fn agent_program(command: &str, args: &[String]) -> Option<&'static str> {
     Harness::of_agent(command, args).map(Harness::label)
 }
@@ -641,6 +733,7 @@ fn model_name(model: Option<&str>, harness: Harness) -> String {
             Harness::Claude => "Claude Code's default model".to_owned(),
             Harness::Pi => "pi's default model".to_owned(),
             Harness::OpenCode => "opencode's default model".to_owned(),
+            Harness::Codex => "Codex's default model".to_owned(),
         },
     }
 }
@@ -949,7 +1042,7 @@ async fn prune(session: &str, keep: &str) {
 /// when herdr-core goes: whether it answered at all.
 async fn follow_sessions(
     changes: &mpsc::UnboundedSender<SessionChange>,
-    adopt_as: &[(String, Option<PathBuf>)],
+    adopt_as: &[Adoptable],
     started: &Started,
     sessions: &mut HashMap<String, String>,
 ) -> bool {
@@ -980,8 +1073,7 @@ async fn follow_sessions(
                 match known {
                     // Its title may have changed while herdr was not followed.
                     Some(session) => {
-                        let title = item.get("title").and_then(Value::as_str);
-                        if let Some(title) = title.and_then(agent_title) {
+                        if let Some(title) = session_title(item) {
                             let _ = changes.send(SessionChange::Titled {
                                 agent_session: session.clone(),
                                 title,
@@ -1018,10 +1110,14 @@ async fn follow_sessions(
             // The agent named its session, or named it anew.
             "title" => {
                 let Some(session) = sessions.get(address) else {
+                    // Codex names its thread after the first prompt, once
+                    // its rollout is there: a cue to take it up.
+                    if codex_in_front(&item) {
+                        consider(&item, sessions, changes, adopt_as, started).await;
+                    }
                     continue;
                 };
-                let title = item.get("title").and_then(Value::as_str);
-                if let Some(title) = title.and_then(agent_title) {
+                if let Some(title) = session_title(&item) {
                     let _ = changes.send(SessionChange::Titled {
                         agent_session: session.clone(),
                         title,
@@ -1070,33 +1166,56 @@ async fn consider(
     item: &Value,
     sessions: &mut HashMap<String, String>,
     changes: &mpsc::UnboundedSender<SessionChange>,
-    adopt_as: &[(String, Option<PathBuf>)],
+    adopt_as: &[Adoptable],
     started: &Started,
 ) {
     let Some(address) = item.get("address").and_then(Value::as_str) else {
         return;
     };
     let text = |pointer: &str| item.pointer(pointer).and_then(Value::as_str);
-    let running = text("/state") == Some("live");
+    // A live terminal runs the session only with its agent in front: a shell
+    // whose hand-started agent has quit keeps the labels, and taking that up
+    // as running would start the agent again in a terminal of its own.
+    let running = text("/state") == Some("live") && holds_agent_now(item).await;
     let cwd = PathBuf::from(text("/cwd").unwrap_or_default());
+    let mut harness = text("/labels/otto.harness").map(str::to_owned);
     let (session, provider, cwd) = match text("/labels/otto.session") {
         Some(session) => {
             let provider = text("/labels/otto.agent").unwrap_or(PROVIDER).to_owned();
             (session.to_owned(), provider, cwd)
         }
         None if running => {
-            let Some((session, cwd)) = claude_in(item).await else {
+            if let Some((session, cwd)) = claude_in(item).await {
+                let provider = adopted_agent(adopt_as, Harness::Claude, &cwd)
+                    .unwrap_or_else(|| PROVIDER.to_owned());
+                let labels = [
+                    ("otto", "agent"),
+                    ("otto.session", session.as_str()),
+                    ("otto.agent", provider.as_str()),
+                ];
+                let _ = herdr_core::label(address, labels).await;
+                tracing::info!(%address, %session, "a Claude Code started in herdr");
+                (session, provider, cwd)
+            } else if let Some((session, cwd)) = codex_in(item).await {
+                // Taken up only as a Codex agent: without one, nothing
+                // could resume it.
+                let Some(provider) = adopted_agent(adopt_as, Harness::Codex, &cwd) else {
+                    return;
+                };
+                let labels = [
+                    ("otto", "agent"),
+                    ("otto.session", session.as_str()),
+                    ("otto.agent", provider.as_str()),
+                    ("otto.harness", Harness::Codex.label()),
+                    (codex::THREAD_LABEL, session.as_str()),
+                ];
+                let _ = herdr_core::label(address, labels).await;
+                tracing::info!(%address, %session, "a Codex started in herdr");
+                harness = Some(Harness::Codex.label().to_owned());
+                (session, provider, cwd)
+            } else {
                 return;
-            };
-            let provider = adopted_agent(adopt_as, &cwd);
-            let labels = [
-                ("otto", "agent"),
-                ("otto.session", session.as_str()),
-                ("otto.agent", provider.as_str()),
-            ];
-            let _ = herdr_core::label(address, labels).await;
-            tracing::info!(%address, %session, "a Claude Code started in herdr");
-            (session, provider, cwd)
+            }
         }
         None => return,
     };
@@ -1107,7 +1226,7 @@ async fn consider(
         .contains(&session);
     if ours {
         // Otto has it already: only its title may be news.
-        if let Some(title) = text("/title").and_then(agent_title) {
+        if let Some(title) = session_title(item) {
             let _ = changes.send(SessionChange::Titled {
                 agent_session: session,
                 title,
@@ -1115,13 +1234,25 @@ async fn consider(
         }
         return;
     }
-    let transcript = match text("/labels/otto.harness") {
+    let transcript = match harness.as_deref() {
         Some("pi") => Transcript::pi(&session),
         Some("opencode") => Transcript::OpenCode(session.clone()),
+        Some("codex") => {
+            // One taken up just now is labelled by its thread.
+            let thread = text(&format!("/labels/{}", codex::THREAD_LABEL))
+                .filter(|thread| !thread.is_empty())
+                .map(str::to_owned)
+                .or_else(|| {
+                    text("/labels/otto.session")
+                        .is_none()
+                        .then(|| session.clone())
+                });
+            Transcript::codex(thread, Some(address.to_owned()))
+        }
         _ if provider_is_pi(item) => Transcript::pi(&session),
         _ => Transcript::Claude(transcript_path(&cwd, &session)),
     };
-    let title = match text("/title").and_then(agent_title) {
+    let title = match session_title(item) {
         Some(title) => Some(title),
         None => history(&transcript.read().await)
             .into_iter()
@@ -1155,10 +1286,102 @@ fn agent_title(terminal_title: &str) -> Option<String> {
     let shell = title
         .split_once('@')
         .is_some_and(|(user, host)| !user.contains(' ') && host.contains(':'));
-    let program = ["claude", "claude code", "pi", "opencode"]
+    let program = ["claude", "claude code", "pi", "opencode", "codex"]
         .iter()
         .any(|name| title.eq_ignore_ascii_case(name));
     (!title.is_empty() && !shell && !program).then(|| title.to_owned())
+}
+
+/// The session's title in a terminal's title, read the way its agent writes
+/// it: Codex's is `<name> | <folder>` ([`codex::title`]), the others'
+/// [`agent_title`].
+fn session_title(item: &Value) -> Option<String> {
+    let title = item.get("title").and_then(Value::as_str)?;
+    let codex = item.pointer("/labels/otto.harness").and_then(Value::as_str) == Some("codex")
+        || codex_in_front(item);
+    if !codex {
+        return agent_title(title);
+    }
+    let cwd = item
+        .pointer("/foreground/cwd")
+        .or_else(|| item.get("cwd"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    codex::title(title, Path::new(cwd))
+}
+
+/// Whether Codex is the program in front in a terminal, or the one it was
+/// started with.
+fn codex_in_front(item: &Value) -> bool {
+    let words = |pointer: &str| -> Vec<&str> {
+        item.pointer(pointer)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect()
+    };
+    codex::runs_codex(&words("/foreground/argv")) || codex::runs_codex(&words("/argv"))
+}
+
+/// The thread of the Codex in a terminal, and its folder, once it has a
+/// rollout: by the rollout a Codex process holds open, else by the thread the
+/// terminal is labelled with (Otto's hook labels it as Codex starts).
+async fn codex_in(item: &Value) -> Option<(String, PathBuf)> {
+    if !codex_in_front(item) {
+        return None;
+    }
+    let thread = match held_rollout(item).await {
+        Some(rollout) => codex::thread_of(&rollout)?,
+        None => {
+            let thread = item
+                .pointer(&format!("/labels/{}", codex::THREAD_LABEL))
+                .and_then(Value::as_str)
+                .filter(|thread| !thread.is_empty())?;
+            codex::rollout(thread).await?;
+            thread.to_owned()
+        }
+    };
+    let cwd = item
+        .pointer("/foreground/cwd")
+        .or_else(|| item.get("cwd"))
+        .and_then(Value::as_str)
+        .map(PathBuf::from)?;
+    Some((thread, cwd))
+}
+
+/// The rollout a Codex in the terminal holds open, looking under the process
+/// in front and the terminal's own.
+async fn held_rollout(item: &Value) -> Option<PathBuf> {
+    let pids: Vec<u32> = ["/foreground/pid", "/pid"]
+        .into_iter()
+        .filter_map(|pointer| item.pointer(pointer)?.as_u64())
+        .filter_map(|pid| u32::try_from(pid).ok())
+        .collect();
+    tokio::task::spawn_blocking(move || codex::rollout_held_by(&pids))
+        .await
+        .ok()?
+}
+
+/// The thread a Codex session last ran, by the label on its terminals, live
+/// or finished; for a session taken up from a Codex started by hand, the
+/// session is the thread.
+async fn codex_thread(session: &str) -> Option<String> {
+    let labelled = terminals(session)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .find_map(|terminal| {
+            terminal
+                .pointer(&format!("/labels/{}", codex::THREAD_LABEL))
+                .and_then(Value::as_str)
+                .filter(|thread| !thread.is_empty())
+                .map(str::to_owned)
+        });
+    match labelled {
+        Some(thread) => Some(thread),
+        None => codex::rollout(session).await.map(|_| session.to_owned()),
+    }
 }
 
 /// Whether the terminal runs pi, as herdr names its agent or its command.
@@ -1193,29 +1416,33 @@ async fn claude_in(item: &Value) -> Option<(String, PathBuf)> {
     Some((session, cwd))
 }
 
-/// The agent a session in `cwd` started by hand is taken up as: the one whose
-/// folder holds `cwd` most closely, else the first, else the default.
-fn adopted_agent(adopt_as: &[(String, Option<PathBuf>)], cwd: &Path) -> String {
-    adopt_as
-        .iter()
-        .filter_map(|(id, folder)| {
-            let folder = folder.as_deref()?;
+/// The agent of `harness` a session in `cwd` started by hand is taken up as:
+/// the one whose folder holds `cwd` most closely, else the first. `None` when
+/// no agent runs that harness.
+fn adopted_agent(adopt_as: &[Adoptable], harness: Harness, cwd: &Path) -> Option<String> {
+    let agents = adopt_as.iter().filter(|agent| agent.harness == harness);
+    let first = agents.clone().next().map(|agent| agent.id.clone());
+    agents
+        .filter_map(|agent| {
+            let folder = agent.folder.as_deref()?;
             cwd.starts_with(folder)
-                .then(|| (folder.components().count(), id))
+                .then(|| (folder.components().count(), &agent.id))
         })
         .max()
         .map(|(_, id)| id.clone())
-        .or_else(|| adopt_as.first().map(|(id, _)| id.clone()))
-        .unwrap_or_else(|| PROVIDER.to_owned())
+        .or(first)
 }
 
 /// The agent programs herdr names in front of a terminal.
-const AGENT_PROGRAMS: &[&str] = &["claude", "pi", "opencode"];
+const AGENT_PROGRAMS: &[&str] = &["claude", "pi", "opencode", "codex"];
 
 /// Whether a terminal, as `hc ls` or `hc get` gives it, is live with its
 /// agent in front. A terminal Otto started runs the agent itself, so it is
-/// while it is live; a shell where Claude Code was started by hand only while
-/// Claude is in front. Otto never types into the shell left behind.
+/// while it is live; a shell where Claude Code or Codex was started by hand
+/// only while it is in front. Otto never types into the shell left behind.
+///
+/// A listing names a Codex started through npm by its shell or its Node, not
+/// as Codex: [`holds_agent_now`] asks herdr about such a terminal.
 fn holds_agent(item: &Value) -> bool {
     if item.get("state").and_then(Value::as_str) != Some("live") {
         return false;
@@ -1223,10 +1450,37 @@ fn holds_agent(item: &Value) -> bool {
     // A listing names the agent in front as `agent`: its program, or the
     // kind herdr has recognised (`claude-code`).
     if let Some(name) = item.get("agent").and_then(Value::as_str) {
-        return Harness::of(name).is_some();
+        if Harness::of(name).is_some() {
+            return true;
+        }
+        if item.get("foreground").is_none() && item.get("argv").is_none() {
+            return false;
+        }
     }
     runs_agent_itself(item)
         || item.pointer("/foreground/name").and_then(Value::as_str) == Some("claude")
+        || codex_in_front(item)
+}
+
+/// Whether a listed terminal may hold a Codex its listing does not name.
+fn maybe_codex(item: &Value) -> bool {
+    item.get("state").and_then(Value::as_str) == Some("live")
+        && item.pointer("/labels/otto.harness").and_then(Value::as_str) == Some("codex")
+}
+
+/// [`holds_agent`] for a listed terminal, asking herdr for the whole of one
+/// that may hold a Codex.
+async fn holds_agent_now(item: &Value) -> bool {
+    if holds_agent(item) {
+        return true;
+    }
+    if !maybe_codex(item) {
+        return false;
+    }
+    let Some(address) = item.get("address").and_then(Value::as_str) else {
+        return false;
+    };
+    get(address).await.is_some_and(|full| holds_agent(&full))
 }
 
 /// Whether the terminal's own program is the agent, as for one Otto started.
@@ -1240,21 +1494,32 @@ fn runs_agent_itself(item: &Value) -> bool {
 /// shell holds no session any more, and a Claude started there again is
 /// found afresh.
 async fn let_go(terminal: &str) {
-    let labels = ["otto", "otto.session", "otto.agent", "otto.harness"].map(|key| (key, ""));
+    let labels = [
+        "otto",
+        "otto.session",
+        "otto.agent",
+        "otto.harness",
+        codex::THREAD_LABEL,
+    ]
+    .map(|key| (key, ""));
     let _ = herdr_core::label(terminal, labels).await;
 }
 
 /// The live terminal already running `session`, as after an otto-agents
 /// restart: herdr kept it.
 async fn find(session: &str) -> Option<String> {
-    herdr_core::list(json!({ "labels": { "otto.session": session } }))
+    let listed = herdr_core::list(json!({ "labels": { "otto.session": session } }))
         .await
-        .ok()?
-        .iter()
-        .find(|terminal| holds_agent(terminal))?
-        .get("address")?
-        .as_str()
-        .map(str::to_owned)
+        .ok()?;
+    for terminal in &listed {
+        if holds_agent_now(terminal).await {
+            return terminal
+                .get("address")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+        }
+    }
+    None
 }
 
 /// The name of `session`'s terminal, unique among live terminals. Session ids
@@ -1312,11 +1577,39 @@ enum Transcript {
     Pi(String, std::sync::Arc<std::sync::OnceLock<PathBuf>>),
     /// opencode's session id: its messages are rows in opencode's database.
     OpenCode(String),
+    /// Codex's rollout, found once Codex has written it.
+    Codex(std::sync::Arc<CodexTranscript>),
 }
+
+/// Where a Codex session's rollout is looked for.
+#[derive(Debug)]
+struct CodexTranscript {
+    /// The thread, when it is known: one resumed or taken up.
+    thread: Option<String>,
+    /// The terminal Codex runs in, whose processes hold the rollout of a
+    /// thread not known yet.
+    terminal: Option<String>,
+    found: std::sync::OnceLock<PathBuf>,
+    /// When the rollout was last looked for: a new session has none until
+    /// its first prompt, and is not looked through four times a second.
+    looked: std::sync::Mutex<Option<std::time::Instant>>,
+}
+
+/// How often a rollout not found yet is looked for.
+const CODEX_LOOK_EVERY: Duration = Duration::from_secs(1);
 
 impl Transcript {
     fn pi(session: &str) -> Self {
         Self::Pi(session.to_owned(), Default::default())
+    }
+
+    fn codex(thread: Option<String>, terminal: Option<String>) -> Self {
+        Self::Codex(std::sync::Arc::new(CodexTranscript {
+            thread,
+            terminal,
+            found: std::sync::OnceLock::new(),
+            looked: std::sync::Mutex::new(None),
+        }))
     }
 
     /// The file that changes as the session grows: for opencode, its
@@ -1332,6 +1625,7 @@ impl Transcript {
                 Some(found.get_or_init(|| path).clone())
             }
             Self::OpenCode(_) => Some(opencode_db()?.with_extension("db-wal")),
+            Self::Codex(codex) => codex.path().await,
         }
     }
 
@@ -1347,8 +1641,44 @@ impl Transcript {
         let text = tokio::fs::read_to_string(path).await.unwrap_or_default();
         match self {
             Self::Pi(..) => pi_as_claude(&text),
+            Self::Codex(_) => codex::as_claude(&text),
             _ => text,
         }
+    }
+}
+
+impl CodexTranscript {
+    /// The rollout, once there is one: the known thread's, else the one a
+    /// Codex in the terminal holds open. A thread found that way is labelled
+    /// on the terminal, so the session resumes it after a restart.
+    async fn path(&self) -> Option<PathBuf> {
+        if let Some(path) = self.found.get() {
+            return Some(path.clone());
+        }
+        {
+            let mut looked = self
+                .looked
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let now = std::time::Instant::now();
+            if looked.is_some_and(|then| now.duration_since(then) < CODEX_LOOK_EVERY) {
+                return None;
+            }
+            *looked = Some(now);
+        }
+        let path = match (&self.thread, &self.terminal) {
+            (Some(thread), _) => codex::rollout(thread).await?,
+            (None, Some(terminal)) => {
+                let item = get(terminal).await?;
+                let path = held_rollout(&item).await?;
+                let thread = codex::thread_of(&path)?;
+                tracing::info!(%terminal, %thread, "Codex's thread");
+                let _ = herdr_core::label(terminal, [(codex::THREAD_LABEL, thread.as_str())]).await;
+                path
+            }
+            (None, None) => return None,
+        };
+        Some(self.found.get_or_init(|| path).clone())
     }
 }
 
@@ -1885,9 +2215,9 @@ async fn drive(
     // until herdr has seen it ready, or long enough has passed.
     let mut ready = false;
     let mut held: Vec<String> = Vec::new();
-    // herdr reports no state for pi or opencode: for pi, a short wait for it
+    // herdr reports no state for pi, opencode or Codex: for pi, a short wait for it
     // to start; for opencode, its footer on screen, which takes longer while
-    // it starts MCP servers.
+    // it starts MCP servers; for Codex, its input box.
     let patience: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> = match transcript
     {
         Transcript::Claude(_) => Box::pin(tokio::time::sleep(Duration::from_secs(20))),
@@ -1895,6 +2225,11 @@ async fn drive(
         Transcript::OpenCode(_) => Box::pin(shows(
             terminal.clone(),
             OPENCODE_READY,
+            Duration::from_secs(30),
+        )),
+        Transcript::Codex(_) => Box::pin(shows(
+            terminal.clone(),
+            codex::READY,
             Duration::from_secs(30),
         )),
     };
@@ -1915,6 +2250,9 @@ async fn drive(
     // asks about it: a tool call waits this long before it shows, so a
     // permission request can claim it and show as the question instead.
     let claimable = matches!(transcript, Transcript::Claude(_));
+    // Codex draws its input box before it takes Enter while it starts up, so
+    // the first prompt can wait in the box until Enter comes again.
+    let enter_again = matches!(transcript, Transcript::Codex(_));
     let mut unclaimed = Unclaimed::new();
     // The tool call each permission request claimed, by the request's id.
     let mut claimed: HashMap<String, String> = HashMap::new();
@@ -1939,7 +2277,7 @@ async fn drive(
                     turn = Some(turn_id);
                     went_in = None;
                     if ready {
-                        went_in = deliver(&terminal, &prompt, &mut turn, &events).await;
+                        went_in = deliver(&terminal, &prompt, enter_again, &mut turn, &events).await;
                     } else {
                         held.push(prompt);
                     }
@@ -1976,7 +2314,7 @@ async fn drive(
             () = &mut patience, if !ready => {
                 ready = true;
                 for prompt in held.drain(..) {
-                    went_in = deliver(&terminal, &prompt, &mut turn, &events).await;
+                    went_in = deliver(&terminal, &prompt, enter_again, &mut turn, &events).await;
                 }
             }
             Some(item) = seen.recv() => match item {
@@ -1986,7 +2324,7 @@ async fn drive(
                     if !ready && matches!(state.as_str(), "idle" | "done") {
                         ready = true;
                         for prompt in held.drain(..) {
-                            went_in = deliver(&terminal, &prompt, &mut turn, &events).await;
+                            went_in = deliver(&terminal, &prompt, enter_again, &mut turn, &events).await;
                         }
                     }
                 }
@@ -2163,9 +2501,7 @@ async fn drive(
             }
         }
     }
-    if reported != 0 {
-        let _ = events.send(SessionEvent::Outside(0));
-    }
+    let _ = events.send(SessionEvent::Outside(status_bits("", false)));
     watch_events.abort();
     watch_transcript.abort();
 }
@@ -2309,15 +2645,22 @@ fn missing_integrations<'a>(status: &str, wanted: &[&'a str]) -> Vec<&'a str> {
         .collect()
 }
 
-/// What herdr says the agent is doing, as session status bits.
+/// What herdr says the agent is doing, as session status bits. herdr's
+/// `done` is a finish nobody has looked at yet: the session is unread.
 fn status_bits(state: &str, asking: bool) -> u32 {
-    if asking || state == "blocked" {
+    let read = if state == "done" {
+        0
+    } else {
+        SessionStatus::IsRead.bits()
+    };
+    let doing = if asking || state == "blocked" {
         SessionStatus::InputNeeded.bits()
     } else if state == "working" {
         SessionStatus::InProgress.bits()
     } else {
         0
-    }
+    };
+    doing | read
 }
 
 /// Tool calls from the transcript not shown yet: name, input, and when
@@ -2445,30 +2788,50 @@ async fn shows(terminal: String, text: &str, limit: Duration) {
 
 /// Types `prompt` into the terminal, once it is sure the agent is in front;
 /// herdr's count of the agent's turns when it went in.
-async fn send(terminal: &str, prompt: &str) -> Result<Option<u64>, String> {
+///
+/// With `enter_again`, Enter is pressed once more after a pause, for an agent
+/// that can leave the prompt in its input box. An Enter on an empty input box
+/// does nothing, so it is harmless when the first one took.
+async fn send(terminal: &str, prompt: &str, enter_again: bool) -> Result<Option<u64>, String> {
     let item = get(terminal)
         .await
         .ok_or_else(|| "herdr no longer has the terminal".to_owned())?;
     if !holds_agent(&item) {
         return Err("the agent is no longer running in its terminal".to_owned());
     }
-    herdr_core::call(
+    let went_in = herdr_core::call(
         "terminal.send",
         json!({ "terminal": terminal, "text": prompt }),
     )
     .await
     .map(|sent| sent.get("turn").and_then(Value::as_u64))
-    .map_err(|error| format!("the prompt did not reach the agent: {}", error.message))
+    .map_err(|error| format!("the prompt did not reach the agent: {}", error.message))?;
+    if enter_again {
+        tokio::time::sleep(PASTE_SETTLES).await;
+        if let Err(error) = herdr_core::call(
+            "terminal.keys",
+            json!({ "terminal": terminal, "keys": ["enter"] }),
+        )
+        .await
+        {
+            tracing::warn!(%terminal, error = %error.message, "Enter after the prompt was not pressed");
+        }
+    }
+    Ok(went_in)
 }
+
+/// How long a pasted prompt is given before Enter is pressed again.
+const PASTE_SETTLES: Duration = Duration::from_millis(400);
 
 /// [`send`], ending the turn as failed when the prompt does not get there.
 async fn deliver(
     terminal: &str,
     prompt: &str,
+    enter_again: bool,
     turn: &mut Option<String>,
     events: &mpsc::UnboundedSender<SessionEvent>,
 ) -> Option<u64> {
-    match send(terminal, prompt).await {
+    match send(terminal, prompt, enter_again).await {
         Ok(went_in) => went_in,
         Err(error) => {
             tracing::warn!(%terminal, %error, "a prompt was not sent");
@@ -3159,18 +3522,100 @@ mod tests {
 
     #[test]
     fn a_session_started_by_hand_goes_to_the_agent_of_its_folder() {
+        let agent = |harness, id: &str, folder: Option<&str>| Adoptable {
+            harness,
+            id: id.to_owned(),
+            folder: folder.map(PathBuf::from),
+        };
         let agents = vec![
-            ("claude".to_owned(), None),
-            ("dev".to_owned(), Some(PathBuf::from("/home/me/dev"))),
-            ("otto".to_owned(), Some(PathBuf::from("/home/me/dev/otto"))),
+            agent(Harness::Claude, "claude", None),
+            agent(Harness::Codex, "codex-dev", Some("/home/me/dev")),
+            agent(Harness::Claude, "dev", Some("/home/me/dev")),
+            agent(Harness::Claude, "otto", Some("/home/me/dev/otto")),
         ];
+        let claude = |cwd: &str| adopted_agent(&agents, Harness::Claude, Path::new(cwd));
+        assert_eq!(claude("/home/me/dev/otto/src").as_deref(), Some("otto"));
+        assert_eq!(claude("/home/me/dev/x").as_deref(), Some("dev"));
+        assert_eq!(claude("/tmp").as_deref(), Some("claude"));
+        // A Codex goes to a Codex agent, whatever its folder.
         assert_eq!(
-            adopted_agent(&agents, Path::new("/home/me/dev/otto/src")),
-            "otto"
+            adopted_agent(&agents, Harness::Codex, Path::new("/tmp")).as_deref(),
+            Some("codex-dev")
         );
-        assert_eq!(adopted_agent(&agents, Path::new("/home/me/dev/x")), "dev");
-        assert_eq!(adopted_agent(&agents, Path::new("/tmp")), "claude");
-        assert_eq!(adopted_agent(&[], Path::new("/tmp")), PROVIDER);
+        assert_eq!(adopted_agent(&[], Harness::Codex, Path::new("/tmp")), None);
+    }
+
+    #[test]
+    fn codex_is_a_harness_herdr_runs() {
+        assert_eq!(Harness::of("codex"), Some(Harness::Codex));
+        assert_eq!(Harness::of("/usr/bin/codex"), Some(Harness::Codex));
+        assert_eq!(
+            Harness::of_agent("npx", &["-y".to_owned(), "@openai/codex@latest".to_owned()]),
+            Some(Harness::Codex)
+        );
+        assert_eq!(agent_program("codex", &[]), Some("codex"));
+        assert_eq!(model_name(None, Harness::Codex), "Codex's default model");
+    }
+
+    #[test]
+    fn a_codex_rollout_reads_as_turns() {
+        let rollout = [
+            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>x</environment_context>"}]}}"#,
+            r#"{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"m1","content":[{"type":"text","text":"List the files"}]}}}"#,
+            r#"{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","id":"x1","command":["/bin/zsh","-lc","ls"],"status":"failed","exit_code":2}}}"#,
+            r#"{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"m2","content":[{"type":"Text","text":"None here."}]}}}"#,
+            r#"{"type":"event_msg","payload":{"type":"task_complete","turn_id":"u1"}}"#,
+            "",
+        ]
+        .join("\n");
+        let claude = codex::as_claude(&rollout);
+        let lines: Vec<&str> = claude.lines().collect();
+        assert_eq!(prompt_of(lines[0]).as_deref(), Some("List the files"));
+        assert_eq!(prompt_of(lines[2]), None, "a tool's result is not a prompt");
+        assert!(
+            !ends_turn(lines[3]),
+            "a reply is not the end until Codex says so"
+        );
+        assert!(ends_turn(lines[4]));
+        let [Seen::ToolStarted { name, input, .. }] = &tool_calls(lines[1])[..] else {
+            panic!("one tool call");
+        };
+        assert_eq!(tool_title(name, input), "ls");
+        let turns = history(&claude);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(
+            turns[0].parts,
+            vec![
+                HistoryPart::ToolCall {
+                    tool_call_id: "x1".into(),
+                    title: "Bash".into(),
+                    success: false,
+                },
+                HistoryPart::Message("None here.\n\n".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_codex_started_by_hand_is_held_while_in_front() {
+        // As `hc get` gives it: the npm package's script under Node.
+        let shell = |argv: Value| {
+            json!({"state": "live", "argv": ["/bin/zsh"], "pid": 1, "cwd": "/home/me/dev/x",
+                   "title": "Fix the dock | x",
+                   "foreground": {"name": "MainThread", "pid": 2, "argv": argv, "cwd": "/home/me/dev/x"}})
+        };
+        let codex = shell(json!(["node", "/home/me/.nvm/bin/codex"]));
+        assert!(holds_agent(&codex));
+        assert_eq!(session_title(&codex).as_deref(), Some("Fix the dock"));
+        assert!(!holds_agent(&shell(json!(["node", "server.js"]))));
+        // As a listing gives it: named by its shell, so herdr is asked.
+        let listed = json!({"state": "live", "agent": "zsh", "labels": {"otto.harness": "codex"}});
+        assert!(!holds_agent(&listed));
+        assert!(maybe_codex(&listed));
+        // Otto's own terminal runs Codex itself.
+        assert!(holds_agent(
+            &json!({"state": "live", "argv": ["codex", "resume", "t"]})
+        ));
     }
 
     #[test]
@@ -3302,7 +3747,7 @@ mod tests {
                 "npx",
                 &args(&["-y", "@agentclientprotocol/codex-acp@latest"])
             ),
-            None
+            Some(Harness::Codex)
         );
     }
 
@@ -3464,6 +3909,22 @@ mod tests {
         ]
         .join("\n");
         assert_eq!(history(&transcript).len(), 1, "only the prompt you wrote");
+    }
+
+    #[test]
+    fn herdr_done_is_unread_and_idle_is_read() {
+        let read = SessionStatus::IsRead.bits();
+        assert_eq!(status_bits("done", false), 0);
+        assert_eq!(status_bits("idle", false), read);
+        assert_eq!(
+            status_bits("working", false),
+            SessionStatus::InProgress.bits() | read
+        );
+        assert_eq!(
+            status_bits("blocked", false),
+            SessionStatus::InputNeeded.bits() | read
+        );
+        assert_eq!(status_bits("done", true), SessionStatus::InputNeeded.bits());
     }
 
     #[test]

@@ -44,6 +44,8 @@ pub enum Activity {
     Waiting,
     /// Not running at all, only kept to be taken up again: a faint gray ring.
     Dormant,
+    /// Finished, and nobody has looked yet: green.
+    Done,
 }
 
 /// Where an item came from, so the right source is asked to act on it.

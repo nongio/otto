@@ -125,14 +125,15 @@ impl Harness {
     }
 
     /// The program herdr starts for this harness, in its own interface, when
-    /// `otto-agents` runs the sessions in herdr. herdr runs Claude Code, pi and
-    /// OpenCode; `None` for the others.
+    /// `otto-agents` runs the sessions in herdr. herdr runs Claude Code, pi,
+    /// OpenCode and Codex; `None` for the others.
     pub fn herdr_program(self) -> Option<&'static str> {
         match self {
             Harness::Claude => Some("claude"),
             Harness::Pi => Some("pi"),
             Harness::OpenCode => Some("opencode"),
-            Harness::Codex | Harness::Hermes | Harness::Custom => None,
+            Harness::Codex => Some("codex"),
+            Harness::Hermes | Harness::Custom => None,
         }
     }
 
@@ -152,6 +153,7 @@ impl Harness {
             match program {
                 "claude" => Harness::Claude,
                 "opencode" => Harness::OpenCode,
+                "codex" => Harness::Codex,
                 "hermes" => Harness::Hermes,
                 "pi" | "pi-acp" => Harness::Pi,
                 _ => Harness::Custom,
@@ -262,9 +264,9 @@ impl Harness {
     /// harness left there.
     ///
     /// herdr starts the program itself and resumes sessions by their id, so
-    /// no enter lines are written. Claude Code, pi and OpenCode take the
-    /// persona from `agent`, which `otto-agents` hands each one its own way.
-    /// Nothing for a harness herdr does not run.
+    /// no enter lines are written. Claude Code, pi, OpenCode and Codex take
+    /// the persona from `agent`, which `otto-agents` hands each one its own
+    /// way. Nothing for a harness herdr does not run.
     pub fn write_herdr(self, table: &mut Table, persona: &str) {
         if self.herdr_program().is_none() {
             return;
@@ -283,10 +285,10 @@ impl Harness {
             return;
         }
         match self {
-            Harness::Claude | Harness::Pi | Harness::OpenCode => {
+            Harness::Claude | Harness::Pi | Harness::OpenCode | Harness::Codex => {
                 table.insert("agent", value(persona));
             }
-            Harness::Codex | Harness::Hermes | Harness::Custom => {}
+            Harness::Hermes | Harness::Custom => {}
         }
     }
 }
@@ -479,7 +481,12 @@ mod tests {
 
     #[test]
     fn a_herdr_agent_has_no_enter_lines_and_keeps_its_persona() {
-        for harness in [Harness::Claude, Harness::Pi, Harness::OpenCode] {
+        for harness in [
+            Harness::Claude,
+            Harness::Pi,
+            Harness::OpenCode,
+            Harness::Codex,
+        ] {
             let mut table = Table::new();
             let program = harness.herdr_program().unwrap();
             table.insert("command", value(program));
@@ -489,7 +496,6 @@ mod tests {
             assert!(table.get("enter").is_none(), "{harness:?}");
             assert!(table.get("enter_new").is_none(), "{harness:?}");
         }
-        assert_eq!(Harness::Codex.herdr_program(), None);
         assert_eq!(Harness::Hermes.herdr_program(), None);
     }
 

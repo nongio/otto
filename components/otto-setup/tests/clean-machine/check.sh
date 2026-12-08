@@ -10,8 +10,9 @@
 #   check.sh apply      with a stand-in `claude` on PATH: Claude Code is ready,
 #                       --apply writes agents.toml, --check then knows it
 #   check.sh herdr      in a home of its own, stand-ins for herdr (`hc`,
-#                       `herdr-app`) and `claude`: sessions run in herdr,
-#                       Codex is not offered, --apply writes the plain program
+#                       `herdr-app`, `herdr`) and `claude`: sessions run in herdr,
+#                       Codex needs codex, Hermes is not offered, --apply writes
+#                       the plain program
 #
 # A scenario fails on any missing line, printing the output it looked in.
 set -uo pipefail
@@ -120,22 +121,23 @@ apply)
     ;;
 
 herdr)
-    echo "== herdr installed: stand-ins for hc, herdr-app and claude =="
+    echo "== herdr installed: stand-ins for hc, herdr-app, herdr and claude =="
     export HOME="$(mktemp -d)"
     export PATH="$HOME/.local/bin:$PATH"
     mkdir -p "$HOME/.local/bin"
-    for program in hc herdr-app claude; do
+    for program in hc herdr-app herdr claude; do
         printf '#!/bin/sh\necho "%s stand-in"\n' "$program" > "$HOME/.local/bin/$program"
         chmod +x "$HOME/.local/bin/$program"
     done
     out=$(otto-setup --check 2>&1)
     expect "herdr runs the sessions" "Sessions run in herdr (herdr is installed)" <<<"$out"
     expect "Claude Code ready"       "Claude Code     ready to add" <<<"$out"
-    expect "Codex not offered"       "Codex           runs only in Otto, not in herdr" <<<"$out"
+    expect "Codex needs codex"       "Codex           needs codex" <<<"$out"
+    expect "Hermes not offered"      "Hermes          runs only in Otto, not in herdr" <<<"$out"
     expect "pi needs only pi"        "pi              needs pi" <<<"$out"
     expect "herdr found"             "herdr           hc ~/.local/bin/hc" <<<"$out"
     page=$(screen enter tab)
-    expect "herdr row"               "herdr             hc, herdr-app found" <<<"$page"
+    expect "herdr row"               "herdr             hc, herdr-app, herdr found" <<<"$page"
     page=$(screen enter tab down enter)
     expect "sign-in command"         '$ claude auth login' <<<"$page"
 

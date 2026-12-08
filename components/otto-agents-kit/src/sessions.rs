@@ -154,6 +154,8 @@ pub fn session_activity(session: &SessionSummary) -> Activity {
     {
         // Kept, but nothing runs it: a session the service would start again.
         Activity::Dormant
+    } else if !status.contains(SessionStatus::IsRead) {
+        Activity::Done
     } else {
         Activity::Idle
     }
@@ -172,6 +174,8 @@ pub fn session_subtitle(
         otto_kit::t_owned!("launcher-agents-working")
     } else if status.contains(SessionStatus::Error) {
         otto_kit::t_owned!("launcher-agents-error")
+    } else if !status.contains(SessionStatus::IsRead) {
+        otto_kit::t_owned!("launcher-agents-done")
     } else {
         otto_kit::t_owned!("launcher-agents-idle")
     };
@@ -395,7 +399,8 @@ mod tests {
             "resource": format!("ahp-session:/{id}"),
             "provider": provider,
             "title": title,
-            "status": 1,
+            // Idle, and read.
+            "status": 33,
             "createdAt": "2026-01-01T00:00:00Z",
             "modifiedAt": "2026-01-01T00:00:00Z",
         }))

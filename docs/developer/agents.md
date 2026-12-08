@@ -112,7 +112,7 @@ The design is
 runtime, herdr-core, keeps terminals alive with no window attached and knows
 which agent runs in each and what it is doing; herdr-app is its window. Under
 the herdr backend every session is the agent's own program in a herdr-core
-terminal: Claude Code, pi or OpenCode (`Harness`). otto-agents mirrors it over
+terminal: Claude Code, pi, OpenCode or Codex (`Harness`). otto-agents mirrors it over
 AHP to Ask, Sessions and Studio and sends what Otto does back to the terminal.
 ACP and a live TUI cannot share one agent, so here the agent is its TUI and
 the backend reads and drives it from outside.
@@ -133,6 +133,38 @@ whether they are working or waiting, so herdr doesn't have to read it off the
 screen. OpenCode stays blocked while a permission waits. Every agent also
 reports its session, so herdr can resume it after a restart.
 
+herdr's integrations report to herdr-app, so they stay quiet in a terminal
+herdr-app doesn't show. Claude Code reports to the terminal itself, as an
+OSC 7501 program status that herdr-core reads. For OpenCode, Otto writes
+`~/.config/opencode/plugins/otto-program-status.js` (the service when it starts
+with an OpenCode agent, and `otto-agents plugins install`, which otto-setup runs
+in herdr; `plugins status` and `doctor` report it)
+(`components/otto-agents/assets/`), which sends the same report: `working`,
+`blocked`, and `done` when a turn ends. Every OpenCode in a herdr terminal shows
+its status, including one started by hand. It stays quiet in herdr-app panes,
+where herdr's own plugin reports.
+
+For Codex, the same report is a hook script,
+`~/.codex/otto-program-status.sh` (`$CODEX_HOME` when set; `codex_status.rs`),
+wired into Codex's `hooks.json` for `SessionStart` (`idle`),
+`UserPromptSubmit`, `PreToolUse` and `PostToolUse` (`working`),
+`PermissionRequest` (`blocked`) and `Stop` (`done`). Codex runs hooks with no
+controlling terminal, so the script writes to its parent's standard output,
+the terminal Codex draws on. At `SessionStart` it also labels the herdr
+terminal with Codex's session id, `otto.codex_thread`. It is installed by the
+service when it starts with a Codex agent (after herdr's own Codex
+integration, which is another entry in the same file) and by
+`otto-agents plugins install`. Entries already there, the person's or herdr's,
+keep their places; Otto's are appended. Codex runs only hooks it trusts: a
+`[hooks.state."<hooks.json>:<event>:<group>:<handler>"]` table in
+`config.toml` with `trusted_hash`, the SHA-256 of the hook's normalized
+declaration (`{"event_name": …, "hooks": [{"async": false, "command": …,
+"timeout": 5, "type": "command"}]}` as JSON with sorted keys and no spaces).
+Installing writes that hash for Otto's entries only, the way Codex's `/hooks`
+review does, and leaves alone an entry the person disabled
+(`enabled = false`). A script of that name without Otto's marker is the
+person's and is left alone, with its entries.
+
 | | ACP backend | herdr backend |
 |---|---|---|
 | Runs the agent | otto-agents, child process | herdr-core, `terminal.run` |
@@ -146,9 +178,9 @@ reports its session, so herdr can resume it after a restart.
 
 ### Which agents
 
-Every `[[agents]]` entry whose command runs Claude Code, pi or OpenCode,
+Every `[[agents]]` entry whose command runs Claude Code, pi, OpenCode or Codex,
 directly or as the package `npx` (or `bunx`, `pnpx`, `uvx`) starts, is offered
-(`Harness::of_agent`); the rest (Codex, Hermes, Gemini) are left out and
+(`Harness::of_agent`); the rest (Hermes, Gemini) are left out and
 logged. A default agent, Otto on Claude Code with id `claude`, comes first
 unless an entry with that id replaces it. The backend reads `id`, `name`,
 `description`, `model`, `mode`, `folder`, `agent`, `skills`, `colour` and
@@ -166,12 +198,26 @@ passed in the call. Command lines per harness:
 | Claude Code | `--session-id <uuid>` | `--resume <uuid>` | `--permission-mode`, `--model`, `--mcp-config`, `--append-system-prompt`, `--settings` (the hook), `--agents`/`--agent`, plugin args with `skills = "claude"` |
 | pi | `--session-id <id>` | same | `--model`, `--append-system-prompt` |
 | OpenCode | `-s <id>`, on a session made first with `opencode import` | same | `-m`, `--auto` when `mode = "auto"`, `--agent`, `OPENCODE_CONFIG_CONTENT` in the environment |
+| Codex | `codex` | `codex resume <thread>` | `-m`, `--sandbox workspace-write --ask-for-approval never` when `mode = "auto"`, `-c developer_instructions=…`, `-c mcp_servers.<name>.…` |
 
 What a client creates a session with in `_meta.otto` (Studio's document tools
 as `mcpServers`, its `instructions`, the plugin `agent` to run as) reaches
 Claude through `--mcp-config` (beside `ask`), `--append-system-prompt` and
-`--agents`, and OpenCode through `OPENCODE_CONFIG_CONTENT`. pi has no MCP, so it
-gets the instructions but no document tools. The service stores all of it with
+`--agents`, OpenCode through `OPENCODE_CONFIG_CONTENT`, and Codex through `-c`
+overrides (the plugin agent's prompt and the instructions as
+`developer_instructions`). pi has no MCP, so it gets the instructions but no
+document tools.
+
+Codex cannot be told which session id to use, and writes its transcript, a
+rollout at `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<thread>.jsonl`, only
+at the first prompt. So a Codex session's Otto id is a UUID Otto picks, and
+Codex's own id, its thread, is learned once the rollout exists: the Codex
+process in the terminal holds it open, so it is the file under
+`/proc/<pid>/fd` of the terminal's processes and their children (a Codex
+installed through npm is a Node script with the native program as its child).
+The thread goes on the terminal as `otto.codex_thread`, live or finished, so
+taking the session up again runs `codex resume <thread>`; one never prompted
+has no thread and starts afresh. The service stores all of it with
 the session, so a session started again after a restart has it too.
 
 ### herdr is the source of truth
@@ -180,8 +226,13 @@ the session, so a session started again after a restart has it too.
 `otto.session=<id>`, running or finished, is a session; when the last terminal
 of one is removed, the session leaves Otto. A Claude Code started by hand in
 herdr is taken up too: its id and folder come from
-`~/.claude/sessions/<pid>.json`, and its terminal gets Otto's labels. A stored
-session herdr no longer has is hidden, not deleted.
+`~/.claude/sessions/<pid>.json`, and its terminal gets Otto's labels. So is a
+Codex started by hand (`codex` in front, or `node …/codex`), once it has a
+rollout and when a Codex agent is configured to take it up as: its thread,
+from the rollout it holds open (or the `otto.codex_thread` label the hook
+set), is the session's id. herdr's listing names such a terminal by its shell
+or Node, so the backend asks for the whole terminal to tell. A stored session
+herdr no longer has is hidden, not deleted.
 
 A finished terminal is a dormant session: its summary carries
 `_meta.otto.running = false`, clients draw the dormant ring
@@ -207,7 +258,8 @@ it.
 - **Readiness.** herdr reports a `status` (`working`, `idle`, `done`,
   `blocked`, `error`) for Claude Code only. Prompts are held until the agent is
   ready: herdr says `idle`/`done`, or after 20 s (Claude), 3 s (pi), or once
-  OpenCode's footer shows on screen (`terminal.read`, up to 30 s).
+  OpenCode's footer or Codex's `›` input box shows on screen
+  (`terminal.read`, up to 30 s).
 - **Prompts.** A prompt from Ask is typed in with `terminal.send`, only while
   the agent is the program in front; attachments go as `@/path` mentions. Stop
   is `terminal.interrupt`. A prompt typed in the terminal itself gets a turn in
@@ -219,8 +271,15 @@ it.
 - **Conversation.** It comes from the agent's transcript: Claude's
   `~/.claude/projects/<cwd>/<uuid>.jsonl`, pi's JSONL under
   `~/.pi/agent/sessions`, OpenCode's SQLite database (read with the `sqlite3`
-  CLI). pi's and OpenCode's are turned into Claude's shape, and a session taken
-  up again loads its history from it (`SessionEvent::HistoryLoaded`).
+  CLI), Codex's rollout. pi's, OpenCode's and Codex's are turned into Claude's
+  shape, and a session taken up again loads its history from it
+  (`SessionEvent::HistoryLoaded`). From a rollout (`codex::as_claude`) only
+  the `item_completed` events count: a `UserMessage` is a prompt, an
+  `AgentMessage` a reply, a `CommandExecution`, `FileChange`, `ImageView` or
+  `Extension` (web search) a tool call with its result, and `task_complete` or
+  `turn_aborted` the end of the turn. The model's own context (the
+  `<environment_context>` and instruction messages) is left out. Codex writes
+  a tool only once it is done, so its line starts and finishes together.
 - **Tool lines.** herdr carries no tool calls. A transcript `tool_use` block
   shows as a running tool line (`ToolCallStarted`) and its `tool_result`
   completes it. Claude writes a call before its permission hook asks about it,
@@ -254,7 +313,7 @@ permission card offers Claude's `permission_suggestions` ("don't ask again")
 beside allow and deny. When a request label goes before Otto answered, the
 backend sends `SessionEvent::RequestWithdrawn` and the card and dialog come
 down. Both commands clear their labels when the wait ends or they are
-signalled. pi and OpenCode ask in their own terminals.
+signalled. pi, OpenCode and Codex ask in their own terminals.
 
 ### Not there yet
 

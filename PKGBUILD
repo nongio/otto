@@ -24,6 +24,8 @@ depends=(
     "glibc"
     "gst-plugins-base-libs"
     "gstreamer"
+    "herdr"
+    "herdr-app"
     "herdr-core"
     "inter-font"
     "libgcc"

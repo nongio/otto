@@ -167,6 +167,7 @@ pub fn paint_item_rows_styled(
                 Activity::Working => theme.accent,
                 Activity::Idle | Activity::Dormant => theme.text_tertiary,
                 Activity::Waiting => theme.accent_yellow,
+                Activity::Done => theme.accent_green,
             };
             let mut dot = Paint::new(Color4f::from(color), None);
             dot.set_anti_alias(true);
