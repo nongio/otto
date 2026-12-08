@@ -15,6 +15,9 @@ pub const SLIDER_W: f32 = 160.0;
 /// `otto_kit::components::dropdown::field`; only the width is the pane's
 /// choice.
 pub const SELECT_W: f32 = 176.0;
+/// The widest a pop-up button grows to fit its longest choice. Past this the
+/// label clips, so the row's own label keeps room beside it.
+pub const SELECT_MAX_W: f32 = 240.0;
 pub const CONTROL_H: f32 = 24.0;
 
 /// One size for every control's own text — a readout, a field's value, a

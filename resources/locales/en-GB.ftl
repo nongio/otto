@@ -463,12 +463,12 @@ settings-network-vpn-import-no-nmcli = Not imported: nmcli is not installed
 settings-manage-lid-switch = Handle the lid switch
 settings-manage-lid-switch-detail = Otto puts the computer to sleep on lid close instead of logind
 settings-on-lid-close = When the lid closes
-settings-on-lid-close-detail = It sleeps the way Sleep mode says. Stays awake with an external display or a remote viewer
+settings-on-lid-close-detail = Stays awake with an external display or a remote viewer
 settings-on-power-button = Power button
 settings-sleep = Sleep mode
 settings-sleep-detail = For idle, the lid, the power button and the Sleep menu items
-settings-sleep-detail-hibernate = For idle, the lid, the power button and the Sleep menu items. Hibernates after { $duration } asleep
-settings-sleep-detail-hibernate-unknown = For idle, the lid, the power button and the Sleep menu items. Hibernates after a while asleep, set by the system
+settings-sleep-detail-hibernate = Hibernates after { $duration } asleep
+settings-sleep-detail-hibernate-unknown = Hibernates after a while asleep, set by the system
 settings-sleep-detail-no-hibernate = This computer can't hibernate, so it suspends
 settings-group-plugged-in = Plugged in
 settings-group-on-battery = On battery
@@ -522,7 +522,7 @@ settings-value-empty = None
 # Under a row the administrator has locked; the row can't be changed.
 settings-locked-by-admin = Set by your administrator
 # Under a row that is only ever saved for everyone (the greeter).
-settings-saved-for-everyone = Saved for everyone on this computer, after an administrator's password
+settings-saved-for-everyone = Saved for everyone, with an administrator's password
 # Under a row whose value differs from the system-wide one. $value is the system-wide value.
 settings-overrides-system = Overrides the system-wide setting: { $value }
 # The button on such a row: drops your own value so the system-wide one applies.

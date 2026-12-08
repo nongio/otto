@@ -414,6 +414,7 @@ pub fn row_select_rect(row: &Row, rect: Rect) -> Option<Rect> {
         return None;
     }
     Some(select_rect(
+        row,
         select_right(row, rect.right - 14.0),
         Settings::control_band(row, rect).center_y(),
     ))
@@ -531,13 +532,53 @@ pub fn pane_at(x: f32, y: f32) -> Option<usize> {
 /// The pop-up button's rect within a row, given the row's trailing edge and
 /// vertical centre. Drawing, hit-testing and popup anchoring all come through
 /// here so a click can never land somewhere different from what was drawn.
-fn select_rect(right: f32, cy: f32) -> Rect {
+fn select_rect(row: &Row, right: f32, cy: f32) -> Rect {
+    let width = select_width(row);
     Rect::from_xywh(
-        right - widgets::SELECT_W,
+        right - width,
         cy - dropdown::field::HEIGHT / 2.0,
-        widgets::SELECT_W,
+        width,
         dropdown::field::HEIGHT,
     )
+}
+
+/// How wide a row's pop-up button is: [`widgets::SELECT_W`], or wider where
+/// one of the setting's choices would not fit, up to [`widgets::SELECT_MAX_W`].
+///
+/// Sized to the widest choice rather than the current one, so the button
+/// keeps its width as the value changes.
+fn select_width(row: &Row) -> f32 {
+    let Control::Select(value) = &row.control else {
+        return widgets::SELECT_W;
+    };
+    let mut widest = dropdown::field::width_for(&select_shown(row.id, value));
+    if let Some(desc) = row.id.and_then(settings_client::describe) {
+        for choice in desc
+            .choices
+            .iter()
+            .filter(|c| !desc.unavailable_choices.contains(c))
+        {
+            widest = widest.max(dropdown::field::width_for(&select_shown(row.id, choice)));
+        }
+    }
+    widest.clamp(widgets::SELECT_W, widgets::SELECT_MAX_W)
+}
+
+/// What a pop-up button shows for `value`. The control holds the
+/// configuration token; the field shows the human name for it where there
+/// is one.
+fn select_shown(id: Option<&str>, value: &str) -> String {
+    match id {
+        Some(id) => crate::panes::keyboard_layouts::display(id, value)
+            .or_else(|| crate::panes::top_bar::display(id, value))
+            .or_else(|| crate::panes::desk::display(id, value))
+            .or_else(|| crate::panes::startup::display(id, value))
+            .or_else(|| crate::panes::dictation::display(id, value))
+            .or_else(|| crate::panes::sound::display(id, value))
+            .or_else(|| crate::panes::network::display(id, value))
+            .unwrap_or_else(|| settings_client::display_choice(id, value)),
+        None => value.to_owned(),
+    }
 }
 
 /// The text field's rect within a row. Drawing, hit-testing and the live
@@ -1888,6 +1929,7 @@ impl Settings {
         }
 
         let field = select_rect(
+            row,
             select_right(row, rect.right - 14.0),
             Self::control_band(row, rect).center_y(),
         );
@@ -2913,7 +2955,7 @@ impl Settings {
                 let readout_w = slider_readout_w(row.id, readout);
                 select_right(row, right) - readout_w - 12.0 - widgets::SLIDER_W
             }
-            Control::Select(_) => select_rect(select_right(row, right), cy).left,
+            Control::Select(_) => select_rect(row, select_right(row, right), cy).left,
             Control::Color(argb) => {
                 well_rect(select_right(row, right), cy, Color::from(*argb)).left
             }
@@ -3067,23 +3109,10 @@ impl Settings {
             }
             Control::Select(value) => {
                 let open = row.id.is_some() && row.id == self.open_dropdown;
-                // The control holds the configuration token; the field shows
-                // the schema's human name for it where there is one.
-                let shown = match row.id {
-                    Some(id) => crate::panes::keyboard_layouts::display(id, value)
-                        .or_else(|| crate::panes::top_bar::display(id, value))
-                        .or_else(|| crate::panes::desk::display(id, value))
-                        .or_else(|| crate::panes::startup::display(id, value))
-                        .or_else(|| crate::panes::dictation::display(id, value))
-                        .or_else(|| crate::panes::sound::display(id, value))
-                        .or_else(|| crate::panes::network::display(id, value))
-                        .unwrap_or_else(|| settings_client::display_choice(id, value)),
-                    None => value.clone(),
-                };
                 dropdown::field::draw(
                     canvas,
-                    select_rect(select_right(row, right), cy),
-                    &shown,
+                    select_rect(row, select_right(row, right), cy),
+                    &select_shown(row.id, value),
                     if row.inactive {
                         DropdownInteraction::Disabled
                     } else if open {
