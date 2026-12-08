@@ -31,7 +31,7 @@ is left. By hand:
 1. **Install an agent** and log it in: Claude Code, OpenCode, Codex, Hermes or
    pi. Otto runs the command you name; it does not manage accounts or keys.
    Sessions run in herdr (Otto's packages install herdr-core), which runs
-   Claude Code, pi and OpenCode.
+   Claude Code, pi, OpenCode and Codex.
 2. **Start the service**, which is off until you ask for it:
 
    ```sh
@@ -188,15 +188,16 @@ from [herdr.dev](https://herdr.dev). Otto installs herdr's
 there, so herdr always knows when the agent is working or waiting for you.
 
 When [herdr](https://herdr.dev) is installed, every session runs in it, as
-the agent's own program in a herdr terminal: Claude Code, pi or OpenCode, with
+the agent's own program in a herdr terminal: Claude Code, pi, OpenCode or Codex, with
 the screen you know from using it by hand. Ask, Sessions and Studio show the
 same session: what you write in Ask is typed into the terminal, and what you
 write in the terminal shows up in Ask. Work in whichever is closer.
 
 - **It keeps running.** Close Ask, Studio, even herdr-app, and the agent
   carries on in herdr. The sessions are still listed the next time you look.
-  One whose agent has quit shows a grey ring; opening it starts the agent
-  again where it left off.
+  One that finished while you were away has a green dot until you open it,
+  here or in herdr-app. One whose agent has quit shows a grey ring; opening
+  it starts the agent again where it left off.
 - **`Ctrl+O` shows the session in herdr-app**, in its own tab, opening the app
   if it is closed and starting the agent again if it had quit. Unlike a
   terminal opened from Otto, the session stays in Ask too.
@@ -204,38 +205,41 @@ write in the terminal shows up in Ask. Work in whichever is closer.
   whose folder is the session's. With none, a space is made there, named
   after the agent's `space` in `agents.toml`, or after the folder.
 - **Claude Code you start yourself is picked up.** Run `claude` in a herdr
-  tab and the session appears in Ask, like one started from Otto.
+  tab and the session appears in Ask, like one started from Otto. So does
+  `codex`, once you've sent it the first prompt, when you have a Codex agent.
 - **Removing a session in Ask** ends its agent and closes its terminal. A
   Claude Code you started by hand in a shell is only let go: the shell stays.
 - **Questions and permission requests** from Claude Code come to Otto, as
   they do when Otto runs the agent: in Ask, or on the island when no window
   is watching. A permission request offers Claude's own "don't ask again"
   choices. Left unanswered for about nine minutes, Claude asks in its terminal
-  instead. pi and OpenCode ask in their terminal for now, so press `Ctrl+O`
-  when one stops to ask.
+  instead. pi, OpenCode and Codex ask in their terminal for now, so press
+  `Ctrl+O` when one stops to ask.
 
-herdr runs Claude Code, pi and OpenCode, so only those agents are offered
-there. Codex, Hermes and Gemini run only when Otto runs the agents. With none
+herdr runs Claude Code, pi, OpenCode and Codex, so only those agents are
+offered there. Hermes and Gemini run only when Otto runs the agents. With none
 of your agents able to run in herdr, it offers plain Claude Code.
 
-In herdr an agent's `command` is the agent's own program, `claude`, `pi` or
-`opencode`, with no `args` (the `npx` adapter line of an agent set up for Otto
+In herdr an agent's `command` is the agent's own program, `claude`, `pi`,
+`opencode` or `codex`, with no `args` (the `npx` adapter line of an agent set up for Otto
 works too). herdr starts it with the PATH a login shell gets, so a program
 that runs in a new terminal runs there too. Some keys in `agents.toml` have no
 effect in herdr: `permissions`, `env`, `config` and the `enter` lines. What
 an agent may do without asking is up to the agent's own settings and `mode`,
 the permission mode its sessions start in (Claude Code's, such as
-`acceptEdits`; `auto` also lets OpenCode approve on its own). `name`,
+`acceptEdits`; `auto` also lets OpenCode approve on its own, and Codex work
+in its folder without asking). `name`,
 `model`, `folder`, `agent`, `skills`, `colour` and `space` are used.
 
 When sessions run in herdr and some of your agents are still set up for Otto,
 `otto-setup` offers **Rewrite for herdr** on its Review page. It is off until
 you tick it, and its details show each agent before and after. Each one is
 written again the way setup writes a new herdr agent, keeping only its `id`,
-`name`, `model`, `mode`, `skills`, `folder`, `colour`, `space` and comments. Who it answers as follows the
+`name`, `description`, `model`, `mode`, `skills`, `folder`, `colour`, `space` and comments. Who it answers as follows the
 Otto box on the Agents page: a persona of its own, its `permissions`, `env`,
-`config` and any other keys are not carried over. Codex and Hermes agents are
-never offered, since herdr doesn't run them. Apply copies `agents.toml` to
+`config` and any other keys are not carried over. Agents herdr doesn't run,
+such as Hermes or one with a command of your own, are removed; the
+backup keeps them, for when you switch back to Otto. Apply copies `agents.toml` to
 `agents.toml.bak` first. Run without the interface,
 `otto-setup --apply --rewrite` does the same; plain `--apply` leaves your
 agents as they are.
@@ -362,11 +366,22 @@ that names the file.
   else uses.
 - **No dialog appears when it needs you.** Permission requests and questions
   are drawn by otto-islands; without it, a permission request is denied and a
-  question waits in the conversation. In herdr, pi and OpenCode ask in their
-  terminal: press `Ctrl+O` to answer there.
-- **An agent is missing from the list in herdr.** herdr runs Claude Code, pi
-  and OpenCode only. Switch Sessions run in to Otto for the others.
+  question waits in the conversation. In herdr, pi, OpenCode and Codex ask in
+  their terminal: press `Ctrl+O` to answer there.
+- **An agent is missing from the list in herdr.** herdr runs Claude Code, pi,
+  OpenCode and Codex only. Switch Sessions run in to Otto for the others.
 - **Sessions in herdr don't start.** `otto-agents doctor` says whether the
-  service finds `hc`, `herdr-app` and each agent's program (and `sqlite3`,
-  which it reads OpenCode's sessions with). The service needs `hc` and
-  `herdr-app` on its own PATH; `otto-setup` adds them.
+  service finds `hc`, `herdr-app`, `herdr` and each agent's program (and
+  `sqlite3`, which it reads OpenCode's sessions with). The service needs
+  herdr's three on its own PATH; `otto-setup` adds them.
+- **OpenCode in herdr doesn't show whether it's working.** Otto writes a
+  plugin, `~/.config/opencode/plugins/otto-program-status.js`, that has
+  OpenCode tell the terminal. `otto-agents plugins status` says whether it is
+  there; `otto-agents plugins install` (or `otto-setup`) writes it.
+- **Codex in herdr doesn't show whether it's working.** Otto adds a hook,
+  `~/.codex/otto-program-status.sh`, to Codex's `hooks.json`, and marks it
+  trusted in Codex's `config.toml`, so Codex runs it without asking. Your own
+  hooks stay as they are. `otto-agents plugins status` says whether it is
+  there; `otto-agents plugins install` writes it. A script of that name
+  without Otto's note at the top is yours, and is left alone: move it aside
+  to get Otto's.

@@ -1386,6 +1386,7 @@ launcher-search-agents = Пошук сеансів агентів…
 launcher-agents-untitled = Сеанс без назви
 # Agents mode: what a session in the list is doing, before its folder.
 launcher-agents-idle = Неактивний
+launcher-agents-done = Готово
 launcher-agents-working = Працює
 launcher-agents-needs-input = Чекає на відповідь
 launcher-agents-error = Помилка

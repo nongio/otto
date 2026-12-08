@@ -21,10 +21,11 @@ use toml_edit::{DocumentMut, Item};
 pub const SERVICE: &str = "otto-agents.service";
 
 /// The programs setup always looks for: Node, every harness's own program
-/// and adapter, herdr's two (`hc`, herdr-core's command, and `herdr-app`),
+/// and adapter, herdr's three (`hc`, herdr-core's command, `herdr-app` and
+/// `herdr`),
 /// `sqlite3`, which reads OpenCode's sessions in herdr, and otto-agents. The
 /// commands the agent list names are looked for too.
-pub const PROGRAMS: [&str; 15] = [
+pub const PROGRAMS: [&str; 16] = [
     "node",
     "npm",
     "npx",
@@ -38,6 +39,7 @@ pub const PROGRAMS: [&str; 15] = [
     "pi-acp",
     "hc",
     "herdr-app",
+    "herdr",
     "sqlite3",
     "otto-agents",
 ];

@@ -158,7 +158,7 @@ pub fn harness(facts: &Facts, choices: &plan::Choices, harness: Harness) -> Stri
         )),
         Readiness::OttoOnly => {
             out.push(format!(
-                "herdr runs Claude Code, pi and OpenCode, not {name}. To add {name},"
+                "herdr runs Claude Code, pi, OpenCode and Codex, not {name}. To add {name},"
             ));
             out.push("switch Sessions run in to Otto at the top of this page.".into());
         }
@@ -304,11 +304,11 @@ pub fn sessions(facts: &Facts, choices: &plan::Choices) -> String {
         "herdr runs each session as the agent's own program, in a terminal".to_owned(),
         "of its own: Ask shows the conversation, Ctrl+O opens the terminal".to_owned(),
         "in herdr-app, and the session keeps going when Otto's windows".to_owned(),
-        "close. It runs Claude Code, pi and OpenCode.".to_owned(),
+        "close. It runs Claude Code, pi, OpenCode and Codex.".to_owned(),
         String::new(),
         "Otto runs every agent itself, over ACP (Agent Client Protocol), with".to_owned(),
-        "an adapter in between for those that need one. Codex and Hermes".to_owned(),
-        "run only this way.".to_owned(),
+        "an adapter in between for those that need one. Hermes runs only".to_owned(),
+        "this way.".to_owned(),
         String::new(),
         "Unless agents.toml says which, sessions run in herdr when it is".to_owned(),
         "installed, and in Otto when it is not.".to_owned(),
@@ -349,8 +349,11 @@ pub fn sessions(facts: &Facts, choices: &plan::Choices) -> String {
         out.push(format!(
             "Setup installs nothing. herdr's own guide is at {HERDR_SITE};"
         ));
-        out.push("then check that both commands are found:".into());
-        out.push(cmd("command -v hc herdr-app"));
+        out.push("then check that its commands are found:".into());
+        out.push(cmd(format!(
+            "command -v {}",
+            plan::HERDR_PROGRAMS.join(" ")
+        )));
     }
     out.join("\n")
 }
@@ -370,7 +373,9 @@ pub fn rewrite(facts: &Facts, choices: &plan::Choices) -> String {
         String::new(),
         "Rewriting one writes it again the way setup writes a new agent".to_owned(),
         "for herdr. Who it answers as follows the Otto box on the Agents".to_owned(),
-        "page, not the old entry.".to_owned(),
+        "page, not the old entry. An agent herdr does not run (Hermes, any".to_owned(),
+        "other command) is removed, since in herdr nothing runs it; the".to_owned(),
+        "backup keeps it, for backend = \"acp\".".to_owned(),
         String::new(),
     ];
     if choices.rewrite {
@@ -412,7 +417,9 @@ pub fn herdr(facts: &Facts) -> String {
         String::new(),
         "Required while sessions run in herdr. hc, herdr-core's command,".to_owned(),
         "runs each session in a terminal of its own; herdr-app shows them,".to_owned(),
-        "and is where Ctrl+O opens a session.".to_owned(),
+        "and is where Ctrl+O opens a session. herdr installs its".to_owned(),
+        "integration for each agent, so the agent tells herdr whether it".to_owned(),
+        "is working or waiting.".to_owned(),
         String::new(),
     ];
     for program in plan::HERDR_PROGRAMS {
@@ -427,9 +434,12 @@ pub fn herdr(facts: &Facts) -> String {
     ));
     out.push("Setup installs nothing. Follow herdr's own guide at".into());
     out.push(format!(
-        "{HERDR_SITE}, then check that both commands are found:"
+        "{HERDR_SITE}, then check that its commands are found:"
     ));
-    out.push(cmd("command -v hc herdr-app"));
+    out.push(cmd(format!(
+        "command -v {}",
+        plan::HERDR_PROGRAMS.join(" ")
+    )));
     out.push(String::new());
     let unit = &facts.agents_unit;
     let seen = unit.path.is_none()
@@ -438,7 +448,7 @@ pub fn herdr(facts: &Facts) -> String {
             .all(|p| unit.found.contains_key(*p));
     out.push(step(2, "Let the agent service find them", Who::Setup, seen));
     out.push("Otto's agent service doesn't get your login shell's PATH. When".into());
-    out.push("hc or herdr-app is in a folder it doesn't look in, Apply adds".into());
+    out.push("one of them is in a folder it doesn't look in, Apply adds".into());
     out.push(format!("the folder in {}.", facts.shown(&unit.dropin)));
     out.join("\n")
 }
@@ -646,6 +656,45 @@ pub fn skills(facts: &Facts) -> String {
     out.push(String::new());
     n += 1;
     out.push(step(n, "Check", Who::You, linked));
+    out.push(cmd("otto-agents plugins status"));
+    out.join("\n")
+}
+
+/// Otto's OpenCode status report, in herdr with OpenCode among the agents.
+pub fn status_report(facts: &Facts, choices: &plan::Choices) -> String {
+    let mut out = vec![
+        "# OpenCode status".to_owned(),
+        String::new(),
+        "A plugin of Otto's has OpenCode tell the terminal it runs in whether".to_owned(),
+        "it is working, waiting on you or done, the way Claude Code does. herdr".to_owned(),
+        "reads it, so every terminal shows it, not only herdr-app's, where".to_owned(),
+        "herdr's own integration reports.".to_owned(),
+        String::new(),
+    ];
+    let Some(report) = plan::status_report(facts, choices) else {
+        out.push("  ✓ not needed: OpenCode doesn't run in herdr here".to_owned());
+        return out.join("\n");
+    };
+    let current = report.state == "current";
+    let mark = if current { "✓" } else { "✗" };
+    out.push(format!("  {mark} {:<12}{}", report.state, report.path));
+    out.push(String::new());
+    let mut n = 0;
+    if report.state == "left alone" {
+        n += 1;
+        out.push(step(n, "Move your own file aside", Who::You, false));
+        out.push("A file of yours already has this name, and Otto will not".into());
+        out.push("overwrite it. Rename yours:".into());
+        out.push(cmd(format!("mv {0} {0}.mine", report.path)));
+        out.push(String::new());
+    }
+    n += 1;
+    out.push(step(n, "Write the plugin", Who::Setup, current));
+    out.push("Apply runs:".into());
+    out.push(cmd("otto-agents plugins install"));
+    out.push(String::new());
+    n += 1;
+    out.push(step(n, "Check", Who::You, current));
     out.push(cmd("otto-agents plugins status"));
     out.join("\n")
 }

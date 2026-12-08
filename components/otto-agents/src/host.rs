@@ -24,8 +24,8 @@ use ahp_types::actions::{
     ChatTurnStartedAction, ChatTurnsLoadedAction, PartialChatSummary,
     RootActiveSessionsChangedAction, SessionChatAddedAction, SessionChatUpdatedAction,
     SessionCreationFailedAction, SessionDefaultChatChangedAction, SessionInputNeededRemovedAction,
-    SessionInputNeededSetAction, SessionMetaChangedAction, SessionReadyAction,
-    SessionTitleChangedAction, StateAction,
+    SessionInputNeededSetAction, SessionIsReadChangedAction, SessionMetaChangedAction,
+    SessionReadyAction, SessionTitleChangedAction, StateAction,
 };
 use ahp_types::commands::{
     CreateSessionParams, DispatchActionParams, DisposeSessionParams, Implementation,
@@ -208,6 +208,10 @@ struct Session {
     /// What the agent is doing outside the turns started here, as
     /// `SessionStatus` bits the backend reports: shown on top of the chat's.
     outside: u32,
+    /// Whether the agent finished since anyone last looked at the session:
+    /// the backend says so when the agent finishes, and a client viewing the
+    /// session takes it back.
+    unread: bool,
     /// Whether the agent's process runs, as the backend last said.
     running: bool,
 }
@@ -603,6 +607,7 @@ impl Host {
             runs_as,
             subject,
             outside: 0,
+            unread: false,
             running: false,
         };
         self.add_session(state, uri, session, true);
@@ -674,6 +679,7 @@ impl Host {
             runs_as: None,
             subject: Vec::new(),
             outside: 0,
+            unread: false,
             running: false,
         };
         self.add_session(state, uri.clone(), session, found.running);
@@ -812,6 +818,15 @@ impl Host {
         let channel = params.channel;
         let mut state = self.lock();
 
+        // A client viewing the session has read what the agent finished.
+        if let StateAction::SessionIsReadChanged(changed) = &params.action {
+            if state.sessions.contains_key(&channel) {
+                state.set_read(&channel, changed.is_read, Some(origin));
+                state.sync_summaries(&channel);
+                self.flush_withdrawals(&mut state);
+                return;
+            }
+        }
         // What a client keeps with a session, in its `_meta`: Preview's marks.
         if let StateAction::SessionMetaChanged(changed) = &params.action {
             if state.sessions.contains_key(&channel) {
@@ -913,9 +928,11 @@ impl Host {
                 state.set_loading(session_uri, false);
             }
             SessionEvent::Outside(bits) => {
+                let read = SessionStatus::from_bits(bits).contains(SessionStatus::IsRead);
                 if let Some(session) = state.sessions.get_mut(session_uri) {
-                    session.outside = bits;
+                    session.outside = bits & !SessionStatus::IsRead.bits();
                 }
+                state.set_read(session_uri, read, None);
             }
             SessionEvent::RequestWithdrawn(id) => {
                 state.withdraw_request(session_uri, &chat_uri, &id);
@@ -1403,6 +1420,7 @@ impl HostState {
                 runs_as: crate::agent::runs_as_from_meta(client),
                 subject: crate::agent::subject_from_meta(client),
                 outside: 0,
+                unread: false,
                 running: false,
             };
             self.sessions.insert(resource.clone(), session);
@@ -2803,6 +2821,20 @@ impl HostState {
     /// there. Everything else in the session's `_meta` is the service's, and
     /// stays as it is. Stored with the session, so it is there when the
     /// session is opened again.
+    /// Marks the session read or unread, and says so on its channel.
+    fn set_read(&mut self, session_uri: &str, read: bool, origin: Option<ActionOrigin>) {
+        let Some(session) = self.sessions.get_mut(session_uri) else {
+            return;
+        };
+        if session.unread != read {
+            return;
+        }
+        session.unread = !read;
+        let changed =
+            StateAction::SessionIsReadChanged(SessionIsReadChangedAction { is_read: read });
+        self.apply(session_uri, changed, origin);
+    }
+
     fn set_client_meta(
         &mut self,
         session_uri: &str,
@@ -2886,7 +2918,10 @@ impl HostState {
         SessionSummary {
             provider: session.state.provider.clone(),
             title: session.state.title.clone(),
-            status: chat.map_or(session.state.status, |chat| chat.status) | session.outside,
+            status: shown_status(
+                chat.map_or(session.state.status, |chat| chat.status),
+                session,
+            ),
             activity: None,
             origin: None,
             project: None,
@@ -3200,7 +3235,7 @@ impl HostState {
             return;
         };
         let chat_uri = session.chat.clone();
-        let (status, modified_at) = (chat.status | session.outside, chat.modified_at.clone());
+        let (status, modified_at) = (shown_status(chat.status, session), chat.modified_at.clone());
         let title = session.state.title.clone();
         let catalogue_stale = session.state.chats.iter().any(|c| {
             c.resource == chat_uri && (c.status != status || c.modified_at != modified_at)
@@ -3934,6 +3969,17 @@ fn question_meta(
         meta.insert("otto".into(), otto.into());
         meta
     })
+}
+
+/// A session's status as clients see it: its chat's, what the agent does
+/// outside the turns started here, and whether it was read.
+fn shown_status(chat_status: u32, session: &Session) -> u32 {
+    let read = if session.unread {
+        0
+    } else {
+        SessionStatus::IsRead.bits()
+    };
+    chat_status | session.outside | read
 }
 
 #[cfg(test)]

@@ -182,8 +182,8 @@ struct ServeArgs {
     /// Serve a built-in echo agent instead of real agents, for trying out clients.
     #[arg(long)]
     echo: bool,
-    /// Run sessions as agents' own terminals in herdr: Claude Code, pi or
-    /// opencode (plan 0016). The default when herdr is installed, unless
+    /// Run sessions as agents' own terminals in herdr: Claude Code, pi,
+    /// opencode or Codex (plan 0016). The default when herdr is installed, unless
     /// `agents.toml` sets `backend`.
     #[arg(long, conflicts_with_all = ["echo", "acp"])]
     herdr: bool,

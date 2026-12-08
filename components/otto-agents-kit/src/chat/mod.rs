@@ -46,7 +46,8 @@ use ahp::reducers::apply_action_to_chat;
 use ahp::{Client, SubscriptionEvent};
 use ahp_types::actions::{
     ChatInputAnswerChangedAction, ChatInputCompletedAction, ChatPendingMessageSetAction,
-    ChatToolCallConfirmedAction, ChatTurnCancelledAction, SessionMetaChangedAction, StateAction,
+    ChatToolCallConfirmedAction, ChatTurnCancelledAction, SessionIsReadChangedAction,
+    SessionMetaChangedAction, StateAction,
 };
 use ahp_types::common::StringOrMarkdown;
 use ahp_types::state::{
@@ -2299,6 +2300,7 @@ async fn serve(
             return;
         }
     };
+    mark_read(&client, session_events.uri()).await;
 
     loop {
         tokio::select! {
@@ -2374,6 +2376,10 @@ async fn serve(
                 Some(SubscriptionEvent::Action(envelope)) => match envelope.action {
                     StateAction::SessionCreationFailed(failed) => {
                         reporter.send(Update::Failed(failed.error.message));
+                    }
+                    // Open here, so whatever the agent finishes is seen.
+                    StateAction::SessionIsReadChanged(changed) if !changed.is_read => {
+                        mark_read(&client, session_events.uri()).await;
                     }
                     StateAction::SessionMetaChanged(changed) => {
                         reporter.send(Update::Terminal(Terminal::from_meta(changed.meta.as_ref())));
@@ -2507,6 +2513,15 @@ async fn release(client: &Client, session: &str) {
         .await;
     if let Err(err) = released {
         tracing::warn!(%err, %session, "could not hand the session to its terminal");
+    }
+}
+
+/// Says `session` was read: it is open here. Failing is logged and nothing
+/// more; the session's row stays marked done.
+async fn mark_read(client: &Client, session: &str) {
+    let action = StateAction::SessionIsReadChanged(SessionIsReadChangedAction { is_read: true });
+    if let Err(err) = client.dispatch(session.to_owned(), action).await {
+        tracing::warn!(%err, %session, "could not mark the session read");
     }
 }
 
@@ -3559,7 +3574,8 @@ mod tests {
             "resource": format!("ahp-session:/{id}"),
             "provider": "claude",
             "title": title,
-            "status": 1,
+            // Idle, and read.
+            "status": 33,
             "createdAt": "2026-09-15T10:00:00.000Z",
             "modifiedAt": "2026-09-15T10:00:00.000Z",
             "workingDirectories": ["file:///home/me/My%20Projects"],
@@ -3574,8 +3590,17 @@ mod tests {
             session.status = bits;
             session_activity(&session)
         };
-        assert_eq!(with_status(SessionStatus::Idle.bits()), Activity::Idle);
-        assert_eq!(with_status(SessionStatus::Error.bits()), Activity::Idle);
+        let read = SessionStatus::IsRead.bits();
+        assert_eq!(
+            with_status(SessionStatus::Idle.bits() | read),
+            Activity::Idle
+        );
+        assert_eq!(
+            with_status(SessionStatus::Error.bits() | read),
+            Activity::Idle
+        );
+        // Finished, and not looked at since.
+        assert_eq!(with_status(SessionStatus::Idle.bits()), Activity::Done);
         assert_eq!(
             with_status(SessionStatus::InProgress.bits()),
             Activity::Working

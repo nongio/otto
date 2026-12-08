@@ -80,6 +80,7 @@ enum Row {
     Adapters,
     Skills,
     Profiles,
+    StatusReport,
     Step(usize),
     Apply,
 }
@@ -177,6 +178,7 @@ impl App {
             Page::Review => required
                 .into_iter()
                 .chain([Row::Skills, Row::Profiles])
+                .chain(plan::status_report(&self.facts, &self.choices).map(|_| Row::StatusReport))
                 .chain((0..self.steps.len()).map(Row::Step))
                 .chain([Row::Apply])
                 .collect(),
@@ -416,7 +418,7 @@ impl App {
             Row::Herdr | Row::Programs | Row::Node | Row::Adapters => {
                 self.status = "Setup does not install programs. Enter shows the commands.".into();
             }
-            Row::Skills | Row::Profiles => {
+            Row::Skills | Row::Profiles | Row::StatusReport => {
                 self.status = "Apply does this. Enter shows the details.".into();
             }
             Row::Step(index) if self.steps[index].title == plan::REWRITE => {
@@ -481,6 +483,7 @@ impl App {
             Row::Adapters => guide::adapters(&self.facts),
             Row::Skills => guide::skills(&self.facts),
             Row::Profiles => guide::profiles(&self.facts, &self.choices),
+            Row::StatusReport => guide::status_report(&self.facts, &self.choices),
             Row::Step(index) if self.steps[index].title == plan::REWRITE => {
                 guide::rewrite(&self.facts, &self.choices)
             }
@@ -508,6 +511,7 @@ impl App {
             Row::Adapters => "Agent adapters".into(),
             Row::Skills => "Otto's skills".into(),
             Row::Profiles => "Agent profiles".into(),
+            Row::StatusReport => "OpenCode status".into(),
             Row::Step(index) => self.steps[index].title.into(),
             Row::Apply => "Apply".into(),
         }
@@ -746,7 +750,12 @@ impl App {
             Row::Herdr => {
                 let missing = plan::herdr_missing(&self.facts);
                 if missing.is_empty() {
-                    (" ✓ ", GREEN, "hc, herdr-app found".into(), DIM)
+                    (
+                        " ✓ ",
+                        GREEN,
+                        format!("{} found", plan::HERDR_PROGRAMS.join(", ")),
+                        DIM,
+                    )
                 } else {
                     (
                         " ✗ ",
@@ -895,6 +904,24 @@ impl App {
                     )
                 }
             }
+            Row::StatusReport => match plan::status_report(&self.facts, &self.choices) {
+                Some(report) if report.state == "current" => {
+                    (" ✓ ", GREEN, "reports to herdr".into(), DIM)
+                }
+                Some(report) if report.state == "left alone" => (
+                    " ! ",
+                    YELLOW,
+                    "a file of yours has its name · Enter".into(),
+                    YELLOW,
+                ),
+                Some(report) if report.behind() => (
+                    " ● ",
+                    YELLOW,
+                    "Apply writes OpenCode's status report".into(),
+                    YELLOW,
+                ),
+                _ => (" ✓ ", GREEN, "written once OpenCode is set up".into(), DIM),
+            },
             Row::Step(index) => {
                 let step = &self.steps[index];
                 let (glyph, style) = match step.state {

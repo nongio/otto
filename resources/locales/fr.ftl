@@ -1368,6 +1368,7 @@ launcher-search-agents = Rechercher des sessions d’agent…
 launcher-agents-untitled = Session sans titre
 # Agents mode: what a session in the list is doing, before its folder.
 launcher-agents-idle = Inactive
+launcher-agents-done = Terminée
 launcher-agents-working = En cours
 launcher-agents-needs-input = En attente d’une réponse
 launcher-agents-error = Échec

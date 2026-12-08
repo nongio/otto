@@ -73,6 +73,10 @@ so the composer's agent list carries none.
 icon would go: the theme's accent while the session is working, its yellow
 while it waits for input, and its faint text colour (`text_tertiary`) when it
 is idle or stopped (a failed session included — the subtitle says it failed).
+A session that finished and nobody has opened since (its status lacks
+`IsRead`) has the theme's green and the subtitle "Done". Opening a session in
+Ask marks it read (`session/isReadChanged`), and keeps it read while it is
+open. Under herdr, herdr's `done` state is unread and its `idle` is read.
 A session the service keeps but nothing runs (`_meta.otto.running` is
 `false`, such as a herdr session whose agent quit) has a ring of that faint
 colour instead of a dot; opening it starts the agent again.

@@ -2,7 +2,7 @@
 
 Otto's agent service. It runs agent sessions and serves them over the Agent Host Protocol (AHP) on a Unix socket, so many clients share one synchronised view of each session. The launcher, the side canvas and Studio (`otto-preview`) are AHP clients of it. The same binary also has terminal views (`sessions`, `show`, `new`, `enter`), and the `acp` facade that presents the service as one ACP agent.
 
-Two backends run the sessions. With herdr installed (`hc` on `PATH`), the herdr backend runs each one as the agent's own program (Claude Code, pi or opencode) in a herdr-core terminal and mirrors it; herdr is the source of truth for which sessions exist. This ships in nightly builds, not a release yet (plan `0016`). Otherwise the ACP backend runs each agent as a child process over ACP. `backend` in `agents.toml` (`"herdr"` or `"acp"`) or `serve --herdr` / `--acp` picks one.
+Two backends run the sessions. With herdr installed (`hc` on `PATH`), the herdr backend runs each one as the agent's own program (Claude Code, pi, opencode or Codex) in a herdr-core terminal and mirrors it; herdr is the source of truth for which sessions exist. This ships in nightly builds, not a release yet (plan `0016`). Otherwise the ACP backend runs each agent as a child process over ACP. `backend` in `agents.toml` (`"herdr"` or `"acp"`) or `serve --herdr` / `--acp` picks one.
 
 How it works: [Agents](../../docs/developer/agents.md).
 
@@ -10,7 +10,7 @@ How it works: [Agents](../../docs/developer/agents.md).
 
 ## Dependencies
 - **Internal:** `otto-agents-client` (transport, socket path and URIs shared with every client), `otto-dbus` (the `dialog` proxy for permission prompts and agents' questions), `otto-foundations` (XDG directories, logging setup).
-- **External:** `ahp`, `ahp-types` and `ahp-ws` (wire types, reference client) and `agent-client-protocol` (talking to agents) define the design; `tokio` runs it. `zbus` is outbound only, to `otto-islands`, which shows dialogs; without it a permission request is denied. At run time it needs, under herdr, herdr-core's `hc` and `herdr-app` on its PATH (plus `opencode` and `sqlite3` for opencode agents), and the agents' own programs on the login-shell PATH herdr starts them with; under ACP, the agent commands named in `agents.toml`, where the default Claude agent runs through `npx`, so it needs Node.js. Either way, the agents logged in.
+- **External:** `ahp`, `ahp-types` and `ahp-ws` (wire types, reference client) and `agent-client-protocol` (talking to agents) define the design; `tokio` runs it. `zbus` is outbound only, to `otto-islands`, which shows dialogs; without it a permission request is denied. At run time it needs, under herdr, herdr-core's `hc`, `herdr-app` and `herdr` (which installs herdr's integration for each agent) on its PATH (plus `opencode` and `sqlite3` for opencode agents), and the agents' own programs on the login-shell PATH herdr starts them with; under ACP, the agent commands named in `agents.toml`, where the default Claude agent runs through `npx`, so it needs Node.js. Either way, the agents logged in.
 
 ## Develop
 - `cargo run -p otto-agents -- serve` listens on `$XDG_RUNTIME_DIR/otto-agents/agents.sock`. `serve --herdr` or `--acp` overrides the backend. `serve --echo` runs a built-in agent that repeats every prompt, for trying clients with no credentials. `--listen` (`OTTO_AGENTS_LISTEN`) and, on clients, `--url` (`OTTO_AGENTS_URL`) pick another address.
@@ -22,8 +22,8 @@ How it works: [Agents](../../docs/developer/agents.md).
 ## Where things are
 - The wire side: `src/server.rs` (WebSocket, one JSON-RPC message per text frame) and `src/rpc.rs`.
 - `src/host.rs` is the authoritative state (sessions, chats, subscriptions); `src/store.rs` keeps sessions on disk.
-- The `Backend` trait and the echo backend are `src/agent.rs`; the backends are `src/herdr.rs` (herdr) and `src/acp.rs` (ACP). `src/herdr_tools.rs` holds `herdr-ask` and `herdr-permission`, which a herdr session's Claude Code runs to reach Otto. `backend` and `[[agents]]` config is `src/config.rs` (`/etc/otto/agents.toml`, then `~/.config/otto/agents.toml`).
-- Prompts to the person (`src/dialog.rs`, `src/elicitation.rs`), the terminal views (`src/cli.rs`), the `acp` facade (`src/facade.rs`), and skills per harness for `plugins install` (`src/skills.rs`, `src/vendors.rs`), which also copies Otto's herdr-app look from `/usr/share/otto/herdr` (`src/herdr_look.rs`, files in `resources/herdr/`).
+- The `Backend` trait and the echo backend are `src/agent.rs`; the backends are `src/herdr.rs` (herdr, with Codex's command line and rollout reader in `src/codex.rs`) and `src/acp.rs` (ACP). `src/herdr_tools.rs` holds `herdr-ask` and `herdr-permission`, which a herdr session's Claude Code runs to reach Otto. `backend` and `[[agents]]` config is `src/config.rs` (`/etc/otto/agents.toml`, then `~/.config/otto/agents.toml`).
+- Prompts to the person (`src/dialog.rs`, `src/elicitation.rs`), the terminal views (`src/cli.rs`), the `acp` facade (`src/facade.rs`), and skills per harness for `plugins install` (`src/skills.rs`, `src/vendors.rs`), which also copies Otto's herdr-app look from `/usr/share/otto/herdr` (`src/herdr_look.rs`, files in `resources/herdr/`) and writes the status reports opencode and Codex give herdr (`src/opencode_status.rs`, `src/codex_status.rs`, files in `assets/`).
 
 ## Rules
 - `spec/upstream/` is a vendored copy of the AHP spec and is read-only. Change it only with `scripts/sync-spec.sh`. The normative rules are in `spec/upstream/specification/`; the type source of truth is `spec/upstream/types/*.ts`.

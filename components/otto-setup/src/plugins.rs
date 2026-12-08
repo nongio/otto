@@ -57,6 +57,24 @@ impl Render {
     }
 }
 
+/// Otto's OpenCode status report: the plugin that has OpenCode tell the
+/// terminal what it is doing, the way Claude Code does, so herdr sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusReport {
+    /// `current`, `stale`, `not there`, `left alone` when a file of the
+    /// user's has its name, or `skipped` when OpenCode is not set up.
+    pub state: String,
+    /// The file, as shown.
+    pub path: String,
+}
+
+impl StatusReport {
+    /// `otto-agents plugins install` would write it.
+    pub fn behind(&self) -> bool {
+        self.state == "stale" || self.state == "not there"
+    }
+}
+
 /// The status, as far as setup needs it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
@@ -64,6 +82,9 @@ pub struct Status {
     pub skills: Vec<Skill>,
     /// Every harness's rendering of every plugin agent.
     pub renders: Vec<Render>,
+    /// Otto's OpenCode status report; `None` from an otto-agents that does
+    /// not write one.
+    pub status_report: Option<StatusReport>,
 }
 
 impl Status {
@@ -94,7 +115,9 @@ pub fn parse(text: &str) -> Status {
     let mut status = Status::default();
     let mut plugin = String::new();
     for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("  ") {
+        if let Some(rest) = line.strip_prefix(STATUS_REPORT) {
+            status.status_report = Some(status_report(rest.trim()));
+        } else if let Some(rest) = line.strip_prefix("  ") {
             // A skill of the plugin above: `name  state  path`.
             if plugin != PLUGIN || rest.starts_with("agent:") || rest.starts_with(' ') {
                 continue;
@@ -136,6 +159,38 @@ pub fn parse(text: &str) -> Status {
         }
     }
     status
+}
+
+/// What starts the status report's line, before `state  path`.
+const STATUS_REPORT: &str = "opencode status report:";
+
+/// The status report from its line after [`STATUS_REPORT`]: `state  path`,
+/// `left alone: path is not ours`, or `skipped: opencode is not set up; …`.
+fn status_report(rest: &str) -> StatusReport {
+    let path = |text: &str| {
+        text.split_whitespace()
+            .find(|word| word.contains('/'))
+            .unwrap_or_default()
+            .trim_end_matches([';', ','])
+            .to_owned()
+    };
+    for state in ["current", "stale", "not there"] {
+        if let Some(after) = rest.strip_prefix(state) {
+            return StatusReport {
+                state: state.to_owned(),
+                path: after.trim().to_owned(),
+            };
+        }
+    }
+    let state = if rest.starts_with("left alone") {
+        "left alone"
+    } else {
+        "skipped"
+    };
+    StatusReport {
+        state: state.to_owned(),
+        path: path(rest),
+    }
 }
 
 /// A rendering line: `vendor  state  path`, the vendor padded to nine.
@@ -188,6 +243,7 @@ codex     not there  ~/.local/share/otto/agents/codex/otto.json
 pi        current    ~/.local/share/otto/agents/pi/otto-pi
 pi        stale      ~/.local/share/otto/agents/pi/otto.question.ts
 Run `otto-agents plugins install` to write them.
+opencode status report: stale      ~/.config/opencode/plugins/otto-program-status.js
 ";
 
     #[test]
@@ -221,5 +277,28 @@ Run `otto-agents plugins install` to write them.
         // pi has several files per agent: the wrapper and its extension.
         assert_eq!(of("pi", "otto"), ["current", "stale"]);
         assert!(status.renders_of("pi", "question").next().is_none());
+    }
+
+    #[test]
+    fn reads_the_status_report() {
+        let path = "~/.config/opencode/plugins/otto-program-status.js";
+        let report = parse(STATUS).status_report.unwrap();
+        assert_eq!(
+            (report.state.as_str(), report.path.as_str()),
+            ("stale", path)
+        );
+        assert!(report.behind());
+        let mine = format!("{STATUS_REPORT} left alone: {path} is not ours\n");
+        let report = parse(&mine).status_report.unwrap();
+        assert_eq!(
+            (report.state.as_str(), report.path.as_str()),
+            ("left alone", path)
+        );
+        assert!(!report.behind());
+        let skipped = format!(
+            "{STATUS_REPORT} skipped: opencode is not set up; {path} is written once it is\n"
+        );
+        assert_eq!(parse(&skipped).status_report.unwrap().state, "skipped");
+        assert!(parse("").status_report.is_none());
     }
 }

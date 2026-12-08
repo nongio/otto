@@ -194,6 +194,12 @@ fn check(facts: &Facts) -> ExitCode {
         profiles.join(", ")
     };
     println!("  {:<16}{profiles}", "Agent profiles");
+    if let Some(report) = plan::status_report(facts, &choices) {
+        println!(
+            "  {:<16}{} {}",
+            "OpenCode status", report.state, report.path
+        );
+    }
     println!("\nSteps");
     let steps = plan::steps(facts, &choices);
     for step in &steps {

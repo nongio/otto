@@ -85,7 +85,7 @@ pub const MARKER: &str = "rendered by otto-agents from";
 pub const LEGACY_MARKER: &str = "rendered by otto-agentsd from";
 
 /// Whether a rendered file is one of ours, under either marker.
-fn ours(text: &str) -> bool {
+pub(crate) fn ours(text: &str) -> bool {
     text.contains(MARKER) || text.contains(LEGACY_MARKER)
 }
 

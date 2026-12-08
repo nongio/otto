@@ -15,7 +15,7 @@ use toml_edit::{value, ArrayOfTables, DocumentMut, Item, Table, Value};
 
 #[cfg(test)]
 use crate::plugins;
-use crate::plugins::{Render, Skill};
+use crate::plugins::{Render, Skill, StatusReport};
 use crate::probe::{Backend, Facts, Unit, UnitFacts};
 
 /// The harnesses setup offers, in the order it lists them.
@@ -28,8 +28,9 @@ pub const HARNESSES: [Harness; 5] = [
 ];
 
 /// herdr's programs: `hc`, herdr-core's command, which runs the sessions,
-/// and `herdr-app`, which shows them.
-pub const HERDR_PROGRAMS: [&str; 2] = ["hc", "herdr-app"];
+/// `herdr-app`, which shows them, and `herdr`, which installs herdr's own
+/// integration for each agent, so the agent tells herdr what it is doing.
+pub const HERDR_PROGRAMS: [&str; 3] = ["hc", "herdr-app", "herdr"];
 
 /// What the user picked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -321,14 +322,26 @@ pub fn profiles<'a>(facts: &'a Facts, choices: &Choices) -> Vec<&'a Render> {
         .collect()
 }
 
+/// Otto's OpenCode status report, when the sessions run in herdr and
+/// OpenCode is among the agents: the plugin that has OpenCode tell the
+/// terminal what it is doing, so herdr shows it in every terminal, not only
+/// in herdr-app's. `None` otherwise, and when otto-agents cannot say.
+pub fn status_report<'a>(facts: &'a Facts, choices: &Choices) -> Option<&'a StatusReport> {
+    if choices.backend != Backend::Herdr || !selected(facts, choices).contains(&Harness::OpenCode) {
+        return None;
+    }
+    facts.plugins.as_ref()?.status_report.as_ref()
+}
+
 /// Whether `otto-agents plugins install` has something to do for these
-/// choices: a skill to link, or a rendering to write. A skill something
-/// else is in the way of is left to the user.
+/// choices: a skill to link, a rendering or the status report to write. A
+/// skill or file something else is in the way of is left to the user.
 pub fn plugins_behind(facts: &Facts, choices: &Choices) -> bool {
     skills(facts).iter().any(|s| !s.linked() && !s.in_the_way())
         || profiles(facts, choices)
             .iter()
             .any(|r| !r.current() && r.state != "skipped")
+        || status_report(facts, choices).is_some_and(StatusReport::behind)
 }
 
 /// The oldest Node.js the adapters run on: the Claude Code adapter asks
@@ -457,6 +470,7 @@ pub fn steps(facts: &Facts, choices: &Choices) -> Vec<Step> {
     steps.push(plugins_step(
         facts,
         changed || plugins_behind(facts, choices),
+        status_report(facts, choices),
     ));
     steps.push(unit_step(
         "Agent service",
@@ -473,7 +487,7 @@ pub fn steps(facts: &Facts, choices: &Choices) -> Vec<Step> {
 /// Node for the Node scripts. A harness's own CLI (`claude --resume`) runs in
 /// the user's terminal, not here.
 ///
-/// In herdr: `hc` and `herdr-app`, and for OpenCode `opencode` (the service
+/// In herdr: `hc`, `herdr-app` and `herdr`, and for OpenCode `opencode` (the service
 /// makes each session with `opencode import`) and `sqlite3` (it reads them).
 /// herdr starts the agents' own programs, with its own PATH.
 fn service_programs(facts: &Facts, choices: &Choices, adding: &[Harness]) -> Vec<String> {
@@ -663,12 +677,21 @@ const ACP_KEYS: [&str; 5] = ["args", "enter", "enter_new", "env", "config"];
 
 /// What a rewritten agent keeps of its old block, besides its comments.
 /// Everything else comes from the herdr preset.
-pub const KEPT: [&str; 8] = [
-    "id", "name", "model", "mode", "skills", "folder", "colour", "space",
+pub const KEPT: [&str; 9] = [
+    "id",
+    "name",
+    "description",
+    "model",
+    "mode",
+    "skills",
+    "folder",
+    "colour",
+    "space",
 ];
 
 /// One agent set up for Otto's ACP sessions, and its block once rewritten
-/// from the herdr preset.
+/// from the herdr preset, or `None` for one herdr does not run, which the
+/// rewrite removes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rewrite {
     /// Its `id`.
@@ -679,15 +702,16 @@ pub struct Rewrite {
     pub harness: Harness,
     /// Its block as it is.
     pub before: String,
-    /// Its block once rewritten.
-    pub after: String,
+    /// Its block once rewritten; `None` when it is removed.
+    pub after: Option<String>,
 }
 
-/// The agents herdr can run once rewritten: in the list the service reads,
-/// those whose harness herdr runs (Claude Code, pi, OpenCode) but which are
-/// set up for Otto's ACP sessions, with an adapter as their command or keys
-/// only ACP reads. Empty unless the sessions run in herdr, and when the files
-/// do not parse.
+/// The agents in the list the service reads that are set up for Otto's ACP
+/// sessions: those whose harness herdr runs (Claude Code, pi, OpenCode, Codex) with
+/// an adapter as their command or keys only ACP reads, which the rewrite
+/// writes again, and those herdr does not run (Hermes, any other
+/// command), which it removes, as nothing runs them in herdr. Empty unless
+/// the sessions run in herdr, and when the files do not parse.
 pub fn rewrites(facts: &Facts, choices: &Choices) -> Vec<Rewrite> {
     if choices.backend != Backend::Herdr || facts.config_error.is_some() {
         return Vec::new();
@@ -706,16 +730,20 @@ pub fn backup_path(facts: &Facts) -> PathBuf {
     PathBuf::from(path)
 }
 
-/// Rewrites, in `doc`, every agent [`rewrites`] offers, copying the system
-/// list in first when the user file lists none. Returns what it rewrote;
-/// `doc` is left as it was when there is nothing to rewrite.
+/// Rewrites, in `doc`, every agent [`rewrites`] offers and removes those
+/// herdr does not run, copying the system list in first when the user file
+/// lists none. Returns what it did; `doc` is left as it was when there is
+/// nothing to do. A `default_agent` naming a removed agent goes too.
 fn rewrite_list(doc: &mut DocumentMut, facts: &Facts, choices: &Choices) -> Vec<Rewrite> {
     let mut listed = doc.clone();
     copy_system_list(&mut listed, facts);
     let offered = listed
         .get("agents")
         .and_then(Item::as_array_of_tables)
-        .is_some_and(|list| list.iter().any(|table| acp_form(table).is_some()));
+        .is_some_and(|list| {
+            list.iter()
+                .any(|table| not_herdrs(table).is_some() || acp_form(table).is_some())
+        });
     if !offered {
         return Vec::new();
     }
@@ -723,8 +751,25 @@ fn rewrite_list(doc: &mut DocumentMut, facts: &Facts, choices: &Choices) -> Vec<
     let Some(list) = doc.get_mut("agents").and_then(Item::as_array_of_tables_mut) else {
         return Vec::new();
     };
+    let text = |table: &Table, key: &str| {
+        table
+            .get(key)
+            .and_then(Item::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
     let mut done = Vec::new();
     for table in list.iter_mut() {
+        if let Some(harness) = not_herdrs(table) {
+            done.push(Rewrite {
+                id: text(table, "id"),
+                name: text(table, "name"),
+                harness,
+                before: render_table(table),
+                after: None,
+            });
+            continue;
+        }
         let Some(harness) = acp_form(table) else {
             continue;
         };
@@ -738,32 +783,30 @@ fn rewrite_list(doc: &mut DocumentMut, facts: &Facts, choices: &Choices) -> Vec<
             }
         }
         *table = fresh;
-        let text = |key: &str| {
-            table
-                .get(key)
-                .and_then(Item::as_str)
-                .unwrap_or_default()
-                .to_owned()
-        };
         done.push(Rewrite {
-            id: text("id"),
-            name: text("name"),
+            id: text(table, "id"),
+            name: text(table, "name"),
             harness,
             before,
-            after: render_table(table),
+            after: Some(render_table(table)),
         });
+    }
+    list.retain(|table| not_herdrs(table).is_none());
+    let removed = |id: &str| done.iter().any(|r| r.after.is_none() && r.id == id);
+    if doc
+        .get("default_agent")
+        .and_then(Item::as_str)
+        .is_some_and(removed)
+    {
+        doc.remove("default_agent");
     }
     done
 }
 
-/// The harness of an agent set up for Otto's ACP sessions, when herdr runs
-/// it. `None` when herdr does not run its harness, or when the agent is
-/// already in herdr's form: the harness's own program, with none of
-/// [`ACP_KEYS`].
-///
-/// The harness is read from the command line the way the rest of setup
-/// reads it ([`Harness::detect`]).
-fn acp_form(table: &Table) -> Option<Harness> {
+/// The harness an agent runs, read from its command line the way the rest
+/// of setup reads it ([`Harness::detect`]); for one with no `command`,
+/// which the service cannot read, from its enter line, else its `id`.
+fn harness_of(table: &Table) -> Harness {
     let words: Vec<String> = table
         .get("command")
         .and_then(Item::as_str)
@@ -771,9 +814,35 @@ fn acp_form(table: &Table) -> Option<Harness> {
         .chain(strings(table, "args"))
         .map(str::to_owned)
         .collect();
-    let harness = Harness::detect(&words);
+    if !words.is_empty() {
+        return Harness::detect(&words);
+    }
+    let enter: Vec<String> = strings(table, "enter").take(1).map(str::to_owned).collect();
+    let id = table.get("id").and_then(Item::as_str).unwrap_or_default();
+    Some(Harness::detect(&enter))
+        .filter(|harness| *harness != Harness::Custom)
+        .or_else(|| Harness::ALL.into_iter().find(|harness| harness.id() == id))
+        .unwrap_or(Harness::Custom)
+}
+
+/// The harness of an agent herdr does not run, which the rewrite removes.
+fn not_herdrs(table: &Table) -> Option<Harness> {
+    Some(harness_of(table)).filter(|harness| harness.herdr_program().is_none())
+}
+
+/// The harness of an agent set up for Otto's ACP sessions, when herdr runs
+/// it. `None` when herdr does not run its harness, or when the agent is
+/// already in herdr's form: the harness's own program, with none of
+/// [`ACP_KEYS`].
+///
+/// The harness is read by [`harness_of`]. An agent with no `command`, which
+/// the service cannot read, is always rewritten, so it gets one.
+fn acp_form(table: &Table) -> Option<Harness> {
+    let harness = harness_of(table);
     let program = harness.herdr_program()?;
-    let command = words.first()?;
+    let Some(command) = table.get("command").and_then(Item::as_str) else {
+        return Some(harness);
+    };
     let named = Path::new(command)
         .file_name()
         .and_then(|name| name.to_str())
@@ -820,17 +889,24 @@ pub fn rewrite_preview(facts: &Facts, choices: &Choices, rewrites: &[Rewrite]) -
         format!("It answers as {persona}."),
         "Who it answered as before, its permissions, env, config and any".to_owned(),
         "other keys are not carried over.".to_owned(),
+        "An agent herdr does not run (Hermes, any other command) is".to_owned(),
+        "removed: in herdr nothing runs it.".to_owned(),
         String::new(),
     ];
     for rewrite in rewrites {
-        let harness = rewrite.harness.name().unwrap_or_default();
+        let harness = rewrite.harness.name().unwrap_or("its own command");
         out.push(format!(
             "{} ({}), {harness}. Now:",
             rewrite.name, rewrite.id
         ));
         out.extend(gutter(&rewrite.before));
-        out.push("After:".to_owned());
-        out.extend(gutter(&rewrite.after));
+        match &rewrite.after {
+            Some(after) => {
+                out.push("After:".to_owned());
+                out.extend(gutter(after));
+            }
+            None => out.push("Removed: herdr does not run it.".to_owned()),
+        }
         out.push(String::new());
     }
     let shown = facts.shown(&facts.config_path);
@@ -859,26 +935,36 @@ fn rewrite_step(facts: &Facts, choices: &Choices) -> Option<Step> {
     if rewrites.is_empty() {
         return None;
     }
-    let names = rewrites
-        .iter()
-        .map(|r| r.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
+    let names = |removed: bool| {
+        rewrites
+            .iter()
+            .filter(|r| r.after.is_none() == removed)
+            .map(|r| r.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let (kept, gone) = (names(false), names(true));
     let detail = rewrite_preview(facts, choices, &rewrites).join("\n");
     if !choices.rewrite {
+        let what = match (kept.is_empty(), gone.is_empty()) {
+            (false, true) => format!("{kept}: set up for Otto, not herdr"),
+            (true, false) => format!("{gone}: herdr doesn't run them"),
+            _ => format!("{kept} set up for Otto; {gone} not run in herdr"),
+        };
         return Some(Step {
             state: State::Offered,
             detail,
-            ..Step::done(
-                REWRITE,
-                format!("{names}: set up for Otto, not herdr · space to rewrite"),
-            )
+            ..Step::done(REWRITE, format!("{what} · space to rewrite"))
         });
     }
     let mut doc = facts.user_config.parse::<DocumentMut>().ok()?;
     rewrite_list(&mut doc, facts, choices);
     let mut actions = Vec::new();
-    let mut summary = format!("rewrite {names}");
+    let mut summary = match (kept.is_empty(), gone.is_empty()) {
+        (false, true) => format!("rewrite {kept}"),
+        (true, false) => format!("remove {gone}"),
+        _ => format!("rewrite {kept}, remove {gone}"),
+    };
     if !facts.user_config.trim().is_empty() {
         actions.push(Action::Write {
             path: backup_path(facts),
@@ -1000,7 +1086,7 @@ fn hermes_step(facts: &Facts, persona: &str) -> Step {
 /// Runs `otto-agents plugins install` when it has something to do: a skill
 /// or rendering behind, or any other change, since a new agent needs its
 /// rendering.
-fn plugins_step(facts: &Facts, needed: bool) -> Step {
+fn plugins_step(facts: &Facts, needed: bool, report: Option<&StatusReport>) -> Step {
     let title = "Teach the agents";
     if !facts.found.contains_key("otto-agents") {
         return Step::blocked(title, "otto-agents is not installed");
@@ -1008,11 +1094,8 @@ fn plugins_step(facts: &Facts, needed: bool) -> Step {
     if !needed {
         return Step::done(title, "up to date");
     }
-    Step {
-        title,
-        state: State::Todo,
-        summary: "link Otto's skills and write each agent's copy".into(),
-        detail: "$ otto-agents plugins install
+    let mut summary = "link Otto's skills and write each agent's copy".to_owned();
+    let mut detail = "$ otto-agents plugins install
 
 \
                  Links Otto's skills into ~/.agents/skills and writes Otto's
@@ -1020,7 +1103,20 @@ fn plugins_step(facts: &Facts, needed: bool) -> Step {
                  instructions in the format each agent reads. Safe to run again:
 \
                  it only writes what changed."
-            .into(),
+        .to_owned();
+    if let Some(report) = report.filter(|report| report.behind()) {
+        summary.push_str(", and OpenCode's status report");
+        detail.push_str(&format!(
+            "\n\nIt also writes {}, which has OpenCode tell\n\
+             herdr whether it is working or waiting.",
+            report.path
+        ));
+    }
+    Step {
+        title,
+        state: State::Todo,
+        summary,
+        detail,
         actions: vec![Action::run(&["otto-agents", "plugins", "install"])],
     }
 }
@@ -1150,6 +1246,33 @@ pub(crate) mod tests {
         let mut configured = facts.clone();
         configured.configured = vec![Harness::OpenCode];
         assert!(Choices::initial(&configured).picks.is_empty());
+    }
+
+    #[test]
+    fn opencode_in_herdr_gets_the_status_report() {
+        let mut facts = herdr_facts();
+        facts.plugins = Some(plugins::parse(
+            "opencode status report: not there  ~/.config/opencode/plugins/otto-program-status.js\n",
+        ));
+        let mut choices = Choices::initial(&facts);
+        choices.picks = vec![Harness::Claude];
+        assert!(status_report(&facts, &choices).is_none());
+        assert!(!plugins_behind(&facts, &choices));
+        choices.picks = vec![Harness::OpenCode];
+        assert!(plugins_behind(&facts, &choices));
+        let teach = steps(&facts, &choices)
+            .into_iter()
+            .find(|s| s.title == "Teach the agents")
+            .unwrap();
+        assert_eq!(teach.state, State::Todo);
+        assert!(
+            teach.detail.contains("otto-program-status.js"),
+            "{}",
+            teach.detail
+        );
+        // Not in Otto's own sessions, where herdr does not run it.
+        choices.set_backend(&facts, Backend::Acp);
+        assert!(status_report(&facts, &choices).is_none());
     }
 
     #[test]
@@ -1303,7 +1426,7 @@ pub(crate) mod tests {
     /// finds it.
     fn herdr_facts() -> Facts {
         let mut facts = facts();
-        for program in ["hc", "herdr-app", "sqlite3"] {
+        for program in ["hc", "herdr-app", "herdr", "sqlite3"] {
             let path = PathBuf::from("/usr/bin").join(program);
             facts.found.insert(program.into(), path.clone());
             facts.agents_unit.found.insert(program.into(), path);
@@ -1319,8 +1442,12 @@ pub(crate) mod tests {
         assert_eq!(writes_backend(&facts, &choices), None);
         assert_eq!(choices.picks, [Harness::Claude, Harness::OpenCode]);
         assert_eq!(
-            readiness(&facts, Backend::Herdr, Harness::Codex),
+            readiness(&facts, Backend::Herdr, Harness::Hermes),
             Readiness::OttoOnly
+        );
+        assert_eq!(
+            readiness(&facts, Backend::Herdr, Harness::Codex),
+            Readiness::Missing(vec!["codex"])
         );
         assert_eq!(
             readiness(&facts, Backend::Herdr, Harness::Pi),
@@ -1380,7 +1507,7 @@ pub(crate) mod tests {
         assert_eq!(choices.backend, Backend::Acp);
         choices.set_backend(&facts, Backend::Herdr);
         assert_eq!(writes_backend(&facts, &choices), Some(Backend::Herdr));
-        assert_eq!(herdr_missing(&facts), ["hc", "herdr-app"]);
+        assert_eq!(herdr_missing(&facts), ["hc", "herdr-app", "herdr"]);
         let text = render_config(&facts, &choices, &choices.picks).unwrap();
         let doc: DocumentMut = text.parse().unwrap();
         assert_eq!(doc["backend"].as_str(), Some("herdr"));
@@ -1433,11 +1560,11 @@ pub(crate) mod tests {
         let mut facts = herdr_facts();
         facts
             .found
-            .insert("codex".into(), PathBuf::from("/usr/bin/codex"));
+            .insert("hermes".into(), PathBuf::from("/usr/bin/hermes"));
         facts.configured = vec![Harness::Pi];
         let mut choices = Choices {
             backend: Backend::Acp,
-            picks: vec![Harness::Claude, Harness::Codex],
+            picks: vec![Harness::Claude, Harness::Hermes],
             ..Choices::initial(&facts)
         };
         choices.set_backend(&facts, Backend::Herdr);
@@ -1484,7 +1611,11 @@ CLAUDE_CODE_FLAG = "1"
         assert_eq!(found[0].id, "claude");
         assert_eq!(found[0].harness, Harness::Claude);
         assert!(found[0].before.contains("claude-agent-acp"));
-        assert!(!found[0].after.contains("claude-agent-acp"));
+        assert!(!found[0]
+            .after
+            .as_ref()
+            .unwrap()
+            .contains("claude-agent-acp"));
 
         // Offered and off: nothing is written until it is chosen.
         assert!(!choices.rewrite);
@@ -1563,6 +1694,44 @@ CLAUDE_CODE_FLAG = "1"
     }
 
     #[test]
+    fn an_agent_without_a_command_is_given_one() {
+        let mut facts = herdr_facts();
+        facts.user_config = "[[agents]]\n\
+            id = \"claude\"\n\
+            name = \"Otto\"\n\
+            description = \"Otto's own helper\"\n\
+            enter = [\"claude\", \"--resume\", \"{session}\"]\n\
+            \n\
+            [[agents]]\n\
+            id = \"pi\"\n\
+            \n\
+            [[agents]]\n\
+            id = \"codex\"\n"
+            .into();
+        let choices = Choices::initial(&facts);
+        let rewrites = rewrites(&facts, &choices);
+        let found: Vec<_> = rewrites
+            .iter()
+            .map(|r| (r.id.as_str(), r.harness, r.after.is_some()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("claude", Harness::Claude, true),
+                ("pi", Harness::Pi, true),
+                ("codex", Harness::Codex, true),
+            ]
+        );
+        let codex: DocumentMut = rewrites[2].after.as_ref().unwrap().parse().unwrap();
+        assert_eq!(codex["agents"][0]["command"].as_str(), Some("codex"));
+        let after: DocumentMut = rewrites[0].after.as_ref().unwrap().parse().unwrap();
+        let claude = &after["agents"][0];
+        assert_eq!(claude["command"].as_str(), Some("claude"));
+        assert_eq!(claude["description"].as_str(), Some("Otto's own helper"));
+        assert!(claude.get("enter").is_none());
+    }
+
+    #[test]
     fn the_persona_follows_the_otto_choice() {
         let mut facts = herdr_facts();
         facts.user_config = ACP_CLAUDE.into();
@@ -1573,14 +1742,22 @@ CLAUDE_CODE_FLAG = "1"
         assert!(otto.otto);
         let found = rewrites(&facts, &otto);
         assert!(
-            found[0].after.contains("agent = \"otto\""),
+            found[0]
+                .after
+                .as_ref()
+                .unwrap()
+                .contains("agent = \"otto\""),
             "{}",
-            found[0].after
+            found[0].after.as_ref().unwrap()
         );
         assert!(
-            !found[0].after.contains("agent = \"reviewer\""),
+            !found[0]
+                .after
+                .as_ref()
+                .unwrap()
+                .contains("agent = \"reviewer\""),
             "{}",
-            found[0].after
+            found[0].after.as_ref().unwrap()
         );
 
         let plain = Choices {
@@ -1588,7 +1765,8 @@ CLAUDE_CODE_FLAG = "1"
             ..otto
         };
         let found = rewrites(&facts, &plain);
-        assert!(!found[0].after.contains("agent ="), "{}", found[0].after);
+        let after = found[0].after.as_ref().unwrap();
+        assert!(!after.contains("agent ="), "{after}");
         let detail = rewrite_preview(&facts, &plain, &found).join("\n");
         assert!(detail.contains("Otto box is unticked"), "{detail}");
     }
@@ -1610,17 +1788,52 @@ CLAUDE_CODE_FLAG = "1"
     }
 
     #[test]
-    fn a_codex_agent_is_never_offered() {
+    fn codex_is_rewritten_and_agents_herdr_does_not_run_are_removed() {
         let mut facts = herdr_facts();
         facts.user_config = "[[agents]]\nid = \"codex\"\nname = \"Codex\"\n\
             command = \"npx\"\nargs = [\"-y\", \"@agentclientprotocol/codex-acp@latest\"]\n\
             [agents.env]\nCODEX_CONFIG = \"{~/codex/otto.json}\"\n\
+            [agents.config]\ncollaboration_mode = \"plan\"\n\
             [[agents]]\nid = \"hermes\"\nname = \"Hermes\"\n\
             command = \"hermes\"\nargs = [\"-p\", \"otto\", \"acp\"]\n"
             .into();
-        let doc: DocumentMut = facts.user_config.parse().unwrap();
-        assert_eq!(doc["agents"].as_array_of_tables().unwrap().len(), 2);
-        assert!(rewrites(&facts, &Choices::initial(&facts)).is_empty());
+        facts
+            .user_config
+            .insert_str(0, "default_agent = \"hermes\"\n");
+        let mut choices = Choices::initial(&facts);
+        let found = rewrites(&facts, &choices);
+        let removed: Vec<_> = found
+            .iter()
+            .map(|r| (r.id.as_str(), r.harness, r.after.is_none()))
+            .collect();
+        assert_eq!(
+            removed,
+            [
+                ("codex", Harness::Codex, false),
+                ("hermes", Harness::Hermes, true)
+            ]
+        );
+        choices.rewrite = true;
+        let step = steps(&facts, &choices)
+            .into_iter()
+            .find(|s| s.title == REWRITE)
+            .unwrap();
+        assert_eq!(
+            step.summary,
+            "rewrite Codex, remove Hermes, back up agents.toml first"
+        );
+        let Action::Write { text, .. } = step.actions.last().unwrap() else {
+            panic!("expected a write: {step:#?}");
+        };
+        let doc: DocumentMut = text.parse().unwrap();
+        assert!(doc.get("default_agent").is_none(), "{text}");
+        let agents = doc["agents"].as_array_of_tables().unwrap();
+        assert_eq!(agents.len(), 1, "{text}");
+        let codex = agents.get(0).unwrap();
+        assert_eq!(codex["command"].as_str(), Some("codex"));
+        assert!(codex.get("args").is_none(), "{text}");
+        assert!(codex.get("env").is_none(), "{text}");
+        assert!(codex.get("config").is_none(), "{text}");
     }
 
     #[test]

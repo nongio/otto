@@ -1321,6 +1321,7 @@ launcher-search-agents = エージェントセッションを検索…
 launcher-agents-untitled = 名称未設定のセッション
 # Agents mode: what a session in the list is doing, before its folder.
 launcher-agents-idle = 待機中
+launcher-agents-done = 完了
 launcher-agents-working = 作業中
 launcher-agents-needs-input = 回答待ち
 launcher-agents-error = 失敗
