@@ -90,6 +90,15 @@ pub enum DropdownInteraction {
     Disabled,
 }
 
+/// The narrowest field that shows `label` whole.
+///
+/// The label's width in [`LABEL_STYLE`] plus the inset before it and the
+/// indicator gutter after it. A field showing one of several values is sized
+/// to the widest of them, so it keeps its width as the value changes.
+pub fn width_for(label: &str) -> f32 {
+    TEXT_INSET + LABEL_STYLE.font().measure_str(label, None).0 + CHEVRON_GUTTER
+}
+
 /// Is `(x, y)` within the field? Reads the same `rect` [`draw`] paints into,
 /// so hit-testing cannot drift from what is on screen.
 pub fn hit_test(rect: Rect, x: f32, y: f32) -> bool {

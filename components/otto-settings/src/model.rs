@@ -202,7 +202,7 @@ impl Row {
         }
 
         let Some(desc) = desc else {
-            return self;
+            return self.without_empty_detail();
         };
         if desc.locked {
             // The administrator's value, shown and not offered for change.
@@ -228,6 +228,16 @@ impl Row {
                 self.remove_label =
                     Some(Cow::Borrowed(otto_kit::t!("settings-use-system-setting")));
             }
+        }
+        self.without_empty_detail()
+    }
+
+    /// An empty detail is how a pane keeps the schema's sentence off a row;
+    /// once nothing has filled it, the row has no detail line at all, and is
+    /// a single line tall with its label centred.
+    fn without_empty_detail(mut self) -> Self {
+        if self.detail.as_deref().is_some_and(str::is_empty) {
+            self.detail = None;
         }
         self
     }

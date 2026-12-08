@@ -168,6 +168,9 @@ fn idle_group(
         let stops = crate::stepped::stops(lock).expect("the idle timeouts are stepped");
         crate::stepped::control(stops, seconds)
     };
+    // An empty detail keeps the schema's sentence off each row: it counts in
+    // seconds for the configuration file, while the slider reads in minutes,
+    // and the group title already says which power source it is.
     group(
         title,
         vec![
@@ -175,9 +178,14 @@ fn idle_group(
                 otto_kit::t!("settings-screen-off-after"),
                 slider(screen_off_default),
             )
+            .detail("")
             .id(screen_off),
-            Row::new(otto_kit::t!("settings-lock-after"), slider(lock_default)).id(lock),
-            Row::new(otto_kit::t!("settings-sleep-after"), slider(sleep_default)).id(sleep),
+            Row::new(otto_kit::t!("settings-lock-after"), slider(lock_default))
+                .detail("")
+                .id(lock),
+            Row::new(otto_kit::t!("settings-sleep-after"), slider(sleep_default))
+                .detail("")
+                .id(sleep),
         ],
     )
 }
