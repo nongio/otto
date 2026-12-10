@@ -420,13 +420,59 @@ pub fn row_select_rect(row: &Row, rect: Rect) -> Option<Rect> {
     ))
 }
 
+/// The gap between a removable row's control and its remove button.
+const REMOVE_GAP: f32 = 8.0;
+
+/// Whether the row's button is the Reset of a setting the user has
+/// overridden. It sits to the *left* of the control, so the control keeps the
+/// row's trailing edge whether or not Reset is showing.
+fn is_reset(row: &Row) -> bool {
+    row.removable
+        && row.remove_label.as_deref() == Some(otto_kit::t!("settings-use-system-setting"))
+}
+
 /// The trailing edge of a row's pop-up, value or switch: the row's own, or
-/// short of the remove button on a removable row.
+/// short of the remove button on a removable row. A Reset is on the other
+/// side of the control and takes nothing from it.
 fn select_right(row: &Row, right: f32) -> f32 {
-    if row.removable {
-        right - remove_width(row) - SHORTCUT_GAP
+    if row.removable && !is_reset(row) {
+        right - remove_width(row) - REMOVE_GAP
     } else {
         right
+    }
+}
+
+/// The trailing edge below which a slider row stops reserving the Reset slot
+/// it does not use: the label has no room to spare there, and a row that has
+/// a Reset still takes it.
+const SLIDER_SLOT_MIN_RIGHT: f32 = 400.0;
+
+/// The gap between a slider's track and its readout slot, tightened where the
+/// label has no room to spare.
+fn readout_gap(right: f32) -> f32 {
+    if right >= SLIDER_SLOT_MIN_RIGHT {
+        widgets::SLIDER_READOUT_GAP
+    } else {
+        widgets::SLIDER_READOUT_GAP_TIGHT
+    }
+}
+
+/// What a Reset takes, its gap included: the room left of a slider's track
+/// that every slider row keeps free, so a Reset appearing moves nothing.
+fn reset_slot_w() -> f32 {
+    let word = otto_kit::t!("settings-use-system-setting");
+    widgets::CONTROL_TEXT.font().measure_str(word, None).0 + 2.0 * REMOVE_TEXT_PAD + REMOVE_GAP
+}
+
+/// The room a row's control leaves its label on top of its own width: a
+/// slider keeps the Reset slot free, any other control gives room only when a
+/// Reset is showing.
+fn reset_room(row: &Row, right: f32) -> f32 {
+    match row.control {
+        Control::Slider { .. } if row.removable || right >= SLIDER_SLOT_MIN_RIGHT => reset_slot_w(),
+        Control::Slider { .. } => 0.0,
+        _ if is_reset(row) => reset_slot_w(),
+        _ => 0.0,
     }
 }
 
@@ -453,7 +499,13 @@ fn remove_width(row: &Row) -> f32 {
 
 /// A removable row's button — the "−", or the word that replaces it — given
 /// the row's trailing edge and the control band's vertical centre.
-fn row_remove_rect(row: &Row, right: f32, cy: f32) -> Rect {
+fn row_remove_rect(row: &Row, label_x: f32, right: f32, cy: f32) -> Rect {
+    // A Reset ends a gap short of the control's leading edge.
+    let right = if is_reset(row) {
+        Settings::control_left_raw(row, label_x, right, cy) - REMOVE_GAP
+    } else {
+        right
+    };
     let width = remove_width(row);
     let height = if row.remove_label.is_some() {
         REMOVE_TEXT_H
@@ -472,6 +524,7 @@ pub fn row_remove_button_rect(row: &Row, rect: Rect) -> Option<Rect> {
     row.removable.then(|| {
         row_remove_rect(
             row,
+            rect.left + 14.0,
             rect.right - 14.0,
             Settings::control_band(row, rect).center_y(),
         )
@@ -1687,7 +1740,7 @@ impl Settings {
                 min, max, readout, ..
             } => {
                 let readout_w = slider_readout_w(row.id, readout);
-                let track_x = select_right(row, right) - readout_w - 12.0 - widgets::SLIDER_W;
+                let track_x = right - readout_w - readout_gap(right) - widgets::SLIDER_W;
                 // Generous vertically: the track is 4pt tall, which is not a
                 // realistic click target.
                 let track = Rect::from_xywh(track_x, cy - 12.0, widgets::SLIDER_W, 24.0);
@@ -2202,8 +2255,10 @@ impl Settings {
                 min, max, readout, ..
             } => {
                 let readout_w = slider_readout_w(row.id, readout);
-                let track_x =
-                    select_right(row, rect.right - 14.0) - readout_w - 12.0 - widgets::SLIDER_W;
+                let track_x = (rect.right - 14.0)
+                    - readout_w
+                    - readout_gap(rect.right - 14.0)
+                    - widgets::SLIDER_W;
                 let t = ((local_x - track_x) / widgets::SLIDER_W).clamp(0.0, 1.0);
                 let raw = min + t * (max - min);
                 Some(settings_client::number_for(
@@ -2917,8 +2972,8 @@ impl Settings {
     /// Pressed, the word dims rather than gaining a ground: a button that is
     /// only text has nothing else to change without growing a frame it did
     /// not have at rest.
-    fn render_remove(&self, canvas: &Canvas, row: &Row, right: f32, cy: f32) {
-        let rect = row_remove_rect(row, right, cy);
+    fn render_remove(&self, canvas: &Canvas, row: &Row, label_x: f32, right: f32, cy: f32) {
+        let rect = row_remove_rect(row, label_x, right, cy);
         let pressed = self.pressed == Some(Pressed::RemoveRow(row.handle()));
         match &row.remove_label {
             Some(label) => {
@@ -2949,11 +3004,16 @@ impl Settings {
     /// carry no label of their own, so the trailing edge is the honest answer
     /// for them.
     fn control_left(row: &Row, label_x: f32, right: f32, cy: f32) -> f32 {
+        Self::control_left_raw(row, label_x, right, cy) - reset_room(row, right)
+    }
+
+    /// Where the control itself begins, without the room a Reset takes.
+    fn control_left_raw(row: &Row, label_x: f32, right: f32, cy: f32) -> f32 {
         match &row.control {
             Control::Toggle(_) => select_right(row, right) - widgets::TOGGLE_W,
             Control::Slider { readout, .. } => {
                 let readout_w = slider_readout_w(row.id, readout);
-                select_right(row, right) - readout_w - 12.0 - widgets::SLIDER_W
+                right - readout_w - readout_gap(right) - widgets::SLIDER_W
             }
             Control::Select(_) => select_rect(row, select_right(row, right), cy).left,
             Control::Color(argb) => {
@@ -3057,7 +3117,7 @@ impl Settings {
                     label_x,
                     cy + 9.0,
                     styles::SUBHEADLINE,
-                    self.theme.text_secondary,
+                    widgets::with_alpha_scaled(self.theme.text_primary, 0.72),
                 );
             }
             None => widgets::text_centered_y(
@@ -3086,7 +3146,7 @@ impl Settings {
                 // A removable switch (an app's notifications) keeps its remove
                 // button at the trailing edge, as a removable pop-up does.
                 if row.removable {
-                    self.render_remove(canvas, row, right, cy);
+                    self.render_remove(canvas, row, label_x, right, cy);
                 }
             }
             Control::Slider {
@@ -3098,14 +3158,21 @@ impl Settings {
                 // A row that overrides the system-wide value keeps its Reset
                 // at the trailing edge, as a removable pop-up does.
                 if row.removable {
-                    self.render_remove(canvas, row, right, cy);
+                    self.render_remove(canvas, row, label_x, right, cy);
                 }
                 let readout_w = slider_readout_w(row.id, readout);
-                let x = select_right(row, right) - readout_w - 12.0 - widgets::SLIDER_W;
+                let x = right - readout_w - readout_gap(right) - widgets::SLIDER_W;
                 if let Some(stops) = row.id.and_then(crate::stepped::stops) {
                     widgets::slider_ticks(canvas, x, cy, stops.len(), &self.theme);
                 }
-                widgets::slider(canvas, x, cy, *value, *min, *max, readout, &self.theme);
+                widgets::slider(
+                    canvas,
+                    x,
+                    cy,
+                    (*value, *min, *max),
+                    (readout, readout_w, readout_gap(right)),
+                    &self.theme,
+                );
             }
             Control::Select(value) => {
                 let open = row.id.is_some() && row.id == self.open_dropdown;
@@ -3123,14 +3190,14 @@ impl Settings {
                     &self.theme,
                 );
                 if row.removable {
-                    self.render_remove(canvas, row, right, cy);
+                    self.render_remove(canvas, row, label_x, right, cy);
                 }
             }
             Control::Color(argb) => {
                 let color = Color::from(*argb);
                 let open = row.id.is_some() && row.id == self.open_picker;
                 if row.removable {
-                    self.render_remove(canvas, row, right, cy);
+                    self.render_remove(canvas, row, label_x, right, cy);
                 }
                 color_picker::well::draw(
                     canvas,
@@ -3165,7 +3232,7 @@ impl Settings {
             }
             Control::Text(value) => {
                 if row.removable {
-                    self.render_remove(canvas, row, right, cy);
+                    self.render_remove(canvas, row, label_x, right, cy);
                 }
                 let field = text_rect(select_right(row, right), cy);
                 // While a row is being edited its field *is* the editor: the
@@ -3186,7 +3253,7 @@ impl Settings {
                 // remove button at the trailing edge, as a removable pop-up
                 // does.
                 if row.removable {
-                    self.render_remove(canvas, row, right, cy);
+                    self.render_remove(canvas, row, label_x, right, cy);
                 }
                 let right = select_right(row, right);
                 let held = labels
@@ -3196,7 +3263,7 @@ impl Settings {
             }
             Control::File(value) => {
                 if row.removable {
-                    self.render_remove(canvas, row, right, cy);
+                    self.render_remove(canvas, row, label_x, right, cy);
                 }
                 widgets::file_field(
                     canvas,
@@ -3213,7 +3280,7 @@ impl Settings {
                 // its remove button at the trailing edge, as a removable
                 // pop-up does.
                 if row.removable {
-                    self.render_remove(canvas, row, right, cy);
+                    self.render_remove(canvas, row, label_x, right, cy);
                 }
                 let right = select_right(row, right);
                 // Shortcut rows read as key combinations; everything else is

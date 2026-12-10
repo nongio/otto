@@ -11,6 +11,10 @@ use otto_kit::skia::{BlurStyle, ClipOp, MaskFilter, PaintStyle, PathEffect, Poin
 pub const TOGGLE_W: f32 = 40.0;
 pub const TOGGLE_H: f32 = 24.0;
 pub const SLIDER_W: f32 = 160.0;
+/// Track end to readout slot: clear of the knob (radius 8) at the far stop.
+pub const SLIDER_READOUT_GAP: f32 = 18.0;
+/// The same gap where the row has no room to spare.
+pub const SLIDER_READOUT_GAP_TIGHT: f32 = 12.0;
 /// Width of a row's pop-up button. The control itself is
 /// `otto_kit::components::dropdown::field`; only the width is the pane's
 /// choice.
@@ -88,22 +92,32 @@ pub fn toggle(canvas: &Canvas, x: f32, cy: f32, knob_fraction: f32, theme: &Them
     );
 }
 
-/// Track, filled portion, and knob. The readout sits to the right of the track.
+/// `color` with its alpha scaled by `factor`, so a tint follows the scheme's
+/// own foreground rather than a fixed black or white.
+pub fn with_alpha_scaled(color: Color, factor: f32) -> Color {
+    Color::from_argb(
+        (color.a() as f32 * factor).round().clamp(0.0, 255.0) as u8,
+        color.r(),
+        color.g(),
+        color.b(),
+    )
+}
+
+/// Track, filled portion, and knob. The readout sits to the right of the
+/// track, right-aligned in a `readout_w` slot.
 pub fn slider(
     canvas: &Canvas,
     x: f32,
     cy: f32,
-    value: f32,
-    min: f32,
-    max: f32,
-    readout: &str,
+    (value, min, max): (f32, f32, f32),
+    (readout, readout_w, gap): (&str, f32, f32),
     theme: &Theme,
 ) {
     let t = ((value - min) / (max - min)).clamp(0.0, 1.0);
     let track = Rect::from_xywh(x, cy - 2.0, SLIDER_W, 4.0);
     canvas.draw_rrect(
         RRect::new_rect_xy(track, 2.0, 2.0),
-        &fill(theme.fill_secondary),
+        &fill(with_alpha_scaled(theme.text_primary, 0.22)),
     );
     let filled = Rect::from_xywh(x, cy - 2.0, SLIDER_W * t, 4.0);
     canvas.draw_rrect(RRect::new_rect_xy(filled, 2.0, 2.0), &fill(theme.accent));
@@ -116,13 +130,15 @@ pub fn slider(
     canvas.draw_circle(
         Point::new(knob_x, cy),
         8.0,
-        &stroke(theme.fill_tertiary, 0.5),
+        &stroke(theme.control_edge, 0.5),
     );
 
+    // Right-aligned in its slot, so the readouts end on a common edge.
+    let shown_w = CONTROL_TEXT.font().measure_str(readout, None).0;
     text_centered_y(
         canvas,
         readout,
-        x + SLIDER_W + 12.0,
+        x + SLIDER_W + gap + (readout_w - shown_w).max(0.0),
         cy,
         CONTROL_TEXT,
         theme.text_secondary,
@@ -136,7 +152,7 @@ pub fn slider_ticks(canvas: &Canvas, x: f32, cy: f32, stops: usize, theme: &Them
     if stops < 2 {
         return;
     }
-    let paint = stroke(theme.text_tertiary, 1.0);
+    let paint = stroke(theme.text_secondary, 1.5);
     for i in 0..stops {
         let tx = x + SLIDER_W * i as f32 / (stops - 1) as f32;
         canvas.draw_line(Point::new(tx, cy + 6.0), Point::new(tx, cy + 10.0), &paint);
