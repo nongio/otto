@@ -996,6 +996,7 @@ pub fn sheet() -> Option<crate::panes::account::SheetView> {
         destructive: false,
         message: None,
         busy: false,
+        blocked: false,
         cancellable: true,
         cancel: false,
         share: Some(crate::sheet::SheetShare {
@@ -1003,6 +1004,7 @@ pub fn sheet() -> Option<crate::panes::account::SheetView> {
             qr: reveal.qr.clone(),
         }),
         check: None,
+        table: None,
     })
 }
 

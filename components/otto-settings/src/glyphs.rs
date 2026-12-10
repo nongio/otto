@@ -7,6 +7,24 @@
 use otto_kit::prelude::*;
 use otto_kit::skia::{paint::Cap, paint::Join, PaintStyle, PathBuilder, Point, RRect};
 
+/// Draw the Solar glyph `solar` (its full name) centred on (`cx`, `cy`) at
+/// `size` points, or the sidebar's own drawing of `fallback` where the set
+/// doesn't have it.
+pub fn draw_named(
+    canvas: &Canvas,
+    solar: &str,
+    fallback: &str,
+    (cx, cy): (f32, f32),
+    size: f32,
+    color: Color,
+) {
+    let center = Point::new(cx, cy);
+    let stroke = otto_kit::icons::LINEAR_STROKE_WIDTH;
+    if !otto_kit::icons::draw_solar_glyph(canvas, solar, center, size, color, stroke) {
+        draw(canvas, fallback, cx, cy, size, color);
+    }
+}
+
 /// Draw `name` centred on (`cx`, `cy`) at `size` points.
 pub fn draw(canvas: &Canvas, name: &str, cx: f32, cy: f32, size: f32, color: Color) {
     if draw_solar(canvas, name, cx, cy, size, color) {

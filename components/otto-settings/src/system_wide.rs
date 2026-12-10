@@ -129,6 +129,7 @@ pub fn sheet() -> Option<SheetView> {
             open.message.clone()
         },
         busy: open.busy,
+        blocked: false,
         // The password dialog belongs to polkit; closing the sheet would not
         // take it down.
         cancellable: !open.busy,
@@ -138,6 +139,7 @@ pub fn sheet() -> Option<SheetView> {
             label: otto_kit::t_owned!("settings-system-wide-lock"),
             checked: open.lock,
         }),
+        table: None,
     })
 }
 

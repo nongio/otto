@@ -5,6 +5,11 @@
 //! and a QR code under the paragraph, and Save System-Wide's, which adds a
 //! checkbox.
 //!
+//! The Keyboard pane's shortcuts table fills a sheet of its own, sized to
+//! the window: its title over the table, which ends the sheet from its own
+//! footer. The table's lines scroll in a scroll pane of their own over the
+//! sheet (see `main.rs`); the sheet paints everything around them.
+//!
 //! Drawn on a subsurface of its own above the pane (see `main.rs`), because
 //! the pane already scrolls in subsurfaces stacked over the window's buffer —
 //! anything the window painted would sit underneath them. The subsurface
@@ -15,6 +20,7 @@
 //! Everything is laid out from the window's size alone, so the paint and the
 //! hit test agree by construction.
 
+use otto_kit::components::grouped_table::{self, Live, TableHit, TableLayout, TableState};
 use otto_kit::components::qr_code;
 use otto_kit::components::text_input::TextInput;
 use otto_kit::prelude::*;
@@ -24,9 +30,14 @@ use otto_kit::typography::styles;
 use otto_network::Password;
 
 use crate::panes::account::SheetView;
-use crate::widgets;
+use crate::panes::keyboard;
+use crate::{glyphs, view, widgets};
 
 const CARD_W: f32 = 440.0;
+/// The widest a table's sheet is, and how far it keeps from the window's
+/// edges.
+const TABLE_CARD_MAX_W: f32 = 920.0;
+const TABLE_MARGIN: f32 = 18.0;
 const PAD: f32 = 24.0;
 const TITLE_H: f32 = 24.0;
 const ROW_H: f32 = 36.0;
@@ -72,6 +83,8 @@ pub enum SheetHit {
     Action,
     /// The checkbox, or its label.
     Check,
+    /// The table filling the sheet, where it responds.
+    Table(TableHit),
     /// Somewhere else on the card.
     Card,
     /// The scrim: the window behind the sheet, which takes no press while it
@@ -95,17 +108,62 @@ struct Layout {
     message: Rect,
     cancel: Rect,
     action: Rect,
+    /// Where the table goes, on a sheet that is one.
+    table: Option<Rect>,
 }
 
 fn cancel_label() -> &'static str {
     otto_kit::t!("common-cancel")
 }
 
+/// A table's sheet: as large as the window allows, with the title over the
+/// table and nothing else.
+fn table_layout_of(width: f32, height: f32) -> Layout {
+    let card_w = (width - TABLE_MARGIN * 2.0).min(TABLE_CARD_MAX_W);
+    let card = Rect::from_xywh(
+        (width - card_w) / 2.0,
+        TABLE_MARGIN,
+        card_w,
+        (height - TABLE_MARGIN * 2.0).max(TITLE_H + PAD * 2.0),
+    );
+    let table_top = card.top + PAD + TITLE_H + 12.0;
+    Layout {
+        card,
+        title_cy: card.top + PAD + TITLE_H / 2.0,
+        body: Vec::new(),
+        body_top: table_top,
+        password_cy: None,
+        qr: None,
+        fields: Vec::new(),
+        labels_cy: Vec::new(),
+        check: None,
+        message: Rect::new_empty(),
+        cancel: Rect::new_empty(),
+        action: Rect::new_empty(),
+        table: Some(Rect::from_ltrb(
+            card.left + PAD,
+            table_top,
+            card.right - PAD,
+            card.bottom - PAD,
+        )),
+    }
+}
+
+/// The table's layout on a sheet that holds one, in window coordinates.
+pub fn table_layout(width: f32, height: f32, view: &SheetView) -> Option<TableLayout> {
+    let rect = layout(width, height, view).table?;
+    Some(TableLayout::fill(&view.table.as_ref()?.table, rect))
+}
+
 fn layout(width: f32, height: f32, view: &SheetView) -> Layout {
+    if view.table.is_some() {
+        return table_layout_of(width, height);
+    }
+    let card_w = CARD_W;
     let body = view
         .body
         .as_deref()
-        .map(|text| widgets::wrap(text, styles::BODY, CARD_W - PAD * 2.0))
+        .map(|text| widgets::wrap(text, styles::BODY, card_w - PAD * 2.0))
         .unwrap_or_default();
     let body_h = if body.is_empty() {
         0.0
@@ -137,9 +195,9 @@ fn layout(width: f32, height: f32, view: &SheetView) -> Layout {
         + widgets::CONTROL_H
         + PAD;
     let card = Rect::from_xywh(
-        (width - CARD_W) / 2.0,
+        (width - card_w) / 2.0,
         ((height - card_h) / 2.0).max(PAD),
-        CARD_W,
+        card_w,
         card_h,
     );
     let title_cy = card.top + PAD + TITLE_H / 2.0;
@@ -168,7 +226,7 @@ fn layout(width: f32, height: f32, view: &SheetView) -> Layout {
     let check = view
         .check
         .is_some()
-        .then(|| Rect::from_xywh(card.left + PAD, check_top, CARD_W - PAD * 2.0, ROW_H));
+        .then(|| Rect::from_xywh(card.left + PAD, check_top, card_w - PAD * 2.0, ROW_H));
     let message_top = check_top + check_h;
     let buttons_cy = card.bottom - PAD - widgets::CONTROL_H / 2.0;
     let labels: &[&str] = if view.cancel {
@@ -192,9 +250,10 @@ fn layout(width: f32, height: f32, view: &SheetView) -> Layout {
         fields: (0..count).map(field).collect(),
         labels_cy: (0..count).map(row_cy).collect(),
         check,
-        message: Rect::from_xywh(card.left + PAD, message_top, CARD_W - PAD * 2.0, MESSAGE_H),
+        message: Rect::from_xywh(card.left + PAD, message_top, card_w - PAD * 2.0, MESSAGE_H),
         cancel,
         action,
+        table: None,
     }
 }
 
@@ -204,6 +263,11 @@ pub fn hit(width: f32, height: f32, view: &SheetView, x: f32, y: f32) -> SheetHi
     let point = Point::new(x, y);
     if !layout.card.contains(point) {
         return SheetHit::Outside;
+    }
+    if let (Some(table), Some(placed)) = (view.table.as_ref(), table_layout(width, height, view)) {
+        return placed
+            .hit(&table.table, x, y)
+            .map_or(SheetHit::Card, SheetHit::Table);
     }
     if view.cancel && layout.cancel.contains(point) {
         return SheetHit::Cancel;
@@ -235,7 +299,13 @@ fn fill(color: Color) -> Paint {
 /// Paint the sheet over a transparent buffer the size of the window.
 ///
 /// `editing` is the field that has the keyboard and its live editor, which is
-/// drawn in place of what that field shows at rest.
+/// drawn in place of what that field shows at rest; `live` holds a table's
+/// live editors. `lines_in_pane` leaves a table's lines out, for the scroll
+/// pane over the sheet that paints them ([`paint_table_lines`]).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the window's size and scheme, the sheet, its editors, and who paints the lines"
+)]
 pub fn paint(
     canvas: &Canvas,
     width: f32,
@@ -243,6 +313,8 @@ pub fn paint(
     dark: bool,
     view: &SheetView,
     editing: Option<(&'static str, &TextInput)>,
+    live: Live<'_>,
+    lines_in_pane: bool,
 ) {
     let theme = if dark { Theme::dark() } else { Theme::light() };
     let layout = layout(width, height, view);
@@ -258,7 +330,7 @@ pub fn paint(
     let mut shadow = fill(Color::from_argb(0x55, 0, 0, 0));
     shadow.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, 14.0, None));
     canvas.draw_rrect(card.with_offset((0.0, 6.0)), &shadow);
-    canvas.draw_rrect(card, &fill(crate::view::pane_background(dark)));
+    canvas.draw_rrect(card, &fill(sheet_background(dark)));
     let mut hairline = fill(theme.fill_secondary);
     hairline.set_style(PaintStyle::Stroke);
     hairline.set_stroke_width(1.0);
@@ -267,8 +339,11 @@ pub fn paint(
     canvas.save();
     canvas.clip_rrect(card, ClipOp::Intersect, true);
 
-    let title =
-        otto_kit::typography::ellipsize(&styles::HEADLINE.font(), &view.title, CARD_W - PAD * 2.0);
+    let title = otto_kit::typography::ellipsize(
+        &styles::HEADLINE.font(),
+        &view.title,
+        layout.card.width() - PAD * 2.0,
+    );
     widgets::text_centered_y(
         canvas,
         &title,
@@ -277,6 +352,12 @@ pub fn paint(
         styles::HEADLINE,
         theme.text_primary,
     );
+
+    if let (Some(table), Some(placed)) = (view.table.as_ref(), table_layout(width, height, view)) {
+        paint_table(canvas, &placed, table, dark, &theme, live, lines_in_pane);
+        canvas.restore();
+        return;
+    }
 
     for (i, line) in layout.body.iter().enumerate() {
         widgets::text_centered_y(
@@ -302,7 +383,7 @@ pub fn paint(
             styles::BODY,
             theme.text_primary,
         );
-        let room = CARD_W - PAD * 3.0 - styles::BODY.font().measure_str(label, None).0;
+        let room = layout.card.width() - PAD * 3.0 - styles::BODY.font().measure_str(label, None).0;
         let shown = otto_kit::typography::ellipsize(&styles::BODY.font(), password.expose(), room);
         let w = styles::BODY.font().measure_str(&shown, None).0;
         widgets::text_centered_y(
@@ -385,8 +466,8 @@ pub fn paint(
 
     // Cancel is an ordinary button; the action is the default one, in the
     // accent — or in red when it destroys something — since Enter presses it.
-    let enabled = !view.busy;
-    let cancellable = enabled || view.cancellable;
+    let enabled = !view.busy && !view.blocked;
+    let cancellable = !view.busy || view.cancellable;
     let text = |enabled: bool, color: Color| {
         if enabled {
             color
@@ -432,6 +513,92 @@ pub fn paint(
     canvas.restore();
 }
 
+/// The shortcuts table, each group by its icon as the sidebar draws its
+/// panes'.
+fn paint_table(
+    canvas: &Canvas,
+    layout: &TableLayout,
+    shortcuts: &keyboard::TableView,
+    dark: bool,
+    theme: &Theme,
+    live: Live<'_>,
+    lines_in_pane: bool,
+) {
+    let icon = |canvas: &Canvas, index: usize, rect: Rect, tint: Color| {
+        if let Some(group) = shortcuts.groups.get(index) {
+            let (solar, fallback) = group.icon();
+            glyphs::draw_named(
+                canvas,
+                solar,
+                fallback,
+                (rect.center_x(), rect.center_y()),
+                view::SIDEBAR_GLYPH_SHARE * rect.width(),
+                tint,
+            );
+        }
+    };
+    let (table, state, ground) = (
+        &shortcuts.table,
+        TableState::default(),
+        view::card_background(dark),
+    );
+    if lines_in_pane {
+        grouped_table::draw_chrome(canvas, layout, table, &state, theme, ground, live, icon);
+    } else {
+        grouped_table::draw(canvas, layout, table, &state, theme, ground, live, icon);
+    }
+}
+
+/// How long a table's lines are, for the scroll pane that holds them.
+pub fn table_content_length(view: &SheetView) -> f32 {
+    view.table
+        .as_ref()
+        .map_or(0.0, |t| grouped_table::content_length(&t.table))
+}
+
+/// Paint `band` of a table's lines, in the lines' own coordinates, for the
+/// scroll pane that holds them.
+pub fn paint_table_lines(
+    canvas: &Canvas,
+    width: f32,
+    height: f32,
+    dark: bool,
+    view: &SheetView,
+    live: Live<'_>,
+    band: Rect,
+) {
+    let Some(shortcuts) = view.table.as_ref() else {
+        return;
+    };
+    let mut table = shortcuts.table.clone();
+    table.offset = 0.0;
+    let Some(rect) = layout(width, height, view).table else {
+        return;
+    };
+    let theme = if dark { Theme::dark() } else { Theme::light() };
+    let placed = TableLayout::fill(&table, rect);
+    canvas.clear(Color::TRANSPARENT);
+    grouped_table::paint_lines(
+        canvas,
+        &placed,
+        &table,
+        &TableState::default(),
+        &theme,
+        live,
+        band,
+    );
+}
+
+/// The sheet's own ground: in light mode a shade darker than the pane, so
+/// the white cards and tables on it stand apart.
+fn sheet_background(dark: bool) -> Color {
+    if dark {
+        crate::view::pane_background(true)
+    } else {
+        Color::from_rgb(0xEC, 0xEC, 0xEE)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,10 +621,12 @@ mod tests {
             destructive: false,
             message: None,
             busy: false,
+            blocked: false,
             cancellable: true,
             cancel: true,
             share: None,
             check: None,
+            table: None,
         }
     }
 

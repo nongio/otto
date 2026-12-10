@@ -10,6 +10,10 @@ hatches (see [Always-on keys](#always-on-keys) below). If your config has no
 The shipped `/etc/otto/config.toml` (a copy of `otto_config.example.toml`)
 defines a full set. Those are the "defaults" referred to throughout this guide.
 
+Settings › Keyboard › Customise… lists the shortcuts in force, grouped by
+what they do, with a search field to find one by name or keys. See
+[Settings](settings.md#shortcuts).
+
 ## Binding syntax
 
 Each entry maps a **trigger** on the left to an **action** on the right:

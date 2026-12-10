@@ -152,3 +152,70 @@ mod tests {
         assert_eq!(keycodes::BACKSPACE, 14);
     }
 }
+
+/// Counts the presses of a double or triple click: presses closer in time
+/// than [`MULTI_CLICK_INTERVAL`] and nearer each other than
+/// [`MULTI_CLICK_SLOP`] are one click, counted up.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Clicks {
+    last: Option<(std::time::Instant, (f32, f32), u32)>,
+}
+
+/// How long after a press a second one still counts as the same click. It
+/// matches the compositor's own server-side titlebar.
+pub const MULTI_CLICK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(400);
+/// How far, in points, a press may wander from the last and still count.
+pub const MULTI_CLICK_SLOP: f32 = 6.0;
+
+impl Clicks {
+    /// Note a press at `(x, y)` at `now`: 1 for a single click, 2 for the
+    /// second press of a double click, and so on.
+    pub fn press(&mut self, x: f32, y: f32, now: std::time::Instant) -> u32 {
+        let count = match self.last {
+            Some((at, (px, py), count))
+                if now.duration_since(at) < MULTI_CLICK_INTERVAL
+                    && (x - px).abs() <= MULTI_CLICK_SLOP
+                    && (y - py).abs() <= MULTI_CLICK_SLOP =>
+            {
+                count + 1
+            }
+            _ => 1,
+        };
+        self.last = Some((now, (x, y), count));
+        count
+    }
+
+    /// Forget the presses so far: the next is a single click again.
+    pub fn reset(&mut self) {
+        self.last = None;
+    }
+}
+
+#[cfg(test)]
+mod click_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn presses_close_in_time_and_place_count_up_and_others_start_over() {
+        let mut clicks = Clicks::default();
+        let now = Instant::now();
+        assert_eq!(clicks.press(10.0, 10.0, now), 1);
+        assert_eq!(
+            clicks.press(12.0, 11.0, now + Duration::from_millis(200)),
+            2
+        );
+        assert_eq!(
+            clicks.press(12.0, 11.0, now + Duration::from_millis(300)),
+            3
+        );
+        // Too far away, then too late.
+        assert_eq!(
+            clicks.press(40.0, 11.0, now + Duration::from_millis(350)),
+            1
+        );
+        assert_eq!(clicks.press(40.0, 11.0, now + Duration::from_secs(2)), 1);
+        clicks.reset();
+        assert_eq!(clicks.press(40.0, 11.0, now + Duration::from_secs(2)), 1);
+    }
+}

@@ -18,7 +18,6 @@ use otto_kit::skia::{ClipOp, Contains, PathEffect, Point, RRect};
 
 use crate::glyphs;
 use crate::model::{self, Control, Pane, Row};
-use crate::panes::keyboard;
 use crate::settings_client::{self, Value};
 use crate::widgets;
 use std::collections::HashMap;
@@ -223,7 +222,7 @@ pub fn titlebar_material(dark: bool) -> Color {
 /// The sidebar's row size.
 const SIDEBAR_SIZE: SourceListSize = SourceListSize::Large;
 /// How much of the icon square a sidebar glyph fills.
-const SIDEBAR_GLYPH_SHARE: f32 = 0.9;
+pub(crate) const SIDEBAR_GLYPH_SHARE: f32 = 0.9;
 /// Space under the last sidebar row when the list is scrolled to its end.
 const SIDEBAR_BOTTOM_PAD: f32 = 10.0;
 
@@ -645,70 +644,6 @@ pub fn text_rect(right: f32, cy: f32) -> Rect {
     )
 }
 
-/// Width of the key combination field on a shortcut line. Fixed, not
-/// measured: it is what the field's [`TextInput`] is sized to when an edit
-/// starts, and a width that moved with the window would put the caret
-/// somewhere other than where the click landed.
-pub const SHORTCUT_KEYS_W: f32 = 168.0;
-/// Widest the action pop-up gets before the keys field starts pushing it back.
-const SHORTCUT_SELECT_W: f32 = 208.0;
-const SHORTCUT_GAP: f32 = 8.0;
-
-/// The controls of a shortcut line, laid out between the row's leading and
-/// trailing edges.
-///
-/// Drawing and hit-testing both come through here, so a press can never land
-/// somewhere different from what was drawn.
-fn shortcut_rects(left: f32, right: f32, cy: f32) -> ShortcutRects {
-    let remove = Rect::from_xywh(
-        right - widgets::LINE_BUTTON,
-        cy - widgets::LINE_BUTTON / 2.0,
-        widgets::LINE_BUTTON,
-        widgets::LINE_BUTTON,
-    );
-    let record = remove.with_offset((-(SHORTCUT_GAP + widgets::LINE_BUTTON), 0.0));
-    let keys = Rect::from_xywh(
-        record.left - SHORTCUT_GAP - SHORTCUT_KEYS_W,
-        cy - widgets::CONTROL_H / 2.0,
-        SHORTCUT_KEYS_W,
-        widgets::CONTROL_H,
-    );
-    let action = Rect::from_ltrb(
-        left,
-        cy - dropdown::field::HEIGHT / 2.0,
-        (left + SHORTCUT_SELECT_W).min(keys.left - SHORTCUT_GAP),
-        cy + dropdown::field::HEIGHT / 2.0,
-    );
-    ShortcutRects {
-        action,
-        keys,
-        record,
-        remove,
-    }
-}
-
-/// Where each control of a shortcut line sits. See [`shortcut_rects`].
-struct ShortcutRects {
-    /// The pop-up picking the action.
-    action: Rect,
-    /// The field holding the combination.
-    keys: Rect,
-    /// The button that listens for the combination to be pressed.
-    record: Rect,
-    /// The "−" button.
-    remove: Rect,
-}
-
-/// The "+" button on the trailing line of the shortcuts group.
-fn add_shortcut_rect(left: f32, cy: f32) -> Rect {
-    Rect::from_xywh(
-        left,
-        cy - widgets::LINE_BUTTON / 2.0,
-        widgets::LINE_BUTTON,
-        widgets::LINE_BUTTON,
-    )
-}
-
 /// The colour well's rect within a row. Its width follows the hex text, so
 /// the control is measured rather than fixed; drawing, hit-testing and popup
 /// anchoring all come through here.
@@ -913,12 +848,6 @@ pub enum Pressed {
     Choose(&'static str),
     /// The button on a file row's preview that clears the setting.
     RemoveFile(&'static str),
-    /// A shortcut line's remove button.
-    Remove(usize),
-    /// A shortcut line's record button.
-    Record(usize),
-    /// The button that adds a shortcut line.
-    Add,
     /// A removable row's remove button ("−" or its word), by the row's handle.
     RemoveRow(&'static str),
     /// The users list's add or remove button.
@@ -1007,26 +936,6 @@ fn list_box_hit_at(list: &model::ListBox, rect: Rect, point: Point) -> Option<Li
             })
         }
     }
-}
-
-/// What a press on the shortcuts group means.
-///
-/// Separate from every other hit test because a shortcut line is three
-/// controls in one row, and none of them changes a setting: the list they edit
-/// lives in [`keyboard`], not in the compositor.
-pub enum ShortcutHit {
-    /// The action pop-up, carrying what [`Settings::select_hit`]'s caller
-    /// needs to open a menu over it.
-    Action(SelectHit),
-    /// The key combination field, with the offset of the press inside it so
-    /// the caret lands under the pointer.
-    Keys { index: usize, offset_x: f32 },
-    /// The record button: listen for the combination to be pressed.
-    Record(usize),
-    /// The "−" button: delete this line.
-    Remove(usize),
-    /// The "+" button: append one.
-    Add,
 }
 
 /// The pointer over a file row's preview.
@@ -1221,7 +1130,7 @@ enum ThemeSwatch {
 /// inclusive so a row ending exactly on the band's top edge survives, and
 /// with it the separator hairline it draws on that edge.
 /// The grouped-list card fill.
-fn card_background(dark: bool) -> Color {
+pub(crate) fn card_background(dark: bool) -> Color {
     if dark {
         Color::from_argb(0x14, 0xFF, 0xFF, 0xFF)
     } else {
@@ -2002,72 +1911,6 @@ impl Settings {
             ),
             current: current.clone(),
         })
-    }
-
-    /// What a click on the shortcuts group lands on, if anything.
-    ///
-    /// Tried before [`Self::select_hit`] by the caller: a shortcut line's
-    /// action *is* a pop-up button, but one whose choices and target are the
-    /// pane's rather than the settings schema's.
-    pub fn shortcut_hit(&self, x: f32, y: f32, scroll_offset: f32) -> Option<ShortcutHit> {
-        let viewport = self.viewport();
-        if !viewport.contains(Point::new(x, y)) {
-            return None;
-        }
-
-        let content_width = self.width - SIDEBAR_W;
-        let local = Point::new(x - viewport.left, y - viewport.top + scroll_offset);
-
-        let (row, rect) = self
-            .row_rects(content_width)
-            .into_iter()
-            .find(|(_, rect)| rect.contains(local))?;
-        let left = rect.left + 14.0;
-        let right = rect.right - 14.0;
-        let cy = rect.center_y();
-
-        match &row.control {
-            Control::Shortcut { index } => {
-                let ShortcutRects {
-                    action,
-                    keys,
-                    record,
-                    remove,
-                } = shortcut_rects(left, right, cy);
-                if remove.contains(local) {
-                    return Some(ShortcutHit::Remove(*index));
-                }
-                if record.contains(local) {
-                    return Some(ShortcutHit::Record(*index));
-                }
-                if keys.contains(local) {
-                    return Some(ShortcutHit::Keys {
-                        index: *index,
-                        offset_x: local.x - keys.left,
-                    });
-                }
-                if dropdown::field::hit_test(action, local.x, local.y) {
-                    // Window-local for the popup's anchor, like `select_hit`:
-                    // the menu is placed against the surface, not against
-                    // content that has been scrolled under it.
-                    return Some(ShortcutHit::Action(SelectHit {
-                        id: keyboard::slot_id(*index)?,
-                        rect: Rect::from_xywh(
-                            action.left + viewport.left,
-                            action.top + viewport.top - scroll_offset,
-                            action.width(),
-                            action.height(),
-                        ),
-                        current: keyboard::lines().get(*index)?.action.clone(),
-                    }));
-                }
-                None
-            }
-            Control::AddShortcut => add_shortcut_rect(left, cy)
-                .contains(local)
-                .then_some(ShortcutHit::Add),
-            _ => None,
-        }
     }
 
     /// The colour well a click lands on, if any. Like a dropdown, a well does
@@ -3040,7 +2883,6 @@ impl Settings {
                     right - widgets::CONTROL_TEXT.font().measure_str(value, None).0
                 }
             }
-            Control::Shortcut { .. } | Control::AddShortcut => right,
             // The segments span the row and leave its label no room.
             Control::Tabs { .. } | Control::ListBox(_) => label_x,
         }
@@ -3211,25 +3053,6 @@ impl Settings {
                     &self.theme,
                 );
             }
-            Control::Shortcut { index } => self.render_shortcut(canvas, *index, label_x, right, cy),
-            Control::AddShortcut => {
-                let button = add_shortcut_rect(label_x, cy);
-                widgets::line_button(
-                    canvas,
-                    button,
-                    true,
-                    self.pressed == Some(Pressed::Add),
-                    &self.theme,
-                );
-                widgets::text_centered_y(
-                    canvas,
-                    otto_kit::t!("settings-add-shortcut"),
-                    button.right + 10.0,
-                    cy,
-                    widgets::CONTROL_TEXT,
-                    self.theme.text_secondary,
-                );
-            }
             Control::Text(value) => {
                 if row.removable {
                     self.render_remove(canvas, row, label_x, right, cy);
@@ -3305,7 +3128,7 @@ impl Settings {
                 *selected,
                 &self.theme,
             ),
-            // Drawn whole by `render_list_box`, before the label.
+            // Drawn whole by their own renderers, before the label.
             Control::ListBox(_) => {}
         }
 
@@ -3351,74 +3174,7 @@ impl Settings {
         }
     }
 
-    /// One shortcut line: the action it runs, the combination that triggers
-    /// it, the button that records one, and the button that deletes it.
-    fn render_shortcut(&self, canvas: &Canvas, index: usize, left: f32, right: f32, cy: f32) {
-        let Some(line) = keyboard::lines().into_iter().nth(index) else {
-            return;
-        };
-        let ShortcutRects {
-            action,
-            keys,
-            record,
-            remove,
-        } = shortcut_rects(left, right, cy);
-        let listening = keyboard::recording().filter(|recording| recording.index == index);
-
-        dropdown::field::draw(
-            canvas,
-            action,
-            &line.action,
-            if keyboard::slot_id(index) == self.open_dropdown {
-                DropdownInteraction::Open
-            } else {
-                DropdownInteraction::Normal
-            },
-            &self.theme,
-        );
-
-        // While this line is being typed the toolkit's field owns the box —
-        // it is the only thing that can draw a caret and a selection.
-        match self.editing_field(crate::EditTarget::ShortcutKeys(index)) {
-            _ if listening.is_some() => widgets::listening_field(
-                canvas,
-                keys,
-                &listening.map(|l| l.held.prefix()).unwrap_or_default(),
-                otto_kit::t!("settings-key-combination-listening"),
-                &self.theme,
-            ),
-            Some(input) => {
-                canvas.save();
-                canvas.translate((keys.left, keys.top));
-                input.render_at(canvas, keys.width(), keys.height());
-                canvas.restore();
-            }
-            None => widgets::field_box(
-                canvas,
-                keys,
-                &line.keys,
-                otto_kit::t!("settings-key-combination-unassigned"),
-                &self.theme,
-            ),
-        }
-
-        widgets::record_button(
-            canvas,
-            record,
-            listening.is_some(),
-            self.pressed == Some(Pressed::Record(index)),
-            &self.theme,
-        );
-
-        widgets::line_button(
-            canvas,
-            remove,
-            false,
-            self.pressed == Some(Pressed::Remove(index)),
-            &self.theme,
-        );
-    }
-
+    /// The shortcuts table, filling its row.
     /// Displays arrangement canvas, drawn from `y` down. It occupies
     /// [`ARRANGEMENT_HEIGHT`], which is what the pane walk reserves for it.
     /// The About pane's opening band, centred: the Otto mark, the name in
@@ -3621,7 +3377,7 @@ impl Settings {
 }
 
 /// Rounded window with a drop shadow, drawn on a desktop backdrop.
-pub fn render_on_desktop(canvas: &Canvas, settings: &Settings, x: f32, y: f32) {
+pub fn render_on_desktop(canvas: &Canvas, settings: &Settings, x: f32, y: f32, scroll: f32) {
     let frame = Rect::from_xywh(x, y, settings.width, settings.height);
     let rrect = RRect::new_rect_xy(frame, corner(), corner());
 
@@ -3640,7 +3396,11 @@ pub fn render_on_desktop(canvas: &Canvas, settings: &Settings, x: f32, y: f32) {
 
     canvas.save();
     canvas.translate((x, y));
-    settings.render(canvas);
+    if scroll > 0.0 {
+        settings.render_with_scroll(canvas, scroll);
+    } else {
+        settings.render(canvas);
+    }
     canvas.restore();
 
     // Hairline edge so the window reads as separate from the wallpaper.
@@ -4018,7 +3778,7 @@ mod tests {
 
         // The pop-up ends a gap short of the word, and a click on it opens
         // the menu rather than removing the row.
-        let select_right = right - word_w - 2.0 * REMOVE_TEXT_PAD - SHORTCUT_GAP;
+        let select_right = right - word_w - 2.0 * REMOVE_TEXT_PAD - REMOVE_GAP;
         let cy = rects[0].center_y();
         assert!(settings.select_hit(select_right - 4.0, cy, 0.0).is_some());
         assert!(settings.select_hit(select_right + 2.0, cy, 0.0).is_none());
@@ -4033,7 +3793,7 @@ mod tests {
 
         // A row without a word keeps its "−" and its old room.
         let cy = rects[3].center_y();
-        let plain_right = right - widgets::LINE_BUTTON - SHORTCUT_GAP;
+        let plain_right = right - widgets::LINE_BUTTON - REMOVE_GAP;
         assert!(settings.select_hit(plain_right - 4.0, cy, 0.0).is_some());
         assert!(settings
             .row_remove_hit(far_of_line(right), cy, 0.0)

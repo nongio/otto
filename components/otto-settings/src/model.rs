@@ -46,15 +46,6 @@ pub enum Control {
         labels: &'static [&'static str],
         selected: usize,
     },
-    /// One editable shortcut line: the action pop-up, the key combination
-    /// field, and the button that deletes it.
-    ///
-    /// `index` is the line's position in [`crate::panes::keyboard`]'s list,
-    /// which is what every hit test and edit is addressed by — the row itself
-    /// holds no state, since the model is rebuilt on every frame.
-    Shortcut { index: usize },
-    /// The trailing line that appends a shortcut.
-    AddShortcut,
     /// A list in a card of its own, spanning the row: one line per item with
     /// a checkbox, a selection, and + and − under it — the users list's
     /// look, for a list the pane keeps. The row draws no label of its own.
@@ -257,13 +248,10 @@ impl Row {
     /// Whether the keyboard stops on this row.
     ///
     /// A row with something to operate does. A static value has nothing to
-    /// operate, and a shortcut line is three controls rather than one — a
-    /// single stop on either would misdescribe what is there.
+    /// operate, and the shortcuts table is many controls rather than one, so
+    /// a single stop on it would misdescribe what is there.
     pub fn focusable(&self) -> bool {
-        !matches!(
-            self.control,
-            Control::Value(_) | Control::Shortcut { .. } | Control::AddShortcut
-        )
+        !matches!(self.control, Control::Value(_))
     }
 
     pub(crate) fn detail(mut self, detail: impl Into<Cow<'static, str>>) -> Self {

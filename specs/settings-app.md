@@ -46,8 +46,9 @@ D-Bus client that reads a described schema, sets values, and observes changes.
 - Activating a toggle from the keyboard does what clicking it does, including
   for a toggle the compositor has no setting for. Activating a text row starts
   an in-place edit with the caret at the end of the current text.
-- A shortcut line is four controls on one line rather than one, so it is
-  neither described nor stopped on yet: announcing it as a single thing would
+- The Keyboard pane's Customise… is an ordinary push button. The shortcuts
+  table on its sheet is many controls rather than one, so it is neither
+  described nor stopped on yet: announcing it as a single thing would
   misdescribe what is there. A pop-up can be focused but not opened from the
   keyboard, because its menu has no keyboard navigation.
 - While a pop-up or a colour picker is open it owns every key until it closes,
@@ -822,24 +823,141 @@ example) and translated layout names. The registry's descriptions are English.
 
 ### Shortcuts
 
-The keyboard pane lists every shortcut with its action. A combination can be
-typed into its field, or recorded: the record button beside the field puts the
-line in a listening state, where the field shows the modifiers held so far and
-the next non-modifier key completes the combination, written the way the
-compositor's trigger parser reads it (`Ctrl+Shift+q`, `Logo+Return`).
+The keyboard pane's Shortcuts group is one row, "Keyboard shortcuts", with a
+**Customise…** button. The button puts up the shortcuts table on a sheet of
+its own over the window, as large as the window allows (up to 920 points
+wide, 18 points from the window's edges; a short window clips the list of
+groups rather than let the table run past the sheet). The sheet holds its title
+("Keyboard Shortcuts") over the table, drawn by otto-kit's grouped table
+(`otto_kit::components::grouped_table`), master and detail, filling the
+sheet (`TableLayout::fill`). At the top of the table is a line on a tinted
+band saying how a shortcut is changed ("Click a shortcut, then press the new
+keys."), then a search field across the whole table. Under them, on the
+left, is the list of groups in the Settings sidebar's style and size, each
+with an icon:
+Launch, Windows, Tiling, Apps, Workspaces and Exposé, Capture and voice,
+Media and brightness, System and Custom. Tiling holds the tiling layout's
+commands (TilingToggle, the focus, move, split and resize commands,
+EqualizeContainer, FloatingToggle, FocusModeToggle) and is listed with the
+Settings sidebar's Tiling glyph; Windows keeps the floating window's
+commands (maximise, the half-screen snaps, close) and has a window frame
+glyph. A group with nothing in it is not listed. One
+group is selected, the first by default, and it stays selected while its
+shortcuts are edited. On the right are the selected group's shortcuts in
+striped rows: the description at the leading edge and the keys against the
+row's far end. Descriptions are set in the body size of a pane row (13
+points), one weight up (Medium) so they hold on the stripes; a command's
+line under its title is the subheadline size in secondary ink. The rows take
+the height the sheet leaves and scroll in a kit scroll pane of their own over
+the sheet (`ScrollPane`, as the window's pane scrolls: wheel steps, touchpad
+fling, the scrollbar); the window does not commit for a scroll. There is no
+column header.
 
-While a line listens, the app holds a `zwp_keyboard_shortcuts_inhibit_v1`
-inhibitor on its window, so the compositor's own shortcuts reach it instead of
-firing, and otto-kit's Tab focus and Cmd+W close step aside too. Escape on its
-own backs out without a change, Backspace on its own clears the line, and a
-click anywhere else, the record button again, or the window losing the
-keyboard stops listening.
+A search matches a shortcut's description, its command, or its keys, as written
+(`XF86AudioMute`) or as shown. While it holds something, the list of groups
+shows only the groups with a match, the selected group moves to the first of
+them when it has none, and the right side shows only the matching rows. A
+search that finds nothing says so. Emptying it brings back the group chosen
+before.
 
-If a captured combination is already bound, the conflict is shown and the user
-chooses whether to reassign it. Reassigning clears the previous binding. A
-combination that cannot be bound is rejected with a reason.
+What a shortcut is called and which group it is in come from a registry of
+actions in `otto-settings` (`src/shortcut_actions.rs`): each builtin action
+the compositor knows has a label and a group, and a few have a line of
+description. Commands the shipped config binds (the launcher, Stash,
+dictation) and the roles `open` takes have labels too; any other command
+are matched on the program's base name and their arguments, so
+`/usr/bin/otto-launcher` is the launcher, in its registry group. Any other
+`run` or `open` line is listed under Custom, titled by the application's
+desktop entry when the program or id has one ("Open Kitty", looked up through
+`otto_kit::desktop_entry` when the table is loaded, never while drawing),
+otherwise by "Run" and the program's base name with its arguments ("Run
+alacritty --class scratch"). The full command is a second, dimmed line under
+the title. Custom is sorted by title. `Workspace N` reads "Go to workspace
+N+1". An action the registry does not know is listed under System by its own
+name. A shortcut added in the table is listed under Custom by the name it
+was given (kept in the app only; see below).
 
-Shortcuts can be reset individually and as a group.
+Keys are drawn in the glyphs menus and tooltips use (`otto_kit::app_menu::
+Shortcut::glyphs`, reached through `otto_kit::key_combo::glyphs`): ⌃ ⌥ ⇧ ⌘
+for Ctrl, Alt, Shift and Super, then the key, with nothing between them
+("⌃⇧P", "⌘↩"); ↩ ⇥ ⎋ ⌫ ⌦ ⇞ ⇟ for Return, Tab, Escape, Backspace, Delete, Page
+Up and Page Down, and the arrows. Other keys are words or their character:
+Space, Home, End, media and brightness keys ("Volume Up"), translated
+(`key-name-*`). The pill's text is the menus' shortcut style (Inter Medium,
+13 points). Search matches the glyphs and the words ("ctrl" and "⌃" both find
+⌃Q).
+
+Each row's keys sit in a quiet pill, the kit's grey button ground, in the
+row's own size and weight; a shortcut with no keys reads "none" in its pill, in
+secondary ink. The pill is the control: the pointer on it gives it the
+button's hover tint, and a press on it puts the line in a listening state.
+The pill turns to the accent and reads "Press keys…", then the modifiers held
+so far, and the next non-modifier key completes the combination, written the
+way the compositor's trigger parser reads it (`Ctrl+Shift+q`,
+`Logo+Return`). A second press on the pill stops it. The app holds a
+`zwp_keyboard_shortcuts_inhibit_v1` inhibitor on its window while anything
+listens, so the compositor's own shortcuts reach it instead of firing, and
+otto-kit's Tab focus and Cmd+W close step aside too. Escape on its own backs
+out without a change, Backspace on its own clears the line, and a click
+anywhere else or the window losing the keyboard stops listening.
+
+A shortcut whose keys differ from the ones Otto ships it with has a small
+reset button (an undo arrow) after its pill; the others leave that place
+empty, whatever the pointer is doing. It puts back that shortcut's shipped
+keys, the same set Restore Defaults uses, going through the same conflict
+check as a recording. A shortcut added in the table has no shipped keys, so
+it never shows one. There is no context menu on a row.
+
+If the recorded combination is already another line's, nothing changes yet: a
+notice under the line, across the row's full width, says which shortcut has
+those keys ("⌃Q is used by “Quit app in switcher”."), with Cancel and Replace
+under it. Replace moves the keys and leaves the other line unassigned.
+
+Clicking a line selects it. In the footer, at the leading edge, **+** writes
+a new line in place, **−** removes the selected line, **Edit…** writes over
+the selected line in the form (enabled for a command, an app, or one of
+Otto's actions the registry knows), and Restore Defaults
+puts back the set the shipped config binds. At the trailing edge, **Done**
+(the default button) puts the sheet away; Return does the same. Escape puts
+it away too, unless a line is listening or a new line is being written, in
+which case it backs out of that first. Changes apply as they are made, so
+there is no Cancel.
+
+A double click on a line, anywhere but its keys pill (which records on a
+single click), does what Edit… does. Double clicks are counted by
+`otto_kit::input::Clicks`, the kit's counter the window's title bar uses too.
+Edit puts the form in the line's place, prefilled: its kind, its name (the
+title it is listed by), the full command or app, and its keys, with Cancel
+and **Save** in place of Add. One of Otto's actions opens with Otto action
+chosen and itself on the pop-up button. Save replaces the line (title, action, keys),
+taking keys another line has as Add does, and the line keeps its place in
+its group's order; a line saved under the title its action already reads as
+keeps no name of its own, so it stays in its group. Only one form is open at
+a time: **+**, Edit… or a double click drops the one that was open, without
+adding or saving it.
+
+**+** selects Custom, scrolls to the top and puts an editable line there, on
+an accent tint, in two rows (a grouped-table form line, `Line::Form`). The
+first holds a segmented control, Run a command, Open an app or Otto action,
+and the name field, which has the keyboard. The second holds the command or
+app field, the keys pill (Record; a press listens, as a row's pill does),
+then Cancel and Add. For Otto action the first row holds only the kind, and
+the command field's place is a pop-up button ("Choose an action…") whose
+menu lists every action the registry knows by its label, under a heading per
+group (Launch, Windows, Tiling, …), the line's own checked. One menu, made
+at startup like every pop-up of the app's (a kit dropdown cannot be made
+later), serves whichever form is open. The line is titled by the action's
+label, so it has no name field, and once added it is listed in the action's
+own group. Add stays dimmed until the line has a title, an
+action and keys. Keys another line has are flagged by a notice under the
+new line; adding takes them from that line. Add puts the line in Custom,
+selected; Cancel or Escape drops it. The three kinds are the config's
+`run = { cmd, args }`, `open_default` and `builtin` forms.
+
+The table is read from the compositor once, at startup, through
+`ListShortcuts` on `org.otto.Settings`; with no compositor it shows the
+shipped set. Edits stay in the app: shortcuts are a keyed collection, which
+the settings contract has no identifier for, so nothing is written back yet.
 
 ### Agents
 
