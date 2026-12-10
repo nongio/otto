@@ -89,9 +89,38 @@ gl` overrides it for one session.
 
 ## Shortcuts
 
-The Keyboard pane lists the configured shortcuts and lets you add and remove
-them. It edits the same `[keyboard_shortcuts]` table the config file has, so
-anything you bind here is a normal entry you can also read and edit by hand.
+In the Keyboard pane, click **Customise…** beside Keyboard shortcuts. The
+shortcuts open on a sheet, grouped by what they do: Launch, Windows,
+Tiling, Apps, Workspaces and Exposé, Capture and voice, Media and brightness,
+System, and Custom for the ones you add. Pick a group on the left to see its shortcuts on
+the right; a shortcut with no keys shows "none". A command you've bound is
+listed under Custom by the app's name ("Open Kitty") or by the command
+itself, with the full command line under it. Type in the search field at the
+top to find a shortcut by what it does, its command or its keys: only the
+groups and shortcuts that match stay.
+
+To change a shortcut, click its keys and press the new ones. Escape on its
+own leaves it as it was, and Backspace on its own clears it. If the keys
+already belong to another shortcut, the table says which and asks before
+taking them: **Replace** moves them, **Cancel** keeps both as they were. A
+shortcut you've changed gets a small arrow after its keys; click it to put
+back the keys Otto ships with.
+
+**+** at the bottom of the sheet adds a shortcut: a new line appears at the
+top of Custom. Choose what it does (run a command, open an app, or one of
+Otto's own actions), give it a name and the command or app, or for an Otto
+action pick it from the menu, then click the keys pill, press the keys and
+click **Add**. **Cancel**, or Escape, drops the line.
+
+To change a command, select it and click **Edit…**, or double-click it: the
+line opens in the same form with what it has now. Change what you like and
+click **Save**. **−** removes the selected shortcut, and
+**Restore Defaults** puts back the shortcuts Otto ships with. Click **Done**
+when you're finished.
+
+Changes made here last until Settings closes; they are not written to your
+configuration yet. To keep a shortcut, add it to the `[keyboard_shortcuts]`
+table in your config file; see [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ## Search
 
@@ -199,7 +228,7 @@ commits as soon as it is chosen. See
 [Accessibility](accessibility.md#using-ottos-applications-from-the-keyboard).
 
 Two things still need the pointer: dragging screens around the arrangement
-diagram in the Displays pane, and the shortcut lines in the Keyboard pane.
+diagram in the Displays pane, and the shortcuts table in the Keyboard pane.
 
 ## Not there yet
 

@@ -265,15 +265,141 @@ settings-xkb-switch-none = Aucune
 settings-xkb-show-in-bar = Afficher dans la barre
 settings-xkb-options = Options
 settings-group-shortcuts = Raccourcis
-settings-key-combination = Combinaison de touches
-# Modifier names and the example are literal syntax. Do not translate Ctrl,
-# Alt, Shift, Logo or Ctrl+Shift+Return.
-settings-key-combination-detail = Ctrl, Alt, Shift ou Logo reliés par +, suivis d’une touche : Ctrl+Shift+Return
-# Shown in a shortcut's key field when no combination is set.
-settings-key-combination-unassigned = Non attribué
-# Shown in a shortcut's key field while its record button waits for a
-# combination to be pressed.
-settings-key-combination-listening = Appuyez sur les touches…
+# Names of keys in a shortcut, shown after the modifier symbols.
+key-name-ctrl = Ctrl
+key-name-alt = Alt
+key-name-shift = Maj
+key-name-super = Super
+key-name-return = Entrée
+key-name-tab = Tab
+key-name-page-up = Page préc.
+key-name-page-down = Page suiv.
+key-name-backspace = Retour arrière
+key-name-delete = Suppr
+key-name-home = Début
+key-name-end = Fin
+key-name-space = Espace
+key-name-escape = Échap
+key-name-brightness-up = Luminosité +
+key-name-brightness-down = Luminosité −
+key-name-volume-up = Volume +
+key-name-volume-down = Volume −
+key-name-mute = Muet
+key-name-mic-mute = Micro coupé
+key-name-play = Lecture
+key-name-pause = Pause
+key-name-next-track = Piste suivante
+key-name-previous-track = Piste précédente
+key-name-stop = Stop
+# The shortcuts table in the Keyboard pane and its New Shortcut sheet.
+settings-shortcuts-title = Raccourcis clavier
+settings-shortcuts-done = OK
+settings-shortcuts-row = Raccourcis clavier
+settings-shortcuts-row-detail = Les touches qui ouvrent les apps, déplacent les fenêtres et plus encore.
+settings-shortcuts-customise = Personnaliser…
+settings-shortcuts-search = Rechercher un raccourci
+# Above the shortcuts table: how a shortcut is changed.
+# Where a shortcut has no keys. Lower case: it reads as a value.
+settings-shortcuts-unset = aucun
+settings-shortcuts-listening = Appuyez sur des touches…
+settings-shortcuts-none = Aucun raccourci pour l'instant
+settings-shortcuts-no-match = Rien ne correspond à cette recherche
+settings-shortcuts-restore = Rétablir les valeurs par défaut
+# $keys is a combination drawn as symbols, $action the label of the
+# shortcut that has it now.
+settings-shortcuts-conflict = { $keys } sert à « { $action } ».
+settings-shortcuts-replace = Remplacer
+settings-shortcuts-name = Nom
+settings-shortcuts-kind-run = Lancer une commande
+settings-shortcuts-kind-open = Ouvrir une app
+settings-shortcuts-kind-action = Action d'Otto
+settings-shortcuts-command = Commande
+settings-shortcuts-app = App
+settings-shortcuts-record = Enregistrer
+settings-shortcuts-add-line = Ajouter
+settings-shortcuts-edit = Modifier…
+settings-shortcuts-choose-action = Choisir une action…
+settings-shortcuts-draft-conflict = { $keys } est utilisé par « { $action } ». Ce raccourci le reprendra.
+# browser, terminal, files and firefox.desktop are literal values: keep them.
+# The groups the shortcuts table lists actions under.
+settings-shortcuts-group-launch = Lancer
+settings-shortcuts-group-windows = Fenêtres
+settings-shortcuts-group-tiling = Mosaïque
+settings-shortcuts-group-apps = Apps
+settings-shortcuts-group-workspaces = Bureaux et Exposé
+settings-shortcuts-group-capture = Capture et voix
+settings-shortcuts-group-media = Médias et luminosité
+settings-shortcuts-group-system = Système
+settings-shortcuts-group-custom = Personnalisés
+# What each shortcut does, as the shortcuts table lists it.
+settings-shortcut-canvas-toggle = Afficher ou masquer le panneau latéral
+settings-shortcut-close-window = Fermer la fenêtre
+settings-shortcut-maximize-window = Agrandir la fenêtre
+settings-shortcut-tile-left = Placer la fenêtre à gauche
+settings-shortcut-tile-right = Placer la fenêtre à droite
+settings-shortcut-tiling-toggle = Activer ou désactiver la mosaïque
+settings-shortcut-focus-left = Aller à la tuile de gauche
+settings-shortcut-focus-right = Aller à la tuile de droite
+settings-shortcut-focus-up = Aller à la tuile du dessus
+settings-shortcut-focus-down = Aller à la tuile du dessous
+settings-shortcut-move-left = Déplacer la fenêtre à gauche
+settings-shortcut-move-right = Déplacer la fenêtre à droite
+settings-shortcut-move-up = Déplacer la fenêtre vers le haut
+settings-shortcut-move-down = Déplacer la fenêtre vers le bas
+settings-shortcut-split-horizontal = Partager la prochaine fenêtre côte à côte
+settings-shortcut-split-vertical = Partager la prochaine fenêtre en hauteur
+settings-shortcut-grow-width = Élargir la tuile
+settings-shortcut-shrink-width = Rétrécir la tuile
+settings-shortcut-grow-height = Allonger la tuile
+settings-shortcut-shrink-height = Raccourcir la tuile
+settings-shortcut-equalize = Égaliser les tuiles
+settings-shortcut-floating-toggle = Rendre la fenêtre flottante ou en mosaïque
+settings-shortcut-focus-mode-toggle = Passer des fenêtres flottantes à la mosaïque
+settings-shortcut-focus-mode-toggle-detail = Déplace le clavier entre les fenêtres flottantes et celles de la mosaïque
+settings-shortcut-next-app = App suivante
+settings-shortcut-previous-app = App précédente
+settings-shortcut-next-window = Fenêtre suivante de cette app
+settings-shortcut-quit-app = Quitter l'app dans le sélecteur
+settings-shortcut-quit-app-detail = Quitte l'app mise en évidence dans le sélecteur d'apps
+settings-shortcut-show-all = Afficher toutes les fenêtres
+settings-shortcut-show-desktop = Afficher le bureau
+settings-shortcut-brightness-up = Augmenter la luminosité
+settings-shortcut-brightness-down = Baisser la luminosité
+settings-shortcut-volume-up = Monter le son
+settings-shortcut-volume-down = Baisser le son
+settings-shortcut-mute = Couper le son
+settings-shortcut-play-pause = Lecture ou pause
+settings-shortcut-next-track = Piste suivante
+settings-shortcut-previous-track = Piste précédente
+settings-shortcut-stop = Arrêter la lecture
+settings-shortcut-quit = Quitter Otto
+settings-shortcut-lock = Verrouiller l'écran
+settings-shortcut-scale-up = Tout agrandir
+settings-shortcut-scale-down = Tout réduire
+settings-shortcut-rotate = Faire pivoter l'écran
+settings-shortcut-decorations = Changer qui dessine les barres de titre
+settings-shortcut-decorations-detail = Fait passer chaque fenêtre de sa propre barre de titre à celle d'Otto
+settings-shortcut-scene-snapshot = Enregistrer un instantané de la scène
+settings-shortcut-skp-snapshot = Enregistrer un instantané du rendu
+settings-shortcut-launcher = Ouvrir le lanceur
+settings-shortcut-find-window = Trouver une fenêtre
+settings-shortcut-emoji = Sélecteur d'emoji
+settings-shortcut-stash-add = Ajouter la sélection à Stash
+settings-shortcut-stash-region = Ajouter une zone de l'écran à Stash
+settings-shortcut-stash-send = Envoyer Stash à Ask
+settings-shortcut-stash-cancel = Vider Stash
+settings-shortcut-dictate = Dicter
+settings-shortcut-dictate-ask = Demander à voix haute
+settings-shortcut-open-terminal = Ouvrir le terminal
+settings-shortcut-open-browser = Ouvrir le navigateur
+settings-shortcut-open-files = Ouvrir Fichiers
+# A command or app with no label of its own. $command and $app are
+# literal, as the config writes them.
+settings-shortcut-run = Lancer { $command }
+settings-shortcut-open = Ouvrir { $app }
+# $number counts from 1.
+settings-shortcut-workspace = Aller au bureau { $number }
+settings-shortcut-screen = Pointeur vers l'écran { $number }
 
 
 ## Settings — Trackpad & Mouse
@@ -1338,8 +1464,6 @@ settings-choice-accent-cyan = Cyan
 settings-choice-accent-indigo = Indigo
 settings-choice-accent-brown = Marron
 settings-choice-accent-graphite = Graphite
-# The button under the shortcut list that adds another line.
-settings-add-shortcut = Ajouter un raccourci
 # A workspace nobody has named, in the switcher and expose. `number` counts
 # from 1. Follow the platform's own word for a virtual desktop.
 workspace-numbered = Bureau { $number }

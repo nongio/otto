@@ -262,15 +262,141 @@ settings-xkb-switch-none = 无
 settings-xkb-show-in-bar = 在栏中显示
 settings-xkb-options = 选项
 settings-group-shortcuts = 快捷键
-settings-key-combination = 组合键
-# Modifier names and the example are literal syntax. Do not translate Ctrl,
-# Alt, Shift, Logo or Ctrl+Shift+Return.
-settings-key-combination-detail = Ctrl、Alt、Shift 或 Logo 以 + 相连，再加一个键：Ctrl+Shift+Return
-# Shown in a shortcut's key field when no combination is set.
-settings-key-combination-unassigned = 未指定
-# Shown in a shortcut's key field while its record button waits for a
-# combination to be pressed.
-settings-key-combination-listening = 请按下按键…
+# Names of keys in a shortcut, shown after the modifier symbols.
+key-name-ctrl = Ctrl
+key-name-alt = Alt
+key-name-shift = Shift
+key-name-super = Super
+key-name-return = Enter
+key-name-tab = Tab
+key-name-page-up = Page Up
+key-name-page-down = Page Down
+key-name-backspace = Backspace
+key-name-delete = Delete
+key-name-home = Home
+key-name-end = End
+key-name-space = 空格
+key-name-escape = Esc
+key-name-brightness-up = 调亮
+key-name-brightness-down = 调暗
+key-name-volume-up = 音量加
+key-name-volume-down = 音量减
+key-name-mute = 静音
+key-name-mic-mute = 麦克风静音
+key-name-play = 播放
+key-name-pause = 暂停
+key-name-next-track = 下一曲
+key-name-previous-track = 上一曲
+key-name-stop = 停止
+# The shortcuts table in the Keyboard pane and its New Shortcut sheet.
+settings-shortcuts-title = 键盘快捷键
+settings-shortcuts-done = 完成
+settings-shortcuts-row = 键盘快捷键
+settings-shortcuts-row-detail = 用来打开应用、移动窗口等的按键。
+settings-shortcuts-customise = 自定义…
+settings-shortcuts-search = 搜索快捷键
+# Above the shortcuts table: how a shortcut is changed.
+# Where a shortcut has no keys. Lower case: it reads as a value.
+settings-shortcuts-unset = 无
+settings-shortcuts-listening = 请按下按键…
+settings-shortcuts-none = 还没有快捷键
+settings-shortcuts-no-match = 没有匹配的结果
+settings-shortcuts-restore = 恢复默认
+# $keys is a combination drawn as symbols, $action the label of the
+# shortcut that has it now.
+settings-shortcuts-conflict = { $keys } 已用于“{ $action }”。
+settings-shortcuts-replace = 替换
+settings-shortcuts-name = 名称
+settings-shortcuts-kind-run = 运行命令
+settings-shortcuts-kind-open = 打开应用
+settings-shortcuts-kind-action = Otto 操作
+settings-shortcuts-command = 命令
+settings-shortcuts-app = 应用
+settings-shortcuts-record = 录制
+settings-shortcuts-add-line = 添加
+settings-shortcuts-edit = 编辑…
+settings-shortcuts-choose-action = 选择操作…
+settings-shortcuts-draft-conflict = { $keys } 已被“{ $action }”使用。添加后将改用于此快捷键。
+# browser, terminal, files and firefox.desktop are literal values: keep them.
+# The groups the shortcuts table lists actions under.
+settings-shortcuts-group-launch = 启动
+settings-shortcuts-group-windows = 窗口
+settings-shortcuts-group-tiling = 平铺
+settings-shortcuts-group-apps = 应用
+settings-shortcuts-group-workspaces = 工作区与 Exposé
+settings-shortcuts-group-capture = 截取与语音
+settings-shortcuts-group-media = 媒体与亮度
+settings-shortcuts-group-system = 系统
+settings-shortcuts-group-custom = 自定义
+# What each shortcut does, as the shortcuts table lists it.
+settings-shortcut-canvas-toggle = 显示或隐藏侧边画布
+settings-shortcut-close-window = 关闭窗口
+settings-shortcut-maximize-window = 最大化窗口
+settings-shortcut-tile-left = 窗口靠左平铺
+settings-shortcut-tile-right = 窗口靠右平铺
+settings-shortcut-tiling-toggle = 打开或关闭平铺
+settings-shortcut-focus-left = 聚焦左侧平铺
+settings-shortcut-focus-right = 聚焦右侧平铺
+settings-shortcut-focus-up = 聚焦上方平铺
+settings-shortcut-focus-down = 聚焦下方平铺
+settings-shortcut-move-left = 窗口左移
+settings-shortcut-move-right = 窗口右移
+settings-shortcut-move-up = 窗口上移
+settings-shortcut-move-down = 窗口下移
+settings-shortcut-split-horizontal = 下一个窗口左右分屏
+settings-shortcut-split-vertical = 下一个窗口上下分屏
+settings-shortcut-grow-width = 加宽平铺
+settings-shortcut-shrink-width = 收窄平铺
+settings-shortcut-grow-height = 加高平铺
+settings-shortcut-shrink-height = 降低平铺
+settings-shortcut-equalize = 平铺等分
+settings-shortcut-floating-toggle = 窗口浮动或平铺
+settings-shortcut-focus-mode-toggle = 在浮动窗口与平铺窗口间切换
+settings-shortcut-focus-mode-toggle-detail = 将键盘焦点在浮动窗口与平铺窗口之间移动
+settings-shortcut-next-app = 下一个应用
+settings-shortcut-previous-app = 上一个应用
+settings-shortcut-next-window = 此应用的下一个窗口
+settings-shortcut-quit-app = 在切换器中退出应用
+settings-shortcut-quit-app-detail = 退出应用切换器中高亮的应用
+settings-shortcut-show-all = 显示所有窗口
+settings-shortcut-show-desktop = 显示桌面
+settings-shortcut-brightness-up = 调亮
+settings-shortcut-brightness-down = 调暗
+settings-shortcut-volume-up = 音量加
+settings-shortcut-volume-down = 音量减
+settings-shortcut-mute = 静音
+settings-shortcut-play-pause = 播放或暂停
+settings-shortcut-next-track = 下一曲
+settings-shortcut-previous-track = 上一曲
+settings-shortcut-stop = 停止播放
+settings-shortcut-quit = 退出 Otto
+settings-shortcut-lock = 锁定屏幕
+settings-shortcut-scale-up = 全部放大
+settings-shortcut-scale-down = 全部缩小
+settings-shortcut-rotate = 旋转显示器
+settings-shortcut-decorations = 切换标题栏由谁绘制
+settings-shortcut-decorations-detail = 让每个窗口在自绘标题栏与由 Otto 绘制之间切换
+settings-shortcut-scene-snapshot = 保存场景快照
+settings-shortcut-skp-snapshot = 保存渲染快照
+settings-shortcut-launcher = 打开启动器
+settings-shortcut-find-window = 查找窗口
+settings-shortcut-emoji = 表情选择器
+settings-shortcut-stash-add = 将所选内容加入 Stash
+settings-shortcut-stash-region = 将屏幕区域加入 Stash
+settings-shortcut-stash-send = 将 Stash 发送到 Ask
+settings-shortcut-stash-cancel = 清空 Stash
+settings-shortcut-dictate = 听写
+settings-shortcut-dictate-ask = 用语音提问
+settings-shortcut-open-terminal = 打开终端
+settings-shortcut-open-browser = 打开浏览器
+settings-shortcut-open-files = 打开文件
+# A command or app with no label of its own. $command and $app are
+# literal, as the config writes them.
+settings-shortcut-run = 运行 { $command }
+settings-shortcut-open = 打开 { $app }
+# $number counts from 1.
+settings-shortcut-workspace = 前往工作区 { $number }
+settings-shortcut-screen = 将指针移到屏幕 { $number }
 
 
 ## Settings — Trackpad & Mouse
@@ -1294,8 +1420,6 @@ settings-choice-accent-cyan = 青色
 settings-choice-accent-indigo = 靛蓝色
 settings-choice-accent-brown = 棕色
 settings-choice-accent-graphite = 石墨色
-# The button under the shortcut list that adds another line.
-settings-add-shortcut = 添加快捷键
 # A workspace nobody has named, in the switcher and expose. `number` counts
 # from 1. Follow the platform's own word for a virtual desktop.
 workspace-numbered = 桌面 { $number }

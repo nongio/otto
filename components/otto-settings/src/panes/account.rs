@@ -653,6 +653,9 @@ pub struct SheetView {
     pub message: Option<(String, bool)>,
     /// Work is underway, so the default button does nothing.
     pub busy: bool,
+    /// The sheet is not filled in enough for its default button to act, so
+    /// the button is dimmed.
+    pub blocked: bool,
     /// Cancel still works while busy: it stops the work underway.
     pub cancellable: bool,
     /// Whether there is a Cancel button beside the default one. A sheet
@@ -662,6 +665,9 @@ pub struct SheetView {
     pub share: Option<crate::sheet::SheetShare>,
     /// A checkbox under the fields, with its label.
     pub check: Option<crate::sheet::SheetCheck>,
+    /// A table filling the sheet in place of its fields and buttons, which
+    /// ends the sheet from its own footer: the shortcuts table.
+    pub table: Option<Box<crate::panes::keyboard::TableView>>,
 }
 
 /// The sheet, while one is up.
@@ -737,10 +743,12 @@ pub fn sheet() -> Option<SheetView> {
             Status::Idle => None,
         },
         busy: state.status == Status::Working,
+        blocked: false,
         cancellable: state.status != Status::Working || state.cancel.is_some(),
         cancel: true,
         share: None,
         check: None,
+        table: None,
     })
 }
 

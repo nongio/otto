@@ -52,3 +52,4 @@ bar-app-minimize = Minimize
 
 # Settings › Dictation.
 settings-dictation-intro = Speech typed into a text field, recognized on this computer. Ctrl+D dictates in the launcher, and Ctrl+Alt+M in other apps.
+settings-shortcut-maximize-window = Maximize window

@@ -13,7 +13,7 @@ Otto's Settings app: a window with a sidebar of panes, each row bound to a setti
 
 ## Develop
 - `cargo run -p otto-settings` opens the window; `--pane dock` opens on a pane, `--setting dock.size` on a setting. Against a dev compositor: `cargo run -- --winit`, then `WAYLAND_DISPLAY=wayland-1 cargo run -p otto-settings`.
-- `cargo run -p otto-settings -- --png out.png [Pane] [--search text]` renders panes offscreen to a PNG, with no display.
+- `cargo run -p otto-settings -- --png out.png [Pane] [--search text]` renders panes offscreen to a PNG, with no display. `--scroll <points>` scrolls the pane; for the Keyboard pane, `--filter <text>` opens the shortcuts sheet with that search and `--shortcuts <state>` opens it in a staged state: `table`, `media`, `recording`, `conflict`, `modified`, `new`, `new-conflict`, `new-action`, `new-action-picked`, `custom` or `edit`. `--size <w>x<h>` draws the window at that size.
 - It is an ordinary app started from its desktop entry or the dock. Close the window and run it again to try a change.
 - `OTTO_SETTINGS_NO_BLUR` turns off the frosted sidebar.
 - Tests: `cargo test -p otto-settings`.
@@ -21,7 +21,7 @@ Otto's Settings app: a window with a sidebar of panes, each row bound to a setti
 ## Where things are
 - `src/main.rs` is the app: window, input, editing, pop-ups.
 - `src/settings_client.rs` is the `org.otto.Settings` client. Schema, values and the overridden set are fetched once into a store the draw path reads without the bus.
-- `src/model.rs` lays out every pane; `src/panes/` has one module per pane, some owning files and units of their own.
+- `src/model.rs` lays out every pane; `src/panes/` has one module per pane, some owning files and units of their own. `src/shortcut_actions.rs` is the registry of shortcut actions: label, group and description.
 - `src/view.rs` and `src/widgets.rs` draw the window and the row controls; `src/preview.rs` is `--png`.
 - `src/system_wide.rs` is Save System-Wide…, which ends every pane with settings; `src/sheet.rs` draws its sheet. A row's override note and locked state are set in `Row::id` (`src/model.rs`).
 

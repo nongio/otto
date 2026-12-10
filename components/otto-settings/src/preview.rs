@@ -17,13 +17,38 @@ const MARGIN: f32 = 40.0;
 const CAPTION_H: f32 = 26.0;
 const COLS: usize = 2;
 
+/// What a preview draws besides the pane as it opens.
+#[derive(Debug, Default)]
+pub struct Options {
+    /// The sidebar's search field holding this, with the list of what it
+    /// finds dropped over the window.
+    pub query: Option<String>,
+    /// The pane scrolled this far down, in points.
+    pub scroll: f32,
+    /// The shortcuts sheet up, its search field holding this.
+    pub filter: Option<String>,
+    /// A shortcuts table state; see [`crate::panes::keyboard::stage_preview`].
+    pub shortcuts: Option<String>,
+    /// The window at this size, in points, rather than the one it opens at.
+    pub size: Option<(f32, f32)>,
+}
+
 /// `out` defaults to `otto-settings.png`; `only` limits it to one pane by name.
-/// `query` draws the sidebar's search field holding it, with the list of what
-/// it finds dropped over the window.
-pub fn render_to_png(out: Option<&String>, only: Option<&String>, query: Option<&String>) {
+pub fn render_to_png(out: Option<&String>, only: Option<&String>, options: &Options) {
     let out = out
         .cloned()
         .unwrap_or_else(|| "otto-settings.png".to_string());
+    let query = options.query.as_ref();
+    if let Some(filter) = &options.filter {
+        crate::panes::keyboard::open();
+        crate::panes::keyboard::set_query(filter);
+    }
+    if let Some(state) = &options.shortcuts {
+        if !crate::panes::keyboard::stage_preview(state) {
+            eprintln!("unknown shortcuts state {state}; known: table, media, recording, conflict, modified, new, new-conflict, new-action, new-action-picked, custom, edit");
+            std::process::exit(1);
+        }
+    }
 
     // The Sound pane's mixer is read from the sound server in the
     // background as the pane comes on screen; a preview draws once, so it
@@ -44,6 +69,10 @@ pub fn render_to_png(out: Option<&String>, only: Option<&String>, query: Option<
         for dark in [false, true] {
             let scheme = if dark { "dark" } else { "light" };
             let mut settings = Settings::new(i, dark);
+            if let Some((w, h)) = options.size {
+                settings.width = w;
+                settings.height = h;
+            }
             let search = query.map(|query| {
                 let mut search = Search::new(dark);
                 search.input.set_value(query.clone());
@@ -67,8 +96,9 @@ pub fn render_to_png(out: Option<&String>, only: Option<&String>, query: Option<
         std::process::exit(1);
     }
 
-    let cell_w = WINDOW_W + MARGIN * 2.0;
-    let cell_h = WINDOW_H + MARGIN * 2.0 + CAPTION_H;
+    let (window_w, window_h) = options.size.unwrap_or((WINDOW_W, WINDOW_H));
+    let cell_w = window_w + MARGIN * 2.0;
+    let cell_h = window_h + MARGIN * 2.0 + CAPTION_H;
     let cols = COLS.min(cells.len());
     let rows = cells.len().div_ceil(cols);
     let width = (cell_w * cols as f32) as i32;
@@ -103,7 +133,26 @@ pub fn render_to_png(out: Option<&String>, only: Option<&String>, query: Option<
             Color::from_argb(0xD0, 0xFF, 0xFF, 0xFF),
         );
 
-        view::render_on_desktop(canvas, settings, MARGIN, MARGIN + CAPTION_H);
+        view::render_on_desktop(canvas, settings, MARGIN, MARGIN + CAPTION_H, options.scroll);
+        // A sheet is its own subsurface in the app; here it is drawn on a
+        // layer over the window, which is what the compositor shows.
+        if let Some(sheet) = crate::current_sheet() {
+            canvas.save();
+            canvas.translate((MARGIN, MARGIN + CAPTION_H));
+            canvas.save_layer(&otto_kit::skia::canvas::SaveLayerRec::default());
+            crate::sheet::paint(
+                canvas,
+                settings.width,
+                settings.height,
+                settings.dark,
+                &sheet,
+                None,
+                otto_kit::components::grouped_table::Live::default(),
+                false,
+            );
+            canvas.restore();
+            canvas.restore();
+        }
         if let Some(search) = search {
             let theme = if settings.dark {
                 Theme::dark()

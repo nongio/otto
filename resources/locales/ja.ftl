@@ -262,14 +262,141 @@ settings-xkb-switch-none = なし
 settings-xkb-show-in-bar = バーに表示
 settings-xkb-options = オプション
 settings-group-shortcuts = ショートカット
-settings-key-combination = キーの組み合わせ
-# Modifier names and the example are literal syntax. Do not translate Ctrl,
-# Alt, Shift, Logo or Ctrl+Shift+Return.
-settings-key-combination-detail = Ctrl、Alt、Shift、Logo を + でつなぎ、最後にキーを1つ：Ctrl+Shift+Return
-settings-key-combination-unassigned = 未設定
-# Shown in a shortcut's key field while its record button waits for a
-# combination to be pressed.
-settings-key-combination-listening = キーを押してください…
+# Names of keys in a shortcut, shown after the modifier symbols.
+key-name-ctrl = Ctrl
+key-name-alt = Alt
+key-name-shift = Shift
+key-name-super = Super
+key-name-return = Enter
+key-name-tab = Tab
+key-name-page-up = PageUp
+key-name-page-down = PageDown
+key-name-backspace = Backspace
+key-name-delete = Delete
+key-name-home = Home
+key-name-end = End
+key-name-space = スペース
+key-name-escape = Esc
+key-name-brightness-up = 明るく
+key-name-brightness-down = 暗く
+key-name-volume-up = 音量を上げる
+key-name-volume-down = 音量を下げる
+key-name-mute = 消音
+key-name-mic-mute = マイク消音
+key-name-play = 再生
+key-name-pause = 一時停止
+key-name-next-track = 次のトラック
+key-name-previous-track = 前のトラック
+key-name-stop = 停止
+# The shortcuts table in the Keyboard pane and its New Shortcut sheet.
+settings-shortcuts-title = キーボードショートカット
+settings-shortcuts-done = 完了
+settings-shortcuts-row = キーボードショートカット
+settings-shortcuts-row-detail = アプリの起動やウインドウの移動などに使うキー。
+settings-shortcuts-customise = カスタマイズ…
+settings-shortcuts-search = ショートカットを検索
+# Above the shortcuts table: how a shortcut is changed.
+# Where a shortcut has no keys. Lower case: it reads as a value.
+settings-shortcuts-unset = なし
+settings-shortcuts-listening = キーを押してください…
+settings-shortcuts-none = ショートカットはまだありません
+settings-shortcuts-no-match = 一致するものはありません
+settings-shortcuts-restore = デフォルトに戻す
+# $keys is a combination drawn as symbols, $action the label of the
+# shortcut that has it now.
+settings-shortcuts-conflict = { $keys } は「{ $action }」で使用中です。
+settings-shortcuts-replace = 置き換える
+settings-shortcuts-name = 名前
+settings-shortcuts-kind-run = コマンドを実行
+settings-shortcuts-kind-open = アプリを開く
+settings-shortcuts-kind-action = Otto のアクション
+settings-shortcuts-command = コマンド
+settings-shortcuts-app = アプリ
+settings-shortcuts-record = 記録
+settings-shortcuts-add-line = 追加
+settings-shortcuts-edit = 編集…
+settings-shortcuts-choose-action = アクションを選択…
+settings-shortcuts-draft-conflict = { $keys } は「{ $action }」で使われています。追加するとこちらに移ります。
+# browser, terminal, files and firefox.desktop are literal values: keep them.
+# The groups the shortcuts table lists actions under.
+settings-shortcuts-group-launch = 起動
+settings-shortcuts-group-windows = ウインドウ
+settings-shortcuts-group-tiling = タイル配置
+settings-shortcuts-group-apps = アプリ
+settings-shortcuts-group-workspaces = ワークスペースと Exposé
+settings-shortcuts-group-capture = キャプチャと音声
+settings-shortcuts-group-media = メディアと明るさ
+settings-shortcuts-group-system = システム
+settings-shortcuts-group-custom = カスタム
+# What each shortcut does, as the shortcuts table lists it.
+settings-shortcut-canvas-toggle = サイドキャンバスを表示/非表示
+settings-shortcut-close-window = ウインドウを閉じる
+settings-shortcut-maximize-window = ウインドウを最大化
+settings-shortcut-tile-left = ウインドウを左に並べる
+settings-shortcut-tile-right = ウインドウを右に並べる
+settings-shortcut-tiling-toggle = タイル表示をオン/オフ
+settings-shortcut-focus-left = 左のタイルにフォーカス
+settings-shortcut-focus-right = 右のタイルにフォーカス
+settings-shortcut-focus-up = 上のタイルにフォーカス
+settings-shortcut-focus-down = 下のタイルにフォーカス
+settings-shortcut-move-left = ウインドウを左へ移動
+settings-shortcut-move-right = ウインドウを右へ移動
+settings-shortcut-move-up = ウインドウを上へ移動
+settings-shortcut-move-down = ウインドウを下へ移動
+settings-shortcut-split-horizontal = 次のウインドウを左右に分割
+settings-shortcut-split-vertical = 次のウインドウを上下に分割
+settings-shortcut-grow-width = タイルを広く
+settings-shortcut-shrink-width = タイルを狭く
+settings-shortcut-grow-height = タイルを高く
+settings-shortcut-shrink-height = タイルを低く
+settings-shortcut-equalize = タイルを同じサイズに
+settings-shortcut-floating-toggle = ウインドウをフロート/タイル
+settings-shortcut-focus-mode-toggle = フロートとタイルを切り替える
+settings-shortcut-focus-mode-toggle-detail = キーボードの操作先をフロートのウインドウとタイルのウインドウの間で移します
+settings-shortcut-next-app = 次のアプリ
+settings-shortcut-previous-app = 前のアプリ
+settings-shortcut-next-window = このアプリの次のウインドウ
+settings-shortcut-quit-app = スイッチャーでアプリを終了
+settings-shortcut-quit-app-detail = アプリスイッチャーで選択中のアプリを終了します
+settings-shortcut-show-all = すべてのウインドウを表示
+settings-shortcut-show-desktop = デスクトップを表示
+settings-shortcut-brightness-up = 明るく
+settings-shortcut-brightness-down = 暗く
+settings-shortcut-volume-up = 音量を上げる
+settings-shortcut-volume-down = 音量を下げる
+settings-shortcut-mute = 消音
+settings-shortcut-play-pause = 再生/一時停止
+settings-shortcut-next-track = 次のトラック
+settings-shortcut-previous-track = 前のトラック
+settings-shortcut-stop = 再生を停止
+settings-shortcut-quit = Otto を終了
+settings-shortcut-lock = 画面をロック
+settings-shortcut-scale-up = すべてを大きく
+settings-shortcut-scale-down = すべてを小さく
+settings-shortcut-rotate = 画面を回転
+settings-shortcut-decorations = タイトルバーの描画を切り替える
+settings-shortcut-decorations-detail = 各ウインドウのタイトルバーを、ウインドウ自身の描画と Otto の描画で切り替えます
+settings-shortcut-scene-snapshot = シーンのスナップショットを保存
+settings-shortcut-skp-snapshot = 描画のスナップショットを保存
+settings-shortcut-launcher = ランチャーを開く
+settings-shortcut-find-window = ウインドウを探す
+settings-shortcut-emoji = 絵文字ピッカー
+settings-shortcut-stash-add = 選択範囲を Stash に追加
+settings-shortcut-stash-region = 画面の範囲を Stash に追加
+settings-shortcut-stash-send = Stash を Ask に送る
+settings-shortcut-stash-cancel = Stash を空にする
+settings-shortcut-dictate = 音声入力
+settings-shortcut-dictate-ask = 声で Ask に質問
+settings-shortcut-open-terminal = ターミナルを開く
+settings-shortcut-open-browser = ブラウザを開く
+settings-shortcut-open-files = ファイルを開く
+# A command or app with no label of its own. $command and $app are
+# literal, as the config writes them.
+settings-shortcut-run = { $command } を実行
+settings-shortcut-open = { $app } を開く
+# $number counts from 1.
+settings-shortcut-workspace = ワークスペース { $number } へ移動
+settings-shortcut-screen = ポインタを画面 { $number } へ
 
 
 ## Settings — Trackpad & Mouse
@@ -1291,8 +1418,6 @@ settings-choice-accent-cyan = シアン
 settings-choice-accent-indigo = インディゴ
 settings-choice-accent-brown = ブラウン
 settings-choice-accent-graphite = グラファイト
-# The button under the shortcut list that adds another line.
-settings-add-shortcut = ショートカットを追加
 # A workspace nobody has named, in the switcher and expose. `number` counts
 # from 1. Follow the platform's own word for a virtual desktop.
 workspace-numbered = ワークスペース { $number }

@@ -6,7 +6,7 @@ use smithay_client_toolkit::seat::pointer::PointerEvent;
 use smithay_client_toolkit::shell::xdg::window::WindowConfigure;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use wayland_client::protocol::wl_seat;
 
 use crate::app_runner::AppContext;
@@ -41,8 +41,8 @@ fn variant_code(variant: crate::components::titlebar::DecorationVariant) -> u8 {
 
 type CanvasDrawFn = Arc<Mutex<Option<Box<dyn FnMut(&skia_safe::Canvas) + Send>>>>;
 
-/// When and where the last press on the title bar landed.
-type PressMark = Arc<Mutex<Option<(Instant, (f32, f32))>>>;
+/// The presses on the title bar, counted into double clicks.
+type PressMark = Arc<Mutex<crate::input::Clicks>>;
 
 /// How long the material takes to fade between its frosted and opaque forms,
 /// in seconds.
@@ -52,12 +52,6 @@ type PressMark = Arc<Mutex<Option<(Instant, (f32, f32))>>>;
 /// follows is the tint thinning or thickening, and the toggle underneath it is
 /// always hidden by a fully opaque cover.
 const MATERIAL_FADE: f64 = 0.3;
-
-/// How long after a press on the titlebar a second one still counts as a
-/// double click, and how far it may wander in the meantime. Matches the
-/// compositor's own server-side titlebar.
-const DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(400);
-const DOUBLE_CLICK_SLOP: f32 = 6.0;
 
 /// Window component using ToplevelSurface
 ///
@@ -221,7 +215,7 @@ impl Window {
             material: Arc::new(RwLock::new(None)),
             frosted: Arc::new(AtomicBool::new(false)),
             fades_own_material: Arc::new(AtomicBool::new(false)),
-            last_titlebar_press: Arc::new(Mutex::new(None)),
+            last_titlebar_press: Arc::new(Mutex::new(crate::input::Clicks::default())),
             frame_variant: Arc::new(AtomicU8::new(variant_code(
                 crate::components::titlebar::DecorationVariant::Floating,
             ))),
@@ -1104,17 +1098,14 @@ impl Window {
     /// Whether a press at this surface-local point closes a double click,
     /// remembering it either way.
     fn take_double_click(&self, x: f32, y: f32) -> bool {
-        let now = Instant::now();
-        let Ok(mut last) = self.last_titlebar_press.lock() else {
+        let Ok(mut clicks) = self.last_titlebar_press.lock() else {
             return false;
         };
-        let doubled = last.is_some_and(|(at, (px, py))| {
-            now.duration_since(at) < DOUBLE_CLICK_INTERVAL
-                && (x - px).abs() <= DOUBLE_CLICK_SLOP
-                && (y - py).abs() <= DOUBLE_CLICK_SLOP
-        });
+        let doubled = clicks.press(x, y, Instant::now()) >= 2;
         // A double click consumes its history, so a third press starts over.
-        *last = if doubled { None } else { Some((now, (x, y))) };
+        if doubled {
+            clicks.reset();
+        }
         doubled
     }
 

@@ -616,6 +616,84 @@ selection_list::draw(canvas, &layout, &items, &state, theme, card, |canvas, inde
 if let Some(SelectionListHit::Item(index)) = layout.hit(x, y) { /* select it */ }
 ```
 
+### Grouped table
+
+A master-detail card. On top, an optional line of introduction on a tinted
+band and a search field across the card. Under them, on the left, a list of
+groups drawn with the source list at the sidebar's size, each with an icon
+the caller paints and one selected; on the right, the selected group's lines,
+striped, scrolling on their own. `TableLayout::compute` gives the two sides a
+fixed height (`VISIBLE_ROWS` lines); `TableLayout::fill` gives them whatever
+a rect leaves, for a table that fills a sheet (a rect too short for every
+group clips the list). Text is the body size at Medium weight, which holds on
+the stripes; the groups are at the Settings sidebar's size. A line is a row
+of cells, a notice with its text across the row and its buttons under it, or
+a form (`Line::Form`): one or two rows of items laid left to right, each
+fitting its content, a fixed width or sharing what is left
+(`Width::{Fit, Fixed, Fill}`). Form items are a text field, a segmented
+choice (one that fits its labels gives up room to a field on a narrow line
+and shortens them; one that fills keeps as many leading labels as fit), a
+pop-up button (`FormItem::Menu`, reporting its id for the caller to open its
+menu under `form_rect`), a key pill and a push button that can be disabled. Cells are text, a title
+with a dimmed line under it (`Cell::Titled`, a taller row), secondary text,
+a key combination in a pill (`Cell::Keys` with a
+`KeysLook`: set, unset, or listening in the accent), a small borderless icon
+button (`Cell::Icon`, a Solar glyph with a text fallback) and a push button.
+Pills and buttons take the kit button's grounds, and a row's `hovered`
+column gets the hover tint. A column can be trailing, its content against
+the row's far end, and leading text before it runs on up to where that
+content starts. A footer has add and remove buttons with an optional text
+button after them, and an optional default button (`done`) at its trailing
+end. Between − and the text button can sit an Edit… button acting on the
+selected line (`Footer::edit`, `can_edit`, `TableHit::Edit`). The caller builds a `Table` from its state each frame, filters it, and
+keeps what each group and line stands for; the table only draws and answers
+hits. Text being edited (the search, a form field) is the caller's
+`TextInput`, handed over in `Live` and drawn in place.
+
+For lines that scroll in a `ScrollPane`, draw the card without them
+(`draw_chrome`) and paint them as the pane's content: `content_length(&table)`
+is its length and `paint_lines(.., band)` paints a band of it, with
+`Table::offset` kept at the pane's offset so hits land on the right line.
+
+`otto_kit::key_combo` goes with it: it records a combination from key presses
+(`record`), compares two (`same`), turns one into the menus' `Shortcut`
+(`shortcut`, `glyphs`: "⌃⇧Q", "⌘↩", the one glyph formatter, in
+`app_menu`), and writes one in words for search and reading aloud
+(`display_words`: "Ctrl+Shift+Q"). `otto_kit::input::Clicks` counts presses
+into double and triple clicks, for a double click on a line.
+
+- **Shape:** draw function over a layout. `TableLayout::height_for(&table)`, `TableLayout::compute(&table, left, top, width)` or `TableLayout::fill(&table, rect)`, `grouped_table::draw(.., live, group_icon)` (or `draw_chrome` plus `paint_lines`), and `layout.hit(&table, x, y)` answering the search field, a group, a row (with the column under the pointer), a cell's pill or button, a notice button, a form's field (with the offset into it), choice or button, or a footer button. `layout.form_rect(&table, id)` places a form item, for the editor over a field. `layout.max_offset` bounds `Table::offset`.
+- **Types:** `Table`, `Group`, `Column`, `Line`, `Cell`, `KeysLook`, `Search`, `Footer`, `Form`, `FormItem` (Field, Choice, Menu, Keys, Button), `Width`, `Live`, `TableLayout`, `TableState`, `TableHit`, `search_input_style`, `field_input_style`, `content_length`, `draw`, `draw_chrome`, `paint_lines`.
+- **Source:** [`grouped_table/`](../../components/otto-kit/src/components/grouped_table/)
+- **Used by:** otto-settings (the shortcuts sheet).
+
+```rust
+use otto_kit::components::grouped_table::{self, Cell, Column, Group, KeysLook, Line, Live, Table, TableLayout, TableState};
+
+let table = Table {
+    intro: Some("Click a shortcut, then press the new keys.".into()),
+    search: None,
+    groups: vec![Group { title: "Windows".into() }],
+    selected_group: Some(0),
+    columns: vec![Column::new(0.0), Column::new(140.0).trailing(), Column::new(24.0)],
+    lines: vec![Line::Row {
+        cells: vec![
+            Cell::Text("Close window".into()),
+            Cell::Keys { text: "⌃W".into(), look: KeysLook::Set },
+            Cell::Icon { glyph: "edit-undo-symbolic", fallback: "↺" },
+        ],
+        selected: false,
+        hovered: None,
+    }],
+    offset: 0.0,
+    empty: "Nothing here".into(),
+    footer: None,
+};
+let layout = TableLayout::compute(&table, 0.0, 0.0, 640.0);
+grouped_table::draw(canvas, &layout, &table, &TableState::default(), theme, card, Live::default(),
+    |canvas, index, rect, tint| { /* paint group `index`'s icon */ });
+```
+
 ### Item list
 
 ![Launcher rows: two places with icons and two agent sessions with activity dots](images/otto-kit/item_list.png)

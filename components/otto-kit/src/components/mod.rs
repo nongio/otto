@@ -7,6 +7,7 @@ pub mod context_menu;
 pub mod control_edge;
 pub mod dropdown;
 pub mod floating_card;
+pub mod grouped_table;
 pub mod icon;
 pub mod item_list;
 pub mod label;

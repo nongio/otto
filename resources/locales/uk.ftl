@@ -266,15 +266,141 @@ settings-xkb-switch-none = Немає
 settings-xkb-show-in-bar = Показувати на панелі
 settings-xkb-options = Параметри
 settings-group-shortcuts = Комбінації клавіш
-settings-key-combination = Комбінація клавіш
-# Modifier names and the example are literal syntax. Do not translate Ctrl,
-# Alt, Shift, Logo or Ctrl+Shift+Return.
-settings-key-combination-detail = Ctrl, Alt, Shift або Logo, поєднані знаком +, а потім одна клавіша: Ctrl+Shift+Return
-# Shown in a shortcut's key field when no combination is set.
-settings-key-combination-unassigned = Не призначено
-# Shown in a shortcut's key field while its record button waits for a
-# combination to be pressed.
-settings-key-combination-listening = Натисніть клавіші…
+# Names of keys in a shortcut, shown after the modifier symbols.
+key-name-ctrl = Ctrl
+key-name-alt = Alt
+key-name-shift = Shift
+key-name-super = Super
+key-name-return = Enter
+key-name-tab = Tab
+key-name-page-up = Page Up
+key-name-page-down = Page Down
+key-name-backspace = Backspace
+key-name-delete = Delete
+key-name-home = Home
+key-name-end = End
+key-name-space = Пробіл
+key-name-escape = Esc
+key-name-brightness-up = Яскравіше
+key-name-brightness-down = Темніше
+key-name-volume-up = Гучніше
+key-name-volume-down = Тихіше
+key-name-mute = Без звуку
+key-name-mic-mute = Вимк. мікрофон
+key-name-play = Відтворити
+key-name-pause = Пауза
+key-name-next-track = Наступний трек
+key-name-previous-track = Попередній трек
+key-name-stop = Стоп
+# The shortcuts table in the Keyboard pane and its New Shortcut sheet.
+settings-shortcuts-title = Сполучення клавіш
+settings-shortcuts-done = Готово
+settings-shortcuts-row = Сполучення клавіш
+settings-shortcuts-row-detail = Клавіші, що запускають застосунки, рухають вікна й не тільки.
+settings-shortcuts-customise = Налаштувати…
+settings-shortcuts-search = Пошук комбінацій
+# Above the shortcuts table: how a shortcut is changed.
+# Where a shortcut has no keys. Lower case: it reads as a value.
+settings-shortcuts-unset = немає
+settings-shortcuts-listening = Натисніть клавіші…
+settings-shortcuts-none = Комбінацій поки немає
+settings-shortcuts-no-match = Нічого не знайдено
+settings-shortcuts-restore = Відновити стандартні
+# $keys is a combination drawn as symbols, $action the label of the
+# shortcut that has it now.
+settings-shortcuts-conflict = { $keys } зайнято: «{ $action }».
+settings-shortcuts-replace = Замінити
+settings-shortcuts-name = Назва
+settings-shortcuts-kind-run = Виконати команду
+settings-shortcuts-kind-open = Відкрити застосунок
+settings-shortcuts-kind-action = Дія Otto
+settings-shortcuts-command = Команда
+settings-shortcuts-app = Застосунок
+settings-shortcuts-record = Записати
+settings-shortcuts-add-line = Додати
+settings-shortcuts-edit = Змінити…
+settings-shortcuts-choose-action = Виберіть дію…
+settings-shortcuts-draft-conflict = { $keys } зайнято дією «{ $action }». Нова комбінація забере її.
+# browser, terminal, files and firefox.desktop are literal values: keep them.
+# The groups the shortcuts table lists actions under.
+settings-shortcuts-group-launch = Запуск
+settings-shortcuts-group-windows = Вікна
+settings-shortcuts-group-tiling = Мозаїка
+settings-shortcuts-group-apps = Застосунки
+settings-shortcuts-group-workspaces = Робочі столи та Exposé
+settings-shortcuts-group-capture = Захоплення та голос
+settings-shortcuts-group-media = Медіа та яскравість
+settings-shortcuts-group-system = Система
+settings-shortcuts-group-custom = Власні
+# What each shortcut does, as the shortcuts table lists it.
+settings-shortcut-canvas-toggle = Показати чи сховати бічну панель
+settings-shortcut-close-window = Закрити вікно
+settings-shortcut-maximize-window = Розгорнути вікно
+settings-shortcut-tile-left = Прикріпити вікно ліворуч
+settings-shortcut-tile-right = Прикріпити вікно праворуч
+settings-shortcut-tiling-toggle = Увімкнути чи вимкнути плитки
+settings-shortcut-focus-left = Перейти до плитки ліворуч
+settings-shortcut-focus-right = Перейти до плитки праворуч
+settings-shortcut-focus-up = Перейти до плитки вище
+settings-shortcut-focus-down = Перейти до плитки нижче
+settings-shortcut-move-left = Посунути вікно ліворуч
+settings-shortcut-move-right = Посунути вікно праворуч
+settings-shortcut-move-up = Посунути вікно вгору
+settings-shortcut-move-down = Посунути вікно вниз
+settings-shortcut-split-horizontal = Наступне вікно — поруч
+settings-shortcut-split-vertical = Наступне вікно — знизу
+settings-shortcut-grow-width = Розширити плитку
+settings-shortcut-shrink-width = Звузити плитку
+settings-shortcut-grow-height = Подовжити плитку
+settings-shortcut-shrink-height = Вкоротити плитку
+settings-shortcut-equalize = Вирівняти розміри плиток
+settings-shortcut-floating-toggle = Зробити вікно плаваючим чи плиткою
+settings-shortcut-focus-mode-toggle = Перемкнутися між плаваючими вікнами та плитками
+settings-shortcut-focus-mode-toggle-detail = Переводить клавіатуру між плаваючими вікнами та вікнами-плитками
+settings-shortcut-next-app = Наступний застосунок
+settings-shortcut-previous-app = Попередній застосунок
+settings-shortcut-next-window = Наступне вікно застосунку
+settings-shortcut-quit-app = Закрити застосунок у перемикачі
+settings-shortcut-quit-app-detail = Закриває застосунок, виділений у перемикачі
+settings-shortcut-show-all = Показати всі вікна
+settings-shortcut-show-desktop = Показати робочий стіл
+settings-shortcut-brightness-up = Яскравіше
+settings-shortcut-brightness-down = Темніше
+settings-shortcut-volume-up = Гучніше
+settings-shortcut-volume-down = Тихіше
+settings-shortcut-mute = Без звуку
+settings-shortcut-play-pause = Відтворити чи призупинити
+settings-shortcut-next-track = Наступний трек
+settings-shortcut-previous-track = Попередній трек
+settings-shortcut-stop = Зупинити відтворення
+settings-shortcut-quit = Вийти з Otto
+settings-shortcut-lock = Заблокувати екран
+settings-shortcut-scale-up = Більше
+settings-shortcut-scale-down = Менше
+settings-shortcut-rotate = Повернути екран
+settings-shortcut-decorations = Змінити, хто малює заголовки вікон
+settings-shortcut-decorations-detail = Перемикає кожне вікно між власним заголовком і заголовком від Otto
+settings-shortcut-scene-snapshot = Зберегти знімок сцени
+settings-shortcut-skp-snapshot = Зберегти знімок відмальовування
+settings-shortcut-launcher = Відкрити панель запуску
+settings-shortcut-find-window = Знайти вікно
+settings-shortcut-emoji = Вибір емодзі
+settings-shortcut-stash-add = Додати виділене до Stash
+settings-shortcut-stash-region = Додати область екрана до Stash
+settings-shortcut-stash-send = Надіслати Stash до Ask
+settings-shortcut-stash-cancel = Очистити Stash
+settings-shortcut-dictate = Диктування
+settings-shortcut-dictate-ask = Запитати голосом
+settings-shortcut-open-terminal = Відкрити термінал
+settings-shortcut-open-browser = Відкрити браузер
+settings-shortcut-open-files = Відкрити Файли
+# A command or app with no label of its own. $command and $app are
+# literal, as the config writes them.
+settings-shortcut-run = Виконати { $command }
+settings-shortcut-open = Відкрити { $app }
+# $number counts from 1.
+settings-shortcut-workspace = Перейти на робочий стіл { $number }
+settings-shortcut-screen = Вказівник на екран { $number }
 
 
 ## Settings — Trackpad & Mouse
@@ -1356,8 +1482,6 @@ settings-choice-accent-cyan = Блакитний
 settings-choice-accent-indigo = Індиго
 settings-choice-accent-brown = Коричневий
 settings-choice-accent-graphite = Графітовий
-# The button under the shortcut list that adds another line.
-settings-add-shortcut = Додати комбінацію
 # A workspace nobody has named, in the switcher and expose. `number` counts
 # from 1. Follow the platform's own word for a virtual desktop.
 workspace-numbered = Робочий простір { $number }

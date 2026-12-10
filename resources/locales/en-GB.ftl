@@ -270,15 +270,141 @@ settings-xkb-switch-none = Nothing
 settings-xkb-show-in-bar = Show in the bar
 settings-xkb-options = Options
 settings-group-shortcuts = Shortcuts
-settings-key-combination = Key combination
-# Modifier names and the example are literal syntax. Do not translate Ctrl,
-# Alt, Shift, Logo or Ctrl+Shift+Return.
-settings-key-combination-detail = Ctrl, Alt, Shift or Logo joined by +, then one key: Ctrl+Shift+Return
-# Shown in a shortcut's key field when no combination is set.
-settings-key-combination-unassigned = Unassigned
-# Shown in a shortcut's key field while its record button waits for a
-# combination to be pressed.
-settings-key-combination-listening = Press keys…
+# Names of keys in a shortcut, shown after the modifier symbols.
+key-name-ctrl = Ctrl
+key-name-alt = Alt
+key-name-shift = Shift
+key-name-super = Super
+key-name-return = Return
+key-name-tab = Tab
+key-name-page-up = Page Up
+key-name-page-down = Page Down
+key-name-backspace = Backspace
+key-name-delete = Delete
+key-name-home = Home
+key-name-end = End
+key-name-space = Space
+key-name-escape = Esc
+key-name-brightness-up = Brightness Up
+key-name-brightness-down = Brightness Down
+key-name-volume-up = Volume Up
+key-name-volume-down = Volume Down
+key-name-mute = Mute
+key-name-mic-mute = Mic Mute
+key-name-play = Play
+key-name-pause = Pause
+key-name-next-track = Next Track
+key-name-previous-track = Previous Track
+key-name-stop = Stop
+# The shortcuts table in the Keyboard pane and its New Shortcut sheet.
+settings-shortcuts-title = Keyboard Shortcuts
+settings-shortcuts-done = Done
+settings-shortcuts-row = Keyboard shortcuts
+settings-shortcuts-row-detail = The keys that launch apps, move windows and more.
+settings-shortcuts-customise = Customise…
+settings-shortcuts-search = Search shortcuts
+# Above the shortcuts table: how a shortcut is changed.
+# Where a shortcut has no keys. Lower case: it reads as a value.
+settings-shortcuts-unset = none
+settings-shortcuts-listening = Press keys…
+settings-shortcuts-none = No shortcuts yet
+settings-shortcuts-no-match = Nothing matches that search
+settings-shortcuts-restore = Restore Defaults
+# $keys is a combination drawn as symbols, $action the label of the
+# shortcut that has it now.
+settings-shortcuts-conflict = { $keys } is used by “{ $action }”.
+settings-shortcuts-replace = Replace
+settings-shortcuts-name = Name
+settings-shortcuts-kind-run = Run a command
+settings-shortcuts-kind-open = Open an app
+settings-shortcuts-kind-action = Otto action
+settings-shortcuts-command = Command
+settings-shortcuts-app = App
+settings-shortcuts-record = Record
+settings-shortcuts-add-line = Add
+settings-shortcuts-edit = Edit…
+settings-shortcuts-choose-action = Choose an action…
+settings-shortcuts-draft-conflict = { $keys } is used by “{ $action }”. Adding this shortcut takes it over.
+# browser, terminal, files and firefox.desktop are literal values: keep them.
+# The groups the shortcuts table lists actions under.
+settings-shortcuts-group-launch = Launch
+settings-shortcuts-group-windows = Windows
+settings-shortcuts-group-tiling = Tiling
+settings-shortcuts-group-apps = Apps
+settings-shortcuts-group-workspaces = Workspaces and Exposé
+settings-shortcuts-group-capture = Capture and voice
+settings-shortcuts-group-media = Media and brightness
+settings-shortcuts-group-system = System
+settings-shortcuts-group-custom = Custom
+# What each shortcut does, as the shortcuts table lists it.
+settings-shortcut-canvas-toggle = Show or hide the side canvas
+settings-shortcut-close-window = Close window
+settings-shortcut-maximize-window = Maximise window
+settings-shortcut-tile-left = Tile window left
+settings-shortcut-tile-right = Tile window right
+settings-shortcut-tiling-toggle = Turn tiling on or off
+settings-shortcut-focus-left = Focus the tile on the left
+settings-shortcut-focus-right = Focus the tile on the right
+settings-shortcut-focus-up = Focus the tile above
+settings-shortcut-focus-down = Focus the tile below
+settings-shortcut-move-left = Move window left
+settings-shortcut-move-right = Move window right
+settings-shortcut-move-up = Move window up
+settings-shortcut-move-down = Move window down
+settings-shortcut-split-horizontal = Split the next window side by side
+settings-shortcut-split-vertical = Split the next window top and bottom
+settings-shortcut-grow-width = Make tile wider
+settings-shortcut-shrink-width = Make tile narrower
+settings-shortcut-grow-height = Make tile taller
+settings-shortcut-shrink-height = Make tile shorter
+settings-shortcut-equalize = Make tiles the same size
+settings-shortcut-floating-toggle = Float or tile window
+settings-shortcut-focus-mode-toggle = Switch between floating and tiled windows
+settings-shortcut-focus-mode-toggle-detail = Moves the keyboard between the floating windows and the tiled ones
+settings-shortcut-next-app = Next app
+settings-shortcut-previous-app = Previous app
+settings-shortcut-next-window = Next window of this app
+settings-shortcut-quit-app = Quit app in switcher
+settings-shortcut-quit-app-detail = Quits the app highlighted in the app switcher
+settings-shortcut-show-all = Show all windows
+settings-shortcut-show-desktop = Show the desktop
+settings-shortcut-brightness-up = Brightness up
+settings-shortcut-brightness-down = Brightness down
+settings-shortcut-volume-up = Volume up
+settings-shortcut-volume-down = Volume down
+settings-shortcut-mute = Mute
+settings-shortcut-play-pause = Play or pause
+settings-shortcut-next-track = Next track
+settings-shortcut-previous-track = Previous track
+settings-shortcut-stop = Stop playback
+settings-shortcut-quit = Quit Otto
+settings-shortcut-lock = Lock the screen
+settings-shortcut-scale-up = Make everything bigger
+settings-shortcut-scale-down = Make everything smaller
+settings-shortcut-rotate = Rotate the display
+settings-shortcut-decorations = Switch who draws title bars
+settings-shortcut-decorations-detail = Flips every window between drawing its own title bar and Otto drawing it
+settings-shortcut-scene-snapshot = Save a scene snapshot
+settings-shortcut-skp-snapshot = Save a render snapshot
+settings-shortcut-launcher = Open the launcher
+settings-shortcut-find-window = Find a window
+settings-shortcut-emoji = Emoji picker
+settings-shortcut-stash-add = Add the selection to Stash
+settings-shortcut-stash-region = Add a screen region to Stash
+settings-shortcut-stash-send = Send Stash to Ask
+settings-shortcut-stash-cancel = Clear Stash
+settings-shortcut-dictate = Dictate
+settings-shortcut-dictate-ask = Ask by voice
+settings-shortcut-open-terminal = Open the terminal
+settings-shortcut-open-browser = Open the browser
+settings-shortcut-open-files = Open Files
+# A command or app with no label of its own. $command and $app are
+# literal, as the config writes them.
+settings-shortcut-run = Run { $command }
+settings-shortcut-open = Open { $app }
+# $number counts from 1.
+settings-shortcut-workspace = Go to workspace { $number }
+settings-shortcut-screen = Move the pointer to screen { $number }
 
 
 ## Settings — Trackpad & Mouse
@@ -1715,8 +1841,6 @@ settings-choice-accent-cyan = Cyan
 settings-choice-accent-indigo = Indigo
 settings-choice-accent-brown = Brown
 settings-choice-accent-graphite = Graphite
-# The button under the shortcut list that adds another line.
-settings-add-shortcut = Add shortcut
 # A workspace nobody has named, in the switcher and expose. `number` counts
 # from 1. Follow the platform's own word for a virtual desktop.
 workspace-numbered = Workspace { $number }

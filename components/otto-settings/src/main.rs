@@ -23,6 +23,7 @@ mod preview;
 mod pulse;
 mod settings_client;
 mod sheet;
+mod shortcut_actions;
 mod sidebar_search;
 mod stepped;
 mod system_wide;
@@ -41,6 +42,7 @@ use otto_kit::accessibility::{node_id as a11y_node, A11yTree, Action, ActionRequ
 use otto_kit::clipboard;
 use otto_kit::components::color_picker::{ColorPickerPopup, Swatch};
 use otto_kit::components::dropdown::DropdownMenu;
+use otto_kit::components::grouped_table;
 use otto_kit::components::item_list::rows::RowIcons;
 use otto_kit::components::scroll::{Axis, ScrollContent, ScrollPane};
 use otto_kit::components::selection_list::SelectionListHit;
@@ -51,19 +53,30 @@ use otto_kit::prelude::*;
 use otto_kit::protocols::otto_surface_style_v1;
 use otto_kit::skia::Contains;
 use otto_kit::CursorShape;
+use panes::keyboard::{ShortcutButton, ShortcutHit};
 use panes::{agents, displays, keyboard};
+use sheet::SheetHit;
 use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_surface};
 use smithay_client_toolkit::reexports::client::Proxy;
 use smithay_client_toolkit::seat::keyboard::KeyEvent;
 use smithay_client_toolkit::seat::pointer::{AxisScroll, PointerEventKind};
 use smithay_client_toolkit::shell::xdg::XdgSurface;
-use view::{Settings, ShortcutHit, WINDOW_H, WINDOW_W};
+use view::{Settings, WINDOW_H, WINDOW_W};
 
 struct SettingsApp {
     window: Option<Window>,
     /// The Change Password sheet's surface while the sheet is up, and the
     /// window size it was last drawn at. See [`sheet`].
     sheet: Option<(otto_kit::surfaces::SubsurfaceSurface, (f32, f32))>,
+    /// The shortcuts table's lines while its sheet is up: a scroll pane of
+    /// their own over the sheet, scrolling as the pane does. Shared with the
+    /// pointer handlers, which feed it the wheel and the pointer.
+    sheet_rows: Rc<RefCell<Option<ScrollPane>>>,
+    /// The lines still have a scroll in hand, so the loop keeps turning.
+    sheet_rows_busy: bool,
+    /// Moves with each caret blink and keystroke in one of the lines'
+    /// fields, which the lines' text alone does not show.
+    sheet_rows_tick: u64,
     /// The title band's shadow over the pane, and the width it was drawn at.
     /// See [`SettingsApp::sync_title_shade`].
     title_shade: Option<(otto_kit::surfaces::SubsurfaceSurface, f32)>,
@@ -188,10 +201,9 @@ struct Editing {
 enum EditTarget {
     /// A row bound to `org.otto.Settings`, written back through `apply`.
     Setting(&'static str),
-    /// The key combination on one shortcut line, written back to the
-    /// process-local store in `panes::keyboard` — shortcuts are not in the
-    /// served schema, so there is nowhere else for them to go.
-    ShortcutKeys(usize),
+    /// The shortcuts table's search field, whose text filters the table
+    /// as it is typed.
+    ShortcutSearch,
     /// A row the compositor does not serve, keyed by its label: the Displays
     /// pane's position fields, which write back to `panes::displays`'s own
     /// store. Labels are unique within a pane, which is as far as an editing
@@ -211,8 +223,8 @@ impl EditTarget {
 }
 
 /// The modifiers a recorded combination is written with.
-fn held_modifiers(modifiers: Modifiers) -> keyboard::Modifiers {
-    keyboard::Modifiers {
+fn held_modifiers(modifiers: Modifiers) -> otto_kit::key_combo::Modifiers {
+    otto_kit::key_combo::Modifiers {
         ctrl: modifiers.ctrl,
         alt: modifiers.alt,
         shift: modifiers.shift,
@@ -416,14 +428,12 @@ fn select_ids() -> Vec<&'static str> {
             }
         }
     }
-    // The shortcut lines' action pop-ups. There is one slot per line the pane
-    // can hold rather than one per line it holds *now*, because a menu cannot
-    // be built later: the list is editable, and a line added at runtime has to
-    // find its menu already made.
-    ids.extend_from_slice(keyboard::slot_ids());
     // The menu a list box's "+" opens: no row carries it, so the walk above
     // does not find it.
     ids.push(panes::startup::ADD_MENU_ID);
+    // The shortcuts form's pop-up of Otto's actions, one shared by every
+    // form that opens: no row carries it either.
+    ids.push(keyboard::ACTION_MENU_ID);
     // The Displays pane's resolution and refresh pop-ups. They already come
     // back from the walk above — the rows carry an `id` — but only while the
     // pane has a display to show, and a session that gains its first output
@@ -533,6 +543,25 @@ fn handle_wheel(pane: &RefCell<Option<ScrollPane>>, vertical: &AxisScroll) {
     }
 }
 
+/// Feed one axis event to the shortcuts table's lines, when its sheet is up
+/// and the pointer is over them, as the pane takes one. Returns whether it
+/// was theirs.
+fn sheet_wheel(
+    rows: &RefCell<Option<ScrollPane>>,
+    (width, height): (f32, f32),
+    x: f32,
+    y: f32,
+    vertical: &AxisScroll,
+) -> bool {
+    let over = current_sheet()
+        .and_then(|view| sheet::table_layout(width, height, &view))
+        .is_some_and(|layout| layout.detail.contains(otto_kit::skia::Point::new(x, y)));
+    if over {
+        handle_wheel(rows, vertical);
+    }
+    over
+}
+
 /// What the pane shows: the selected pane's rows, as `Settings` lays them out.
 struct PaneContent<'a> {
     settings: &'a Settings,
@@ -554,6 +583,56 @@ impl ScrollContent for PaneContent<'_> {
     fn paint(&self, canvas: &otto_kit::skia::Canvas, band: Rect) {
         self.settings.render_content(canvas, band);
     }
+}
+
+/// The shortcuts table's lines, as the scroll pane over its sheet paints
+/// them.
+struct SheetRows<'a> {
+    view: &'a panes::account::SheetView,
+    size: (f32, f32),
+    dark: bool,
+    field: Option<(&'static str, &'a TextInput)>,
+    revision: u64,
+}
+
+impl ScrollContent for SheetRows<'_> {
+    fn length(&self, _cross: f32) -> f32 {
+        sheet::table_content_length(self.view)
+    }
+
+    fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    fn paint(&self, canvas: &otto_kit::skia::Canvas, band: Rect) {
+        let live = otto_kit::components::grouped_table::Live {
+            search: None,
+            field: self.field,
+        };
+        sheet::paint_table_lines(
+            canvas,
+            self.size.0,
+            self.size.1,
+            self.dark,
+            self.view,
+            live,
+            band,
+        );
+    }
+}
+
+/// What the shortcuts table's lines show, boiled down to a number that moves
+/// when it does: the lines themselves, the scheme, and `tick` for a field's
+/// caret.
+fn sheet_rows_revision(view: &panes::account::SheetView, dark: bool, tick: u64) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    if let Some(table) = view.table.as_ref() {
+        format!("{:?}", table.table.lines).hash(&mut hasher);
+    }
+    dark.hash(&mut hasher);
+    tick.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The serial of the last pointer press or key press, for a button that
@@ -611,10 +690,9 @@ fn open_menu(
         return;
     };
 
-    // A shortcut line's action is the one pop-up whose choices are not a
-    // setting's: they are the builtin actions listed in `panes::keyboard`,
-    // and what is picked goes back to that list rather than onto the bus.
-    // A display's mode pop-ups are answered by the pane from the compositor's
+    // The new-shortcut sheet's action pop-up offers the builtin actions
+    // `panes::keyboard` lists, and what is picked goes back to the sheet
+    // rather than onto the bus. A display's mode pop-ups are answered by the pane from the compositor's
     // own probe rather than from the settings schema, which serves no
     // per-output mode. Checked before the schema so a future setting of the
     // same name could not quietly take the row over.
@@ -622,7 +700,6 @@ fn open_menu(
     // itself, so they are answered the same way.
     let display_slot =
         displays::menu_choices(select.id).or_else(|| agents::menu_choices(select.id));
-    let slot = keyboard::slot_index(select.id);
     let choices: Vec<discovery::Choice> =
         if let Some(choices) = panes::privacy::menu_choices(select.id) {
             choices
@@ -648,14 +725,6 @@ fn open_menu(
                 .map(|value| discovery::Choice {
                     label: value.clone(),
                     value,
-                })
-                .collect()
-        } else if slot.is_some() {
-            keyboard::actions()
-                .iter()
-                .map(|action| discovery::Choice {
-                    label: (*action).to_string(),
-                    value: (*action).to_string(),
                 })
                 .collect()
         } else {
@@ -719,14 +788,11 @@ fn open_menu(
                 } else if agents::owns(id) {
                     agents::choose(id, value);
                 } else {
-                    match slot {
-                        Some(line) => keyboard::set_action(line, value.clone()),
-                        // Typed the way the schema declares the setting, not
-                        // the way the menu happens to hold it: `locales` is a
-                        // list, and a plain string was refused on its type —
-                        // the language would silently never change.
-                        None => apply(id, settings_client::text_for(id, value)),
-                    }
+                    // Typed the way the schema declares the setting, not the
+                    // way the menu happens to hold it: `locales` is a list,
+                    // and a plain string was refused on its type, so the
+                    // language would silently never change.
+                    apply(id, settings_client::text_for(id, value));
                 }
             }
             *chosen_open.lock().unwrap() = None;
@@ -756,6 +822,50 @@ fn open_menu(
     window.request_frame();
 }
 
+/// Open the shortcuts form's pop-up of Otto's actions under `rect`, its
+/// button in window coordinates. The one menu made at startup serves every
+/// form; what is picked goes to the form that is open.
+fn open_action_menu(
+    dropdowns: &HashMap<&'static str, DropdownMenu>,
+    pane_dirty: &Arc<Mutex<bool>>,
+    window: &Window,
+    rect: Rect,
+    serial: u32,
+) {
+    let Some(menu) = dropdowns.get(keyboard::ACTION_MENU_ID) else {
+        return;
+    };
+    let Some(parent) = window
+        .surface()
+        .map(|s| s.xdg_window().xdg_surface().clone())
+    else {
+        return;
+    };
+    let picked_dirty = pane_dirty.clone();
+    let picked_window = window.clone();
+    let dismissed_dirty = pane_dirty.clone();
+    let dismissed_window = window.clone();
+    let opened = menu.open_items(
+        &parent,
+        rect,
+        serial,
+        keyboard::action_menu(),
+        move |name| {
+            keyboard::pick_action(name);
+            mark_pane_dirty(&picked_dirty);
+            picked_window.request_frame();
+        },
+        move || {
+            keyboard::set_action_menu_open(false);
+            mark_pane_dirty(&dismissed_dirty);
+            dismissed_window.request_frame();
+        },
+    );
+    keyboard::set_action_menu_open(opened);
+    mark_pane_dirty(pane_dirty);
+    window.request_frame();
+}
+
 /// Whether the pointer is still on the button it went down on.
 ///
 /// Re-run against the *current* pane rather than remembered as a rectangle:
@@ -771,23 +881,11 @@ fn released_on(settings: &Settings, held: view::Pressed, x: f32, y: f32, offset:
         view::Pressed::RemoveFile(id) => settings
             .preview_hit(x, y, offset)
             .is_some_and(|preview| preview.remove && preview.id == id),
-        view::Pressed::Remove(index) => matches!(
-            settings.shortcut_hit(x, y, offset),
-            Some(view::ShortcutHit::Remove(hit)) if hit == index
-        ),
         view::Pressed::RemoveRow(id) => settings.row_remove_hit(x, y, offset) == Some(id),
         view::Pressed::User(hit) => settings.users_hit(x, y, offset) == Some(hit),
         view::Pressed::List { row, hit } => settings
             .list_box_hit(x, y, offset)
             .is_some_and(|press| press.row == row && press.hit == hit),
-        view::Pressed::Add => matches!(
-            settings.shortcut_hit(x, y, offset),
-            Some(view::ShortcutHit::Add)
-        ),
-        view::Pressed::Record(index) => matches!(
-            settings.shortcut_hit(x, y, offset),
-            Some(view::ShortcutHit::Record(hit)) if hit == index
-        ),
     }
 }
 
@@ -806,13 +904,14 @@ fn activate(held: view::Pressed, editing: &Arc<Mutex<Option<Editing>>>, selected
             // Change Password… opened the sheet: the keyboard goes straight
             // to its first field.
             if panes::account::take_sheet_opened() {
-                focus_sheet_field(editing, 0);
+                focus_sheet_field(editing, (0.0, 0.0), 0);
             }
             panes::agents::press(row, button);
             panes::search::press(row, button);
             panes::desk::press(row, button);
             panes::dictation::press(row, button);
             panes::keyboard_layouts::press(row, button);
+            keyboard::press_row(row, button);
             panes::network::press(row, button);
             system_wide::press(row, button, model::panes().get(selected));
             if let Some((id, name)) = agents::take_rename() {
@@ -832,19 +931,12 @@ fn activate(held: view::Pressed, editing: &Arc<Mutex<Option<Editing>>>, selected
         // back whatever the defaults carry, which for a wallpaper may well be
         // another image.
         view::Pressed::RemoveFile(id) => apply(id, settings_client::Value::Text(String::new())),
-        view::Pressed::Remove(index) => {
-            // The lines below move up, so a listening index would now name a
-            // different shortcut.
-            stop_recording();
-            keyboard::remove(index);
-        }
-        view::Pressed::Add => keyboard::add(),
         // The users list's + and −: their sheets take the keyboard straight
         // away, as Change Password…'s does.
         view::Pressed::User(hit) => {
             panes::account::activate(hit);
             if panes::account::take_sheet_opened() {
-                focus_sheet_field(editing, 0);
+                focus_sheet_field(editing, (0.0, 0.0), 0);
             }
         }
         view::Pressed::List { row, hit } => panes::startup::list_activate(row, hit),
@@ -859,15 +951,10 @@ fn activate(held: view::Pressed, editing: &Arc<Mutex<Option<Editing>>>, selected
             panes::privacy::remove(id);
             panes::network::remove(id);
         }
-        // A second press on the listening line's button stops it.
-        view::Pressed::Record(index) => keyboard::set_recording(
-            (keyboard::recording().map(|recording| recording.index) != Some(index))
-                .then_some(index),
-        ),
     }
 }
 
-/// Hold a key capture while a shortcut line is listening, and only then.
+/// Hold a key capture while a shortcut recorder is listening, and only then.
 ///
 /// `surface` is the window's: it is what the compositor stops answering its
 /// own shortcuts for.
@@ -882,12 +969,11 @@ fn sync_key_capture(surface: &wl_surface::WlSurface) {
     }
 }
 
-/// Stop a shortcut line listening, and give the keys back.
+/// Stop a shortcut recorder listening, and give the keys back.
 ///
 /// Returns whether one was listening, so a caller can skip a repaint.
 fn stop_recording() -> bool {
-    let was = keyboard::recording().is_some();
-    keyboard::set_recording(None);
+    let was = keyboard::stop_recording();
     otto_kit::key_capture::stop();
     was
 }
@@ -1205,10 +1291,6 @@ fn describe_row(tree: &mut A11yTree, row: &model::Row, bounds: Rect) {
                 describe(node);
             });
         }
-        // A shortcut line is three controls in a row and the add line is a
-        // button for a list this does not describe yet; announcing either as
-        // one thing would be a lie about what it is.
-        model::Control::Shortcut { .. } | model::Control::AddShortcut => {}
         // One stop, as the keyboard has it: the arrow keys move between the
         // tabs, and what is heard is the tab that is open.
         model::Control::ListBox(list) => {
@@ -1314,6 +1396,37 @@ fn current_sheet() -> Option<panes::account::SheetView> {
     panes::account::sheet()
         .or_else(panes::network::sheet)
         .or_else(system_wide::sheet)
+        .or_else(keyboard::sheet)
+}
+
+/// The text fields of the sheet that is up, in the order Tab walks them.
+fn sheet_fields() -> Vec<&'static str> {
+    match keyboard::sheet_fields() {
+        fields if !fields.is_empty() => fields,
+        _ => panes::account::sheet_fields().to_vec(),
+    }
+}
+
+/// What a sheet field holds, whichever pane's sheet it is on.
+fn sheet_field_value(id: &str) -> String {
+    if keyboard::owns(id) {
+        keyboard::field_value(id)
+    } else {
+        panes::account::field_value(id)
+    }
+}
+
+/// The width the field `id` of the sheet that is up is drawn at: a sheet's
+/// own, or one of its table's.
+fn sheet_field_w(size: (f32, f32), id: &str) -> f32 {
+    current_sheet()
+        .filter(|_| keyboard::owns(id))
+        .and_then(|view| {
+            let table = view.table.as_ref()?;
+            let layout = sheet::table_layout(size.0, size.1, &view)?;
+            Some(layout.form_rect(&table.table, id)?.width())
+        })
+        .unwrap_or(sheet::FIELD_W)
 }
 
 /// Close the sheet that is up: Cancel, Escape.
@@ -1322,6 +1435,9 @@ fn close_sheet() {
         panes::account::close_sheet();
     } else if system_wide::is_open() {
         system_wide::close_sheet();
+    } else if keyboard::sheet().is_some() {
+        keyboard::close_sheet();
+        stop_recording();
     } else {
         panes::network::close_sheet();
     }
@@ -1334,6 +1450,9 @@ fn submit_sheet() {
         panes::account::submit();
     } else if system_wide::is_open() {
         system_wide::submit();
+    } else if keyboard::sheet().is_some() {
+        keyboard::submit();
+        stop_recording();
     } else {
         panes::network::close_sheet();
     }
@@ -1341,17 +1460,17 @@ fn submit_sheet() {
 
 /// Put the keyboard in the sheet's `index`th field, committing the one it
 /// was in.
-fn focus_sheet_field(editing: &Arc<Mutex<Option<Editing>>>, index: usize) {
-    let Some(&id) = panes::account::sheet_fields().get(index) else {
+fn focus_sheet_field(editing: &Arc<Mutex<Option<Editing>>>, size: (f32, f32), index: usize) {
+    let Some(&id) = sheet_fields().get(index) else {
         return;
     };
     commit_edit(editing);
     start_edit(
         editing,
         EditTarget::Setting(id),
-        panes::account::field_value(id),
+        sheet_field_value(id),
         f32::MAX,
-        sheet::FIELD_W,
+        sheet_field_w(size, id),
         current_color_scheme() == ColorScheme::Dark,
     );
 }
@@ -1359,27 +1478,40 @@ fn focus_sheet_field(editing: &Arc<Mutex<Option<Editing>>>, index: usize) {
 /// Which of the sheet's fields has the keyboard, if one does.
 fn sheet_field_index(editing: &Arc<Mutex<Option<Editing>>>) -> Option<usize> {
     match editing.lock().unwrap().as_ref()?.target {
-        EditTarget::Setting(id) => panes::account::sheet_fields()
-            .iter()
-            .position(|field| *field == id),
+        EditTarget::Setting(id) => sheet_fields().iter().position(|field| *field == id),
         _ => None,
     }
 }
 
-/// A press while the password sheet is up. The sheet is modal, so every press
-/// is its own — one on the window behind it only takes the keyboard out of
-/// the field it was in. Returns whether the sheet was up.
+/// A press while a sheet is up. The sheet is modal, so every press is its
+/// own: one on the window behind it only takes the keyboard out of the field
+/// it was in. `None` when no sheet was up; otherwise where a pop-up the press
+/// opens hangs from, if it landed on one.
 fn press_sheet(
     size: &Arc<Mutex<(f32, f32)>>,
     editing: &Arc<Mutex<Option<Editing>>>,
     x: f32,
     y: f32,
-) -> bool {
-    let Some(view) = current_sheet() else {
-        return false;
-    };
+) -> Option<Option<Rect>> {
+    let view = current_sheet()?;
     let (width, height) = *size.lock().unwrap();
-    match sheet::hit(width, height, &view, x, y) {
+    let hit = sheet::hit(width, height, &view, x, y);
+    // A press anywhere but on a key pill stops a recorder listening; the
+    // pills toggle their own.
+    let on_pill = matches!(
+        &hit,
+        SheetHit::Table(press)
+            if matches!(
+                view.table.as_ref().and_then(|t| t.meaning(*press)),
+                Some(ShortcutHit::Button(
+                    ShortcutButton::Edit(_) | ShortcutButton::RecordDraft
+                ))
+            )
+    );
+    if !on_pill {
+        stop_recording();
+    }
+    match hit {
         sheet::SheetHit::Field { id, local_x } => {
             let target = EditTarget::Setting(id);
             {
@@ -1387,14 +1519,14 @@ fn press_sheet(
                 if let Some(edit) = current.as_mut().filter(|edit| edit.target == target) {
                     // A second press in the open field moves the caret.
                     edit.input.on_pointer_down(local_x, 1, false);
-                    return true;
+                    return Some(None);
                 }
             }
             commit_edit(editing);
             start_edit(
                 editing,
                 target,
-                panes::account::field_value(id),
+                sheet_field_value(id),
                 local_x,
                 sheet::FIELD_W,
                 current_color_scheme() == ColorScheme::Dark,
@@ -1412,11 +1544,138 @@ fn press_sheet(
             commit_edit(editing);
             system_wide::toggle_lock();
         }
+        SheetHit::Table(press) => {
+            let meaning = view.table.as_ref().and_then(|t| t.meaning(press));
+            if let Some(meaning) = meaning {
+                return Some(press_table(
+                    meaning,
+                    editing,
+                    (width, height),
+                    &view,
+                    (x, y),
+                ));
+            }
+        }
         sheet::SheetHit::Card | sheet::SheetHit::Outside => {
             commit_edit(editing);
         }
     }
-    true
+    Some(None)
+}
+
+/// The presses on the shortcuts table's lines, counted into double clicks.
+fn table_clicks() -> &'static Mutex<otto_kit::input::Clicks> {
+    static CLICKS: std::sync::OnceLock<Mutex<otto_kit::input::Clicks>> = std::sync::OnceLock::new();
+    CLICKS.get_or_init(Default::default)
+}
+
+/// A press on the shortcuts table on its sheet. Its buttons act on the
+/// press, as the sheet's own do. Returns where the action pop-up hangs from
+/// when the press was on its button.
+fn press_table(
+    hit: ShortcutHit,
+    editing: &Arc<Mutex<Option<Editing>>>,
+    (width, height): (f32, f32),
+    view: &panes::account::SheetView,
+    (x, y): (f32, f32),
+) -> Option<Rect> {
+    let searching = |edit: &Editing| edit.target == EditTarget::ShortcutSearch;
+    match hit {
+        ShortcutHit::ActionMenu => {
+            commit_edit(editing);
+            let table = view.table.as_ref()?;
+            return sheet::table_layout(width, height, view)?
+                .form_rect(&table.table, keyboard::ACTION_MENU_ID);
+        }
+        ShortcutHit::Search { local_x } => {
+            // A second press in the open field moves the caret; a first one
+            // opens it.
+            if let Some(edit) = editing.lock().unwrap().as_mut().filter(|e| searching(e)) {
+                edit.input.on_pointer_down(local_x, 1, false);
+                return None;
+            }
+            commit_edit(editing);
+            let width = sheet::table_layout(width, height, view)
+                .and_then(|layout| layout.search_input)
+                .map_or(200.0, |input| input.width());
+            start_edit(
+                editing,
+                EditTarget::ShortcutSearch,
+                keyboard::query(),
+                local_x,
+                width,
+                current_color_scheme() == ColorScheme::Dark,
+            );
+        }
+        ShortcutHit::ClearSearch => {
+            keyboard::set_query("");
+            if let Some(edit) = editing.lock().unwrap().as_mut().filter(|e| searching(e)) {
+                edit.input.set_value(String::new());
+            }
+        }
+        ShortcutHit::Group(group) => {
+            commit_edit(editing);
+            keyboard::select_group(group);
+        }
+        ShortcutHit::Row(index) => {
+            commit_edit(editing);
+            keyboard::select(index);
+            // A double click writes over the line in the form, as Edit…
+            // does.
+            let mut clicks = table_clicks().lock().unwrap();
+            if clicks.press(x, y, std::time::Instant::now()) >= 2 {
+                clicks.reset();
+                drop(clicks);
+                keyboard::press(ShortcutButton::EditLine(index));
+                focus_sheet_field(editing, (width, height), 0);
+            }
+        }
+        ShortcutHit::Button(button) => {
+            commit_edit(editing);
+            keyboard::press(button);
+            // The new line takes the keyboard straight away, as Change
+            // Password…'s sheet does.
+            if matches!(button, ShortcutButton::Add | ShortcutButton::EditLine(_)) {
+                focus_sheet_field(editing, (width, height), 0);
+            }
+        }
+        ShortcutHit::Field { id, local_x } => {
+            let target = EditTarget::Setting(id);
+            if let Some(edit) = editing
+                .lock()
+                .unwrap()
+                .as_mut()
+                .filter(|e| e.target == target)
+            {
+                edit.input.on_pointer_down(local_x, 1, false);
+                return None;
+            }
+            commit_edit(editing);
+            start_edit(
+                editing,
+                target,
+                sheet_field_value(id),
+                local_x,
+                sheet_field_w((width, height), id),
+                current_color_scheme() == ColorScheme::Dark,
+            );
+        }
+        ShortcutHit::Choice { id, index } => {
+            commit_edit(editing);
+            keyboard::choose(id, index);
+            // Another kind may not have the field that had the keyboard.
+            if sheet_field_index(editing).is_none() {
+                let stale = matches!(
+                    editing.lock().unwrap().as_ref().map(|e| e.target),
+                    Some(EditTarget::Setting(id)) if keyboard::owns(id)
+                );
+                if stale {
+                    cancel_edit(editing);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Give `surface` an empty input region, so the pointer passes through it to
@@ -1442,13 +1701,11 @@ fn commit_edit(editing: &Arc<Mutex<Option<Editing>>>) -> bool {
         EditTarget::Setting(id) if panes::account::owns(id) => {
             panes::account::commit_text(id, edit.input.value())
         }
-        EditTarget::Setting(id) => apply(id, settings_client::text_for(id, edit.input.value())),
-        // Trimmed because the compositor's trigger parser splits on `+` and
-        // trims each part, so surrounding space is noise either way — better
-        // not to store it than to store something that only parses by luck.
-        EditTarget::ShortcutKeys(index) => {
-            keyboard::set_keys(index, edit.input.value().trim().to_string())
+        EditTarget::Setting(id) if keyboard::owns(id) => {
+            keyboard::commit_text(id, edit.input.value())
         }
+        EditTarget::Setting(id) => apply(id, settings_client::text_for(id, edit.input.value())),
+        EditTarget::ShortcutSearch => keyboard::set_query(edit.input.value()),
         EditTarget::Unbound(label) => panes::displays::commit_text(label, edit.input.value()),
     }
     true
@@ -1456,8 +1713,9 @@ fn commit_edit(editing: &Arc<Mutex<Option<Editing>>>) -> bool {
 
 /// Start typing into a field, with the caret where the press landed.
 ///
-/// `width` is the field's own, which differs between a settings row and a
-/// shortcut line — the editor needs it to scroll the caret into view.
+/// `width` is the field's own, which differs between a settings row, a sheet
+/// and the shortcuts search: the editor needs it to scroll the caret into
+/// view.
 fn start_edit(
     editing: &Arc<Mutex<Option<Editing>>>,
     target: EditTarget,
@@ -1466,8 +1724,18 @@ fn start_edit(
     width: f32,
     dark: bool,
 ) {
-    let mut input =
-        TextInput::new(value, text_input_style(dark)).with_size(width, widgets::CONTROL_H);
+    let theme = if dark { Theme::dark() } else { Theme::light() };
+    let mut input = if target == EditTarget::ShortcutSearch {
+        // The table draws the field around it, so the editor brings no box.
+        TextInput::new(value, grouped_table::search_input_style(&theme))
+            .with_size(width, grouped_table::SEARCH_H)
+    } else if matches!(target, EditTarget::Setting(id) if keyboard::owns(id)) {
+        // A field of the shortcuts table's new line.
+        TextInput::new(value, grouped_table::field_input_style(&theme))
+            .with_size(width, grouped_table::FIELD_H)
+    } else {
+        TextInput::new(value, text_input_style(dark)).with_size(width, widgets::CONTROL_H)
+    };
     input.state.password =
         matches!(target, EditTarget::Setting(id) if panes::account::is_secret(id));
     input.state.set_focused(true);
@@ -1558,6 +1826,9 @@ impl SettingsApp {
     /// caret blink and every keystroke also raise) or the window was resized.
     fn sync_sheet(&mut self, changed: bool) {
         let Some(view) = current_sheet() else {
+            // The lines' pane hangs from the sheet: it goes first.
+            self.sheet_rows.borrow_mut().take();
+            self.sheet_rows_busy = false;
             if let Some((mut surface, _)) = self.sheet.take() {
                 surface.destroy();
                 // A field left open in a sheet that is gone has nowhere to go.
@@ -1603,19 +1874,32 @@ impl SettingsApp {
             surface.resize(size.0 as i32, size.1 as i32);
             *drawn = size;
         }
+        let sheet_surface = surface.base_surface().wl_surface().clone();
+        let dark = current_color_scheme() == ColorScheme::Dark;
+        self.sync_sheet_rows(&view, &sheet_surface, size, dark, changed);
+        let Some((surface, _)) = self.sheet.as_mut() else {
+            return;
+        };
         if !(created || resized || changed) {
             return;
         }
 
-        let dark = current_color_scheme() == ColorScheme::Dark;
         let editing = self.editing.lock().unwrap();
         let editor = editing.as_ref().and_then(|edit| match edit.target {
-            EditTarget::Setting(id) if panes::account::sheet_fields().contains(&id) => {
-                Some((id, &edit.input))
-            }
+            EditTarget::Setting(id) if sheet_fields().contains(&id) => Some((id, &edit.input)),
             _ => None,
         });
-        surface.draw(|canvas| sheet::paint(canvas, size.0, size.1, dark, &view, editor));
+        let live = otto_kit::components::grouped_table::Live {
+            search: editing
+                .as_ref()
+                .filter(|edit| edit.target == EditTarget::ShortcutSearch)
+                .map(|edit| &edit.input),
+            field: None,
+        };
+        let in_pane = self.sheet_rows.borrow().is_some();
+        surface.draw(|canvas| {
+            sheet::paint(canvas, size.0, size.1, dark, &view, editor, live, in_pane);
+        });
         drop(editing);
         // A new subsurface's place is part of the window's state, and only
         // takes effect when the window commits.
@@ -1624,6 +1908,62 @@ impl SettingsApp {
                 window.request_frame();
             }
         }
+    }
+
+    /// Bring the shortcuts table's lines in line with its sheet: a scroll
+    /// pane over the table's detail side, made with the sheet and dropped
+    /// with it, stepping every pass as the window's pane does.
+    fn sync_sheet_rows(
+        &mut self,
+        view: &panes::account::SheetView,
+        parent: &wl_surface::WlSurface,
+        size: (f32, f32),
+        dark: bool,
+        changed: bool,
+    ) {
+        let Some(layout) = sheet::table_layout(size.0, size.1, view) else {
+            self.sheet_rows.borrow_mut().take();
+            self.sheet_rows_busy = false;
+            return;
+        };
+        let mut rows = self.sheet_rows.borrow_mut();
+        if rows.is_none() {
+            match ScrollPane::new(parent, layout.detail, Axis::Vertical) {
+                Ok(pane) => *rows = Some(pane),
+                Err(err) => {
+                    eprintln!("settings: cannot scroll the shortcuts ({err})");
+                    return;
+                }
+            }
+        }
+        let Some(pane) = rows.as_mut() else {
+            return;
+        };
+        if keyboard::take_scroll_reset() {
+            pane.scroll_to(0.0);
+        }
+        pane.set_viewport(layout.detail);
+
+        let editing = self.editing.lock().unwrap();
+        let field = editing.as_ref().and_then(|edit| match edit.target {
+            EditTarget::Setting(id) if keyboard::owns(id) => Some((id, &edit.input)),
+            _ => None,
+        });
+        // A field's caret blinks and its text changes with nothing in the
+        // table's own lines saying so.
+        if changed && field.is_some() {
+            self.sheet_rows_tick = self.sheet_rows_tick.wrapping_add(1);
+        }
+        let content = SheetRows {
+            view,
+            size,
+            dark,
+            field,
+            revision: sheet_rows_revision(view, dark, self.sheet_rows_tick),
+        };
+        let theme = if dark { Theme::dark() } else { Theme::light() };
+        self.sheet_rows_busy = pane.update(&content, &theme);
+        keyboard::set_offset(pane.offset());
     }
 
     /// Bring the pane in line with the model: where the viewport is, how tall
@@ -2492,6 +2832,7 @@ impl App for SettingsApp {
         // pane is the pane handler's, further down.
         let selected = self.selected.clone();
         let pane = self.pane.clone();
+        let sheet_rows = self.sheet_rows.clone();
         let pane_dirty = self.pane_dirty.clone();
         let size_hit = self.size.clone();
         let controls_hit = self.controls.clone();
@@ -2626,6 +2967,9 @@ impl App for SettingsApp {
                             } else {
                                 handle_wheel(&pane, vertical);
                             }
+                        } else {
+                            // The lines' pane moves itself; nothing repaints.
+                            sheet_wheel(&sheet_rows, (win_w, win_h), x, y, vertical);
                         }
                     }
                     PointerEventKind::Release { .. } => {
@@ -2682,6 +3026,7 @@ impl App for SettingsApp {
         // a drag that wanders off the pane keeps going.
         let selected = self.selected.clone();
         let pane = self.pane.clone();
+        let sheet_rows = self.sheet_rows.clone();
         let dragging = self.dragging.clone();
         let dropdowns = self.dropdowns.clone();
         let open_dropdown = self.open_dropdown.clone();
@@ -2725,7 +3070,17 @@ impl App for SettingsApp {
                         {
                             continue;
                         }
-                        if press_sheet(&size_hit, &editing_hit, x, y) {
+                        if let Some(menu) = press_sheet(&size_hit, &editing_hit, x, y) {
+                            if let Some(rect) = menu {
+                                open_action_menu(
+                                    &dropdowns,
+                                    &pane_dirty,
+                                    &redraw,
+                                    rect,
+                                    event_serial(&event.kind),
+                                );
+                            }
+                            sync_key_capture(&capture_surface);
                             mark_pane_dirty(&pane_dirty);
                             continue;
                         }
@@ -2777,101 +3132,7 @@ impl App for SettingsApp {
                             mark_pane_dirty(&pane_dirty);
                         }
 
-                        // A shortcut line is three controls in one row, none of
-                        // them a setting, so it is asked first — its action
-                        // pop-up would otherwise fall through to `select_hit`,
-                        // which looks the identifier up in the schema and finds
-                        // nothing.
-                        let shortcut = settings.shortcut_hit(x, y, offset);
-
-                        // A press anywhere but on the listening line's own
-                        // record button stops it listening; that button acts
-                        // on release, and its release is what stops it.
-                        let on_listening_button = matches!(
-                            (&shortcut, keyboard::recording()),
-                            (Some(ShortcutHit::Record(hit)), Some(recording))
-                                if *hit == recording.index
-                        );
-                        if !on_listening_button && stop_recording() {
-                            mark_pane_dirty(&pane_dirty);
-                        }
-
-                        if let Some(hit) = shortcut {
-                            // A shortcut line is not a text row, so the
-                            // `same_field` check above — which only knows about
-                            // `text_hit` — cannot have seen it. Pressing
-                            // anywhere but inside the shortcut field being
-                            // typed into accepts what is in it, the way
-                            // clicking away from a rename does.
-                            let stays_open = match (&hit, editing_hit.lock().unwrap().as_ref()) {
-                                (ShortcutHit::Keys { index, .. }, Some(edit)) => {
-                                    edit.target == EditTarget::ShortcutKeys(*index)
-                                }
-                                _ => false,
-                            };
-                            if !stays_open {
-                                commit_edit(&editing_hit);
-                            }
-
-                            match hit {
-                                ShortcutHit::Action(select) => {
-                                    close_pickers(&pickers, &open_picker);
-                                    open_menu(
-                                        &dropdowns,
-                                        &open_dropdown,
-                                        &pane_dirty,
-                                        &redraw,
-                                        select,
-                                        event_serial(&event.kind),
-                                        false,
-                                    )
-                                }
-                                ShortcutHit::Keys { index, offset_x } => {
-                                    // A second press in the field already open
-                                    // moves the caret. Starting over would
-                                    // reload the line and throw away whatever
-                                    // has been typed but not committed.
-                                    let moved = {
-                                        let mut editing = editing_hit.lock().unwrap();
-                                        match editing.as_mut().filter(|edit| {
-                                            edit.target == EditTarget::ShortcutKeys(index)
-                                        }) {
-                                            Some(edit) => {
-                                                edit.input.on_pointer_down(offset_x, 1, false);
-                                                true
-                                            }
-                                            None => false,
-                                        }
-                                    };
-                                    if !moved {
-                                        if let Some(keys) = keyboard::keys(index) {
-                                            start_edit(
-                                                &editing_hit,
-                                                EditTarget::ShortcutKeys(index),
-                                                keys,
-                                                offset_x,
-                                                view::SHORTCUT_KEYS_W,
-                                                settings.dark,
-                                            );
-                                        }
-                                    }
-                                }
-                                // Both act on release; the press only lights
-                                // the button up. See `view::Pressed`.
-                                ShortcutHit::Remove(index) => {
-                                    *pressed_hit.lock().unwrap() =
-                                        Some(view::Pressed::Remove(index));
-                                }
-                                ShortcutHit::Add => {
-                                    *pressed_hit.lock().unwrap() = Some(view::Pressed::Add);
-                                }
-                                ShortcutHit::Record(index) => {
-                                    *pressed_hit.lock().unwrap() =
-                                        Some(view::Pressed::Record(index));
-                                }
-                            }
-                            mark_pane_dirty(&pane_dirty);
-                        } else if let Some(color) = settings.color_hit(x, y, offset) {
+                        if let Some(color) = settings.color_hit(x, y, offset) {
                             close_menus_now(&dropdowns, &open_dropdown);
                             open_picker_for(
                                 &pickers,
@@ -3095,6 +3356,9 @@ impl App for SettingsApp {
                         if let Some(pane) = pane.borrow_mut().as_mut() {
                             pane.pointer_motion(point);
                         }
+                        if let Some(rows) = sheet_rows.borrow_mut().as_mut() {
+                            rows.pointer_motion(point);
+                        }
 
                         // A preview shows its remove button only while the
                         // pointer is on the picture, so the pane repaints when
@@ -3119,6 +3383,17 @@ impl App for SettingsApp {
                                 }
                                 None => CursorShape::Default,
                             });
+                            // The shortcuts table's pills and reset buttons
+                            // tint under the pointer.
+                            let control = current_sheet().and_then(|view| {
+                                let table = view.table.as_ref()?;
+                                let layout = sheet::table_layout(win_w, win_h, &view)?;
+                                table.control_at(layout.hit(&table.table, x, y)?)
+                            });
+                            if keyboard::set_hovered(control) {
+                                mark_pane_dirty(&pane_dirty);
+                                redraw.request_frame();
+                            }
                             let over = settings.preview_hit(x, y, offset).map(|preview| preview.id);
                             let mut current = hovered_preview.lock().unwrap();
                             if *current != over {
@@ -3189,10 +3464,17 @@ impl App for SettingsApp {
                         if let Some(pane) = pane.borrow_mut().as_mut() {
                             pane.pointer_leave();
                         }
+                        if let Some(rows) = sheet_rows.borrow_mut().as_mut() {
+                            rows.pointer_leave();
+                        }
                         // The pointer is off the pane, so no preview is
                         // hovered — without this the button stays drawn on a
                         // picture nobody is pointing at.
                         if hovered_preview.lock().unwrap().take().is_some() {
+                            mark_pane_dirty(&pane_dirty);
+                            redraw.request_frame();
+                        }
+                        if keyboard::set_hovered(None) {
                             mark_pane_dirty(&pane_dirty);
                             redraw.request_frame();
                         }
@@ -3431,6 +3713,8 @@ impl App for SettingsApp {
         if changed || animating || self.pane_busy {
             self.sync_pane();
         }
+        // The shortcuts sheet's lines step on every pass, as the pane does
+        // when it is moving; `sync_sheet` updates them.
         self.sync_sheet(changed);
         self.sync_search_panel();
     }
@@ -3524,29 +3808,22 @@ impl App for SettingsApp {
             return;
         }
 
-        // A shortcut line is listening: the first key that is not a modifier
-        // completes its combination. Escape on its own backs out and Backspace
-        // on its own clears the line, the two answers a recorder has to leave
-        // room for — a shortcut on either bare key is not one worth having.
-        if let Some(recording) = keyboard::recording() {
-            if event.keysym.is_modifier_key() {
+        // A shortcut recorder is listening: the first key that is not a
+        // modifier completes its combination. Escape on its own backs out and
+        // Backspace on its own clears it; see `otto_kit::key_combo::record`.
+        if keyboard::recording().is_some() {
+            let held = held_modifiers(AppContext::current_modifiers());
+            // xkb's own name, which is what the compositor parses a trigger's
+            // key with. A keysym without one cannot be written down, so the
+            // recorder keeps listening.
+            let Some(name) = event.keysym.name().map(|n| n.trim_start_matches("XK_")) else {
+                return;
+            };
+            let outcome = otto_kit::key_combo::record(held, name, event.keysym.is_modifier_key());
+            if outcome == otto_kit::key_combo::Recorded::Listening {
                 return;
             }
-            let held = held_modifiers(AppContext::current_modifiers());
-            let bare = held == keyboard::Modifiers::default();
-            match event.keysym {
-                Keysym::Escape if bare => {}
-                Keysym::BackSpace if bare => keyboard::set_keys(recording.index, String::new()),
-                keysym => {
-                    // xkb's own name, which is what the compositor parses a
-                    // trigger's key with. A keysym without one cannot be
-                    // written down, so the line keeps listening.
-                    let Some(name) = keysym.name().map(|n| n.trim_start_matches("XK_")) else {
-                        return;
-                    };
-                    keyboard::set_keys(recording.index, keyboard::combination(held, name));
-                }
-            }
+            keyboard::finish_recording(outcome);
             stop_recording();
             mark_pane_dirty(&self.pane_dirty);
             if let Some(window) = self.window.as_ref() {
@@ -3560,7 +3837,7 @@ impl App for SettingsApp {
         // the password. Anything else is typing for the field that has the
         // keyboard, and nothing reaches the pane behind.
         if current_sheet().is_some() {
-            let fields = panes::account::sheet_fields().len();
+            let fields = sheet_fields().len();
             let at = sheet_field_index(&self.editing);
             let back = self.modifiers.lock().unwrap().shift || event.keysym == Keysym::ISO_Left_Tab;
             let handled = match event.keysym {
@@ -3575,12 +3852,14 @@ impl App for SettingsApp {
                         Some(i) => (i + 1) % fields,
                         None => 0,
                     };
-                    focus_sheet_field(&self.editing, next);
+                    focus_sheet_field(&self.editing, *self.size.lock().unwrap(), next);
                     true
                 }
                 Keysym::Return | Keysym::KP_Enter => {
                     match at {
-                        Some(i) if i + 1 < fields => focus_sheet_field(&self.editing, i + 1),
+                        Some(i) if i + 1 < fields => {
+                            focus_sheet_field(&self.editing, *self.size.lock().unwrap(), i + 1)
+                        }
                         _ => {
                             commit_edit(&self.editing);
                             submit_sheet();
@@ -3594,7 +3873,14 @@ impl App for SettingsApp {
                 mark_pane_dirty(&self.pane_dirty);
                 return;
             }
-            if at.is_none() {
+            // Typing goes to a sheet field, or to the table's search.
+            let searching = self
+                .editing
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|edit| edit.target == EditTarget::ShortcutSearch);
+            if at.is_none() && !searching {
                 return;
             }
         }
@@ -3686,12 +3972,20 @@ impl App for SettingsApp {
             edit
         };
 
-        let response = self
-            .editing
-            .lock()
-            .unwrap()
-            .as_mut()
-            .map(|edit| edit.input.on_key(key, mods));
+        let response = self.editing.lock().unwrap().as_mut().map(|edit| {
+            let response = edit.input.on_key(key, mods);
+            // The shortcuts table filters as the search is typed.
+            if edit.target == EditTarget::ShortcutSearch {
+                keyboard::set_query(edit.input.value());
+            }
+            // The new line's Add and its actions follow each key.
+            if let EditTarget::Setting(id) = edit.target {
+                if keyboard::owns(id) {
+                    keyboard::commit_text(id, edit.input.value());
+                }
+            }
+            response
+        });
         match response {
             Some(TextInputResponse::Commit) => {
                 commit_edit(&self.editing);
@@ -3966,6 +4260,12 @@ impl App for SettingsApp {
         // A blinking caret needs one too: nothing else wakes the loop while
         // the user is looking at a field they have stopped typing into.
         let animating = self.pane_busy
+            || self.sheet_rows_busy
+            || self
+                .sheet_rows
+                .borrow()
+                .as_ref()
+                .is_some_and(ScrollPane::is_animating)
             || view::sidebar_scroll_animating()
             || self
                 .pane
@@ -3993,18 +4293,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--png") {
-        // `--search <query>` draws the field holding it and the list it drops.
-        let at = args.iter().position(|arg| arg == "--search");
-        let search = at.and_then(|at| args.get(at + 1));
-        // What is left is `[out] [pane]`.
-        let plain: Vec<&String> = args
-            .iter()
-            .enumerate()
-            .skip(1)
-            .filter(|&(i, _)| at.is_none_or(|at| i != at && i != at + 1))
-            .map(|(_, arg)| arg)
-            .collect();
-        preview::render_to_png(plain.first().copied(), plain.get(1).copied(), search);
+        // Flags that take a value; what is left is `[out] [pane]`.
+        // `--search <query>` draws the sidebar's field holding it and the
+        // list it drops, `--scroll <points>` scrolls the pane, `--filter
+        // <text>` types into the shortcuts table's search, and `--shortcuts
+        // <state>` stages a table state (see `keyboard::stage_preview`) and
+        // `--size <w>x<h>` draws the window at that size.
+        const VALUED: [&str; 5] = ["--search", "--scroll", "--filter", "--shortcuts", "--size"];
+        let mut options = preview::Options::default();
+        let mut plain: Vec<&String> = Vec::new();
+        let mut rest = args.iter().skip(1);
+        while let Some(arg) = rest.next() {
+            if !VALUED.contains(&arg.as_str()) {
+                plain.push(arg);
+                continue;
+            }
+            let value = rest.next().cloned();
+            match arg.as_str() {
+                "--search" => options.query = value,
+                "--scroll" => options.scroll = value.and_then(|v| v.parse().ok()).unwrap_or(0.0),
+                "--filter" => options.filter = value,
+                "--size" => {
+                    options.size = value.as_deref().and_then(|v| {
+                        let (w, h) = v.split_once('x')?;
+                        Some((w.parse().ok()?, h.parse().ok()?))
+                    });
+                }
+                _ => options.shortcuts = value,
+            }
+        }
+        preview::render_to_png(plain.first().copied(), plain.get(1).copied(), &options);
         return Ok(());
     }
 
@@ -4072,6 +4390,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         title_shade: None,
         selected: Arc::new(Mutex::new(first_pane)),
         pane: Rc::new(RefCell::new(None)),
+        sheet_rows: Rc::new(RefCell::new(None)),
+        sheet_rows_busy: false,
+        sheet_rows_tick: 0,
         // The pane has never been painted, so the first update has to.
         pane_dirty: Arc::new(Mutex::new(true)),
         pane_revision: 0,

@@ -462,7 +462,7 @@ pub(crate) fn secondary_ground(theme: &Theme) -> Color {
 /// The neutral variants use the theme's translucent fills, the same grounds
 /// as the push button and the segmented control, so every grey control in a
 /// window is the same grey. The filled variants take the accent and red.
-fn variant_colors(
+pub(crate) fn variant_colors(
     variant: ButtonVariant,
     state: ButtonState,
     theme: &Theme,
@@ -530,7 +530,7 @@ fn shade(color: Color, factor: f32) -> Color {
 }
 
 /// `color` with its alpha scaled by `factor`.
-fn with_alpha_scaled(color: Color, factor: f32) -> Color {
+pub(crate) fn with_alpha_scaled(color: Color, factor: f32) -> Color {
     let a = (color.a() as f32 * factor).round().clamp(0.0, 255.0) as u8;
     Color::from_argb(a, color.r(), color.g(), color.b())
 }

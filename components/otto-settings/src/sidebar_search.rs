@@ -88,11 +88,7 @@ pub fn index(panes: &[Pane]) -> Vec<Entry> {
         });
         for group in &pane.groups {
             for row in &group.rows {
-                // A shortcut line is three controls with no label of its own,
-                // and the line that adds one is not a setting.
-                if row.label.is_empty()
-                    || matches!(row.control, Control::Shortcut { .. } | Control::AddShortcut)
-                {
+                if row.label.is_empty() {
                     continue;
                 }
                 let place = match group.title.as_deref() {

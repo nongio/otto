@@ -265,15 +265,141 @@ settings-xkb-switch-none = Brak
 settings-xkb-show-in-bar = Pokaż na pasku
 settings-xkb-options = Opcje
 settings-group-shortcuts = Skróty
-settings-key-combination = Kombinacja klawiszy
-# Modifier names and the example are literal syntax. Do not translate Ctrl,
-# Alt, Shift, Logo or Ctrl+Shift+Return.
-settings-key-combination-detail = Ctrl, Alt, Shift lub Logo połączone znakiem +, a potem jeden klawisz: Ctrl+Shift+Return
-# Shown in a shortcut's key field when no combination is set.
-settings-key-combination-unassigned = Nieprzypisany
-# Shown in a shortcut's key field while its record button waits for a
-# combination to be pressed.
-settings-key-combination-listening = Naciśnij klawisze…
+# Names of keys in a shortcut, shown after the modifier symbols.
+key-name-ctrl = Ctrl
+key-name-alt = Alt
+key-name-shift = Shift
+key-name-super = Super
+key-name-return = Enter
+key-name-tab = Tab
+key-name-page-up = Page Up
+key-name-page-down = Page Down
+key-name-backspace = Backspace
+key-name-delete = Delete
+key-name-home = Home
+key-name-end = End
+key-name-space = Spacja
+key-name-escape = Esc
+key-name-brightness-up = Jaśniej
+key-name-brightness-down = Ciemniej
+key-name-volume-up = Głośniej
+key-name-volume-down = Ciszej
+key-name-mute = Wycisz
+key-name-mic-mute = Wycisz mikrofon
+key-name-play = Odtwórz
+key-name-pause = Pauza
+key-name-next-track = Następny utwór
+key-name-previous-track = Poprzedni utwór
+key-name-stop = Stop
+# The shortcuts table in the Keyboard pane and its New Shortcut sheet.
+settings-shortcuts-title = Skróty klawiszowe
+settings-shortcuts-done = Gotowe
+settings-shortcuts-row = Skróty klawiszowe
+settings-shortcuts-row-detail = Klawisze, które uruchamiają aplikacje, przesuwają okna i nie tylko.
+settings-shortcuts-customise = Dostosuj…
+settings-shortcuts-search = Szukaj skrótów
+# Above the shortcuts table: how a shortcut is changed.
+# Where a shortcut has no keys. Lower case: it reads as a value.
+settings-shortcuts-unset = brak
+settings-shortcuts-listening = Naciśnij klawisze…
+settings-shortcuts-none = Nie ma jeszcze skrótów
+settings-shortcuts-no-match = Nic nie pasuje do wyszukiwania
+settings-shortcuts-restore = Przywróć domyślne
+# $keys is a combination drawn as symbols, $action the label of the
+# shortcut that has it now.
+settings-shortcuts-conflict = { $keys } ma już „{ $action }”.
+settings-shortcuts-replace = Zastąp
+settings-shortcuts-name = Nazwa
+settings-shortcuts-kind-run = Uruchom polecenie
+settings-shortcuts-kind-open = Otwórz aplikację
+settings-shortcuts-kind-action = Akcja Otto
+settings-shortcuts-command = Polecenie
+settings-shortcuts-app = Aplikacja
+settings-shortcuts-record = Nagraj
+settings-shortcuts-add-line = Dodaj
+settings-shortcuts-edit = Edytuj…
+settings-shortcuts-choose-action = Wybierz akcję…
+settings-shortcuts-draft-conflict = { $keys } jest używany przez „{ $action }”. Ten skrót go przejmie.
+# browser, terminal, files and firefox.desktop are literal values: keep them.
+# The groups the shortcuts table lists actions under.
+settings-shortcuts-group-launch = Uruchamianie
+settings-shortcuts-group-windows = Okna
+settings-shortcuts-group-tiling = Kafelkowanie
+settings-shortcuts-group-apps = Aplikacje
+settings-shortcuts-group-workspaces = Obszary robocze i Exposé
+settings-shortcuts-group-capture = Przechwytywanie i głos
+settings-shortcuts-group-media = Multimedia i jasność
+settings-shortcuts-group-system = System
+settings-shortcuts-group-custom = Własne
+# What each shortcut does, as the shortcuts table lists it.
+settings-shortcut-canvas-toggle = Pokaż lub ukryj panel boczny
+settings-shortcut-close-window = Zamknij okno
+settings-shortcut-maximize-window = Zmaksymalizuj okno
+settings-shortcut-tile-left = Przyciągnij okno do lewej
+settings-shortcut-tile-right = Przyciągnij okno do prawej
+settings-shortcut-tiling-toggle = Włącz lub wyłącz kafelki
+settings-shortcut-focus-left = Przejdź do kafelka po lewej
+settings-shortcut-focus-right = Przejdź do kafelka po prawej
+settings-shortcut-focus-up = Przejdź do kafelka powyżej
+settings-shortcut-focus-down = Przejdź do kafelka poniżej
+settings-shortcut-move-left = Przesuń okno w lewo
+settings-shortcut-move-right = Przesuń okno w prawo
+settings-shortcut-move-up = Przesuń okno w górę
+settings-shortcut-move-down = Przesuń okno w dół
+settings-shortcut-split-horizontal = Podziel następne okno obok siebie
+settings-shortcut-split-vertical = Podziel następne okno jedno nad drugim
+settings-shortcut-grow-width = Poszerz kafelek
+settings-shortcut-shrink-width = Zwęź kafelek
+settings-shortcut-grow-height = Wydłuż kafelek
+settings-shortcut-shrink-height = Skróć kafelek
+settings-shortcut-equalize = Wyrównaj rozmiar kafelków
+settings-shortcut-floating-toggle = Unieś okno lub ułóż w kafelkach
+settings-shortcut-focus-mode-toggle = Przełącz między oknami pływającymi a kafelkami
+settings-shortcut-focus-mode-toggle-detail = Przenosi klawiaturę między oknami pływającymi a ułożonymi w kafelki
+settings-shortcut-next-app = Następna aplikacja
+settings-shortcut-previous-app = Poprzednia aplikacja
+settings-shortcut-next-window = Następne okno tej aplikacji
+settings-shortcut-quit-app = Zamknij aplikację w przełączniku
+settings-shortcut-quit-app-detail = Zamyka aplikację podświetloną w przełączniku aplikacji
+settings-shortcut-show-all = Pokaż wszystkie okna
+settings-shortcut-show-desktop = Pokaż pulpit
+settings-shortcut-brightness-up = Jaśniej
+settings-shortcut-brightness-down = Ciemniej
+settings-shortcut-volume-up = Głośniej
+settings-shortcut-volume-down = Ciszej
+settings-shortcut-mute = Wycisz
+settings-shortcut-play-pause = Odtwórz lub wstrzymaj
+settings-shortcut-next-track = Następny utwór
+settings-shortcut-previous-track = Poprzedni utwór
+settings-shortcut-stop = Zatrzymaj odtwarzanie
+settings-shortcut-quit = Zakończ Otto
+settings-shortcut-lock = Zablokuj ekran
+settings-shortcut-scale-up = Powiększ wszystko
+settings-shortcut-scale-down = Pomniejsz wszystko
+settings-shortcut-rotate = Obróć ekran
+settings-shortcut-decorations = Zmień, kto rysuje paski tytułu
+settings-shortcut-decorations-detail = Przełącza każde okno między własnym paskiem tytułu a paskiem rysowanym przez Otto
+settings-shortcut-scene-snapshot = Zapisz migawkę sceny
+settings-shortcut-skp-snapshot = Zapisz migawkę renderowania
+settings-shortcut-launcher = Otwórz program startowy
+settings-shortcut-find-window = Znajdź okno
+settings-shortcut-emoji = Wybór emoji
+settings-shortcut-stash-add = Dodaj zaznaczenie do Stash
+settings-shortcut-stash-region = Dodaj obszar ekranu do Stash
+settings-shortcut-stash-send = Wyślij Stash do Ask
+settings-shortcut-stash-cancel = Wyczyść Stash
+settings-shortcut-dictate = Dyktuj
+settings-shortcut-dictate-ask = Zapytaj głosem
+settings-shortcut-open-terminal = Otwórz terminal
+settings-shortcut-open-browser = Otwórz przeglądarkę
+settings-shortcut-open-files = Otwórz Pliki
+# A command or app with no label of its own. $command and $app are
+# literal, as the config writes them.
+settings-shortcut-run = Uruchom { $command }
+settings-shortcut-open = Otwórz { $app }
+# $number counts from 1.
+settings-shortcut-workspace = Przejdź do obszaru roboczego { $number }
+settings-shortcut-screen = Wskaźnik na ekran { $number }
 
 
 ## Settings — Trackpad & Mouse
@@ -1368,8 +1494,6 @@ settings-choice-accent-cyan = Błękitny
 settings-choice-accent-indigo = Indygo
 settings-choice-accent-brown = Brązowy
 settings-choice-accent-graphite = Grafitowy
-# The button under the shortcut list that adds another line.
-settings-add-shortcut = Dodaj skrót
 # A workspace nobody has named, in the switcher and expose. `number` counts
 # from 1. Follow the platform's own word for a virtual desktop.
 workspace-numbered = Biurko { $number }
