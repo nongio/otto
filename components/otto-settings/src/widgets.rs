@@ -13,6 +13,8 @@ pub const TOGGLE_H: f32 = 24.0;
 pub const SLIDER_W: f32 = 160.0;
 /// Track end to readout slot: clear of the knob (radius 8) at the far stop.
 pub const SLIDER_READOUT_GAP: f32 = 18.0;
+/// The same gap where the row has no room to spare.
+pub const SLIDER_READOUT_GAP_TIGHT: f32 = 12.0;
 /// Width of a row's pop-up button. The control itself is
 /// `otto_kit::components::dropdown::field`; only the width is the pane's
 /// choice.
@@ -108,7 +110,7 @@ pub fn slider(
     x: f32,
     cy: f32,
     (value, min, max): (f32, f32, f32),
-    (readout, readout_w): (&str, f32),
+    (readout, readout_w, gap): (&str, f32, f32),
     theme: &Theme,
 ) {
     let t = ((value - min) / (max - min)).clamp(0.0, 1.0);
@@ -136,7 +138,7 @@ pub fn slider(
     text_centered_y(
         canvas,
         readout,
-        x + SLIDER_W + SLIDER_READOUT_GAP + (readout_w - shown_w).max(0.0),
+        x + SLIDER_W + gap + (readout_w - shown_w).max(0.0),
         cy,
         CONTROL_TEXT,
         theme.text_secondary,

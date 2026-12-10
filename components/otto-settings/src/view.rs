@@ -447,6 +447,16 @@ fn select_right(row: &Row, right: f32) -> f32 {
 /// a Reset still takes it.
 const SLIDER_SLOT_MIN_RIGHT: f32 = 400.0;
 
+/// The gap between a slider's track and its readout slot, tightened where the
+/// label has no room to spare.
+fn readout_gap(right: f32) -> f32 {
+    if right >= SLIDER_SLOT_MIN_RIGHT {
+        widgets::SLIDER_READOUT_GAP
+    } else {
+        widgets::SLIDER_READOUT_GAP_TIGHT
+    }
+}
+
 /// What a Reset takes, its gap included: the room left of a slider's track
 /// that every slider row keeps free, so a Reset appearing moves nothing.
 fn reset_slot_w() -> f32 {
@@ -1730,7 +1740,7 @@ impl Settings {
                 min, max, readout, ..
             } => {
                 let readout_w = slider_readout_w(row.id, readout);
-                let track_x = right - readout_w - widgets::SLIDER_READOUT_GAP - widgets::SLIDER_W;
+                let track_x = right - readout_w - readout_gap(right) - widgets::SLIDER_W;
                 // Generous vertically: the track is 4pt tall, which is not a
                 // realistic click target.
                 let track = Rect::from_xywh(track_x, cy - 12.0, widgets::SLIDER_W, 24.0);
@@ -2247,7 +2257,7 @@ impl Settings {
                 let readout_w = slider_readout_w(row.id, readout);
                 let track_x = (rect.right - 14.0)
                     - readout_w
-                    - widgets::SLIDER_READOUT_GAP
+                    - readout_gap(rect.right - 14.0)
                     - widgets::SLIDER_W;
                 let t = ((local_x - track_x) / widgets::SLIDER_W).clamp(0.0, 1.0);
                 let raw = min + t * (max - min);
@@ -3003,7 +3013,7 @@ impl Settings {
             Control::Toggle(_) => select_right(row, right) - widgets::TOGGLE_W,
             Control::Slider { readout, .. } => {
                 let readout_w = slider_readout_w(row.id, readout);
-                right - readout_w - widgets::SLIDER_READOUT_GAP - widgets::SLIDER_W
+                right - readout_w - readout_gap(right) - widgets::SLIDER_W
             }
             Control::Select(_) => select_rect(row, select_right(row, right), cy).left,
             Control::Color(argb) => {
@@ -3151,7 +3161,7 @@ impl Settings {
                     self.render_remove(canvas, row, label_x, right, cy);
                 }
                 let readout_w = slider_readout_w(row.id, readout);
-                let x = right - readout_w - widgets::SLIDER_READOUT_GAP - widgets::SLIDER_W;
+                let x = right - readout_w - readout_gap(right) - widgets::SLIDER_W;
                 if let Some(stops) = row.id.and_then(crate::stepped::stops) {
                     widgets::slider_ticks(canvas, x, cy, stops.len(), &self.theme);
                 }
@@ -3160,7 +3170,7 @@ impl Settings {
                     x,
                     cy,
                     (*value, *min, *max),
-                    (readout, readout_w),
+                    (readout, readout_w, readout_gap(right)),
                     &self.theme,
                 );
             }
