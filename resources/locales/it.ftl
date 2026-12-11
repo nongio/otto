@@ -1365,6 +1365,8 @@ schema-input-show-layout-in-bar-label = Mostra la disposizione nella barra
 schema-input-show-layout-in-bar-description = Mostra la disposizione della tastiera attiva in otto-bar quando ce n’è più di una.
 schema-input-press-and-hold-accents-label = Accenti tenendo premuto
 schema-input-press-and-hold-accents-description = Tenendo premuta una lettera come e o n, le sue forme accentate compaiono al cursore di testo invece di ripeterla.
+schema-input-caps-lock-dictation-label = Detta con Bloc Maiusc
+schema-input-caps-lock-dictation-description = Bloc Maiusc avvia e ferma la dettatura invece di bloccare le maiuscole, e la sua spia è accesa mentre la dettatura ascolta.
 schema-input-tap-enabled-label = Tocca per fare clic
 schema-input-tap-enabled-description = Considera un tocco sul trackpad come un clic.
 schema-input-tap-drag-enabled-label = Tocca e trascina
@@ -2240,7 +2242,7 @@ settings-users-password-missing = Inserisci una password per l'account
 ## Impostazioni › Dettatura
 
 settings-pane-dictation = Dettatura
-settings-dictation-intro = La voce viene scritta in un campo di testo e riconosciuta su questo computer. Ctrl+D detta nel launcher, Ctrl+Alt+M nelle altre app.
+settings-dictation-intro = La voce viene scritta in un campo di testo e riconosciuta su questo computer. Ctrl+D detta nel launcher, Ctrl+Alt+M nelle altre app. Senza un campo di testo attivo, le parole vanno ad Ask.
 settings-dictation-model = Modello
 settings-dictation-model-missing = { $name } non è ancora scaricato ({ $size }). Scaricalo per iniziare a dettare.
 settings-dictation-models = Modelli
@@ -2263,6 +2265,9 @@ settings-dictation-language-auto = Automatica
 settings-dictation-language-detail = La lingua parlata. I modelli multilingue la riconoscono da soli in Automatica.
 settings-dictation-sounds = Suoni
 settings-dictation-sounds-detail = Un suono quando il microfono si apre e un altro quando si chiude
+settings-dictation-caps-lock = Detta con Bloc Maiusc
+settings-dictation-caps-lock-detail = Bloc Maiusc avvia e ferma la dettatura invece di bloccare le maiuscole. La sua spia è accesa mentre la dettatura ascolta
+settings-dictation-caps-lock-remapped = Le opzioni della tastiera danno già un altro compito a Bloc Maiusc, quindi resta quello
 settings-dictation-autostart = Avvia la dettatura all'accesso
 settings-dictation-autostart-detail = Avvia otto-dictate con la sessione, come la barra in alto. Vale dal prossimo accesso
 

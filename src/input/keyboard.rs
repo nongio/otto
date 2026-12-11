@@ -399,6 +399,14 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             }
         }
 
+        // Caps Lock as the dictation key is taken before xkb sees it, even
+        // from the lock screen (where it starts nothing), so capitals never
+        // lock behind the user's back.
+        if let Some(action) = self.dictation_key_event(keycode, state) {
+            self.current_modifiers = keyboard.modifier_state();
+            return action;
+        }
+
         // A locked session has no shortcuts: every key belongs to the locker,
         // which owns keyboard focus. VT switching above is the exception, and
         // is checked before this. The key still has to go through

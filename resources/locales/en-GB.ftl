@@ -1730,6 +1730,8 @@ schema-input-show-layout-in-bar-label = Show layout in the bar
 schema-input-show-layout-in-bar-description = Shows the active keyboard layout in otto-bar when there is more than one.
 schema-input-press-and-hold-accents-label = Accents on hold
 schema-input-press-and-hold-accents-description = Holding a letter such as e or n shows its accented forms at the text cursor instead of repeating it.
+schema-input-caps-lock-dictation-label = Dictate with Caps Lock
+schema-input-caps-lock-dictation-description = Caps Lock starts and stops dictation instead of typing capitals, and its light is on while dictation listens.
 schema-input-tap-enabled-label = Tap to click
 schema-input-tap-enabled-description = Treat a tap on the touchpad as a click.
 schema-input-tap-drag-enabled-label = Tap and drag
@@ -2749,7 +2751,7 @@ settings-users-password-missing = Type a password for the account
 
 settings-pane-dictation = Dictation
 # Ctrl+D is the launcher's key and Ctrl+Alt+M the shipped shortcut.
-settings-dictation-intro = Speech typed into a text field, recognised on this computer. Ctrl+D dictates in the launcher, and Ctrl+Alt+M in other apps.
+settings-dictation-intro = Speech typed into a text field, recognised on this computer. Ctrl+D dictates in the launcher, and Ctrl+Alt+M in other apps. With no text field focused, the words go to Ask.
 # The speech model dictation runs on; the pop-up lists the downloaded ones.
 settings-dictation-model = Model
 settings-dictation-model-missing = { $name } isn't downloaded yet ({ $size }). Download it to start dictating.
@@ -2781,6 +2783,9 @@ settings-dictation-language-auto = Automatic
 settings-dictation-language-detail = The language spoken. Models that hear several languages work it out on Automatic.
 settings-dictation-sounds = Sounds
 settings-dictation-sounds-detail = A sound when the microphone opens and another when it closes
+settings-dictation-caps-lock = Dictate with Caps Lock
+settings-dictation-caps-lock-detail = Caps Lock starts and stops dictation instead of typing capitals. Its light is on while dictation listens
+settings-dictation-caps-lock-remapped = Your keyboard options already give Caps Lock another job, so it keeps that one
 settings-dictation-autostart = Start dictation at login
 settings-dictation-autostart-detail = Starts otto-dictate with the session, like the top bar. It applies at the next login
 

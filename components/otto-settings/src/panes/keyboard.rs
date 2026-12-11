@@ -198,7 +198,6 @@ fn shipped() -> Vec<Binding> {
         ("Ctrl+Alt+Shift+g", "run otto-stash send"),
         ("Ctrl+Alt+Shift+c", "run otto-stash cancel"),
         ("Ctrl+Alt+m", "run otto-dictate toggle"),
-        ("Ctrl+Alt+Shift+m", "run otto-dictate ask"),
         ("XF86MonBrightnessUp", "BrightnessUp"),
         ("XF86MonBrightnessDown", "BrightnessDown"),
         ("XF86AudioRaiseVolume", "VolumeUp"),
