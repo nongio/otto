@@ -1042,7 +1042,8 @@ dictation and nothing is held for an Apply. Each change writes its one key
 with `toml_edit`, leaving comments and keys the pane does not show as they
 were; a file that does not parse is left alone. Its intro says that Ctrl+D
 dictates in the launcher, and Ctrl+Alt+M (the shipped shortcut for
-`otto-dictate toggle`) in other apps. `otto-settings --pane dictation` opens on it,
+`otto-dictate toggle`) in other apps, and that with no text field focused
+the words go to Ask. `otto-settings --pane dictation` opens on it,
 as does `--pane microphone` (its icon), which works in every language.
 
 The models are otto-stt's: `ListModels` on `org.otto.Dictation1` gives Handy's
@@ -1066,6 +1067,12 @@ first time, that thread stays to follow `DownloadProgress` and
   use, the one `LANG` names.
 - **Sounds** is a switch for `sounds`: a sound as the microphone opens and
   closes. Off when unset.
+- **Dictate with Caps Lock** is the compositor's `input.caps_lock_dictation`,
+  on `org.otto.Settings` like any other setting, as the compositor takes the
+  key (see [dictation.md](./dictation.md#caps-lock)). Its detail says what
+  the key does; when `input.xkb_options` already gives Caps Lock another job
+  (`caps:escape`, `ctrl:nocaps`, `grp:caps_toggle`, …) it says the key keeps
+  that job instead.
 - **Models** lists a short list, in Handy's order: the models downloaded or
   in use, and the first three of at most 1 GB that hear the
   dictation language (any language on Automatic). A last row, "N more models", has **Show**, which

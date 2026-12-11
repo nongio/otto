@@ -1347,6 +1347,8 @@ schema-input-show-layout-in-bar-label = Layout in der Leiste anzeigen
 schema-input-show-layout-in-bar-description = Zeigt das aktive Tastaturlayout in otto-bar, wenn es mehr als eines gibt.
 schema-input-press-and-hold-accents-label = Akzente beim Halten
 schema-input-press-and-hold-accents-description = Hält man einen Buchstaben wie e oder n gedrückt, erscheinen seine Akzentformen am Textcursor, statt dass er sich wiederholt.
+schema-input-caps-lock-dictation-label = Mit der Feststelltaste diktieren
+schema-input-caps-lock-dictation-description = Die Feststelltaste startet und stoppt das Diktat, statt Großbuchstaben festzustellen, und ihr Licht leuchtet, solange das Diktat zuhört.
 schema-input-tap-enabled-label = Tippen zum Klicken
 schema-input-tap-enabled-description = Ein Tippen auf dem Trackpad als Klick behandeln.
 schema-input-tap-drag-enabled-label = Tippen und Ziehen
@@ -2221,7 +2223,7 @@ settings-users-password-missing = Gib ein Passwort für den Account ein
 ## Einstellungen › Diktat
 
 settings-pane-dictation = Diktat
-settings-dictation-intro = Gesprochenes wird in ein Textfeld geschrieben und auf diesem Computer erkannt. Strg+D diktiert im Launcher, Strg+Alt+M in anderen Apps.
+settings-dictation-intro = Gesprochenes wird in ein Textfeld geschrieben und auf diesem Computer erkannt. Strg+D diktiert im Launcher, Strg+Alt+M in anderen Apps. Ist kein Textfeld aktiv, gehen die Worte an Ask.
 settings-dictation-model = Modell
 settings-dictation-model-missing = { $name } ist noch nicht geladen ({ $size }). Lade es herunter, um zu diktieren.
 settings-dictation-models = Modelle
@@ -2244,6 +2246,9 @@ settings-dictation-language-auto = Automatisch
 settings-dictation-language-detail = Die gesprochene Sprache. Mehrsprachige Modelle erkennen sie bei Automatisch selbst.
 settings-dictation-sounds = Töne
 settings-dictation-sounds-detail = Ein Ton, wenn das Mikrofon angeht, und ein anderer, wenn es ausgeht
+settings-dictation-caps-lock = Mit der Feststelltaste diktieren
+settings-dictation-caps-lock-detail = Die Feststelltaste startet und stoppt das Diktat, statt Großbuchstaben festzustellen. Ihr Licht leuchtet, solange das Diktat zuhört
+settings-dictation-caps-lock-remapped = Deine Tastaturoptionen geben der Feststelltaste schon eine andere Aufgabe, und dabei bleibt es
 settings-dictation-autostart = Diktat beim Anmelden starten
 settings-dictation-autostart-detail = Startet otto-dictate mit der Sitzung, wie die obere Leiste. Gilt ab der nächsten Anmeldung
 

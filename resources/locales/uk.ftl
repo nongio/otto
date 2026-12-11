@@ -1387,6 +1387,8 @@ schema-input-show-layout-in-bar-label = Показувати розкладку 
 schema-input-show-layout-in-bar-description = Показує активну розкладку клавіатури в otto-bar, якщо їх більше однієї.
 schema-input-press-and-hold-accents-label = Акценти при утриманні
 schema-input-press-and-hold-accents-description = Утримання літери, наприклад e або n, показує біля текстового курсора її варіанти з діакритикою замість повтору.
+schema-input-caps-lock-dictation-label = Диктування клавішею Caps Lock
+schema-input-caps-lock-dictation-description = Caps Lock вмикає й вимикає диктування замість фіксації великих літер, а його індикатор світиться, поки диктування слухає.
 schema-input-tap-enabled-label = Дотик для натискання
 schema-input-tap-enabled-description = Вважати дотик до тачпада натисканням.
 schema-input-tap-drag-enabled-label = Дотик і перетягування
@@ -2304,7 +2306,7 @@ settings-users-password-missing = Введіть пароль для облік�
 ## Налаштування › Диктування
 
 settings-pane-dictation = Диктування
-settings-dictation-intro = Мовлення набирається в текстове поле й розпізнається на цьому комп'ютері. Ctrl+D вмикає диктування в лаунчері, Ctrl+Alt+M — в інших застосунках.
+settings-dictation-intro = Мовлення набирається в текстове поле й розпізнається на цьому комп'ютері. Ctrl+D вмикає диктування в лаунчері, Ctrl+Alt+M — в інших застосунках. Якщо текстове поле не у фокусі, слова йдуть до Ask.
 settings-dictation-model = Модель
 settings-dictation-model-missing = { $name } ще не завантажена ({ $size }). Завантажте її, щоб почати диктувати.
 settings-dictation-models = Моделі
@@ -2327,6 +2329,9 @@ settings-dictation-language-auto = Автоматично
 settings-dictation-language-detail = Мова мовлення. Багатомовні моделі визначають її самі в режимі «Автоматично».
 settings-dictation-sounds = Звуки
 settings-dictation-sounds-detail = Звук, коли мікрофон вмикається, і інший, коли вимикається
+settings-dictation-caps-lock = Диктування клавішею Caps Lock
+settings-dictation-caps-lock-detail = Caps Lock вмикає й вимикає диктування замість фіксації великих літер. Його індикатор світиться, поки диктування слухає
+settings-dictation-caps-lock-remapped = Параметри клавіатури вже дають Caps Lock іншу роль, і вона лишається
 settings-dictation-autostart = Запускати диктування під час входу
 settings-dictation-autostart-detail = Запускає otto-dictate разом із сеансом, як верхню панель. Діє з наступного входу
 

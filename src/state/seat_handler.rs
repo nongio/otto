@@ -122,7 +122,8 @@ impl<BackendData: Backend> SeatHandler for Otto<BackendData> {
         _seat: &smithay::input::Seat<Self>,
         led_state: smithay::input::keyboard::LedState,
     ) {
-        self.backend_data.update_keyboard_leds(led_state);
+        let leds = self.keyboard_leds(led_state);
+        self.backend_data.update_keyboard_leds(leds);
     }
 }
 

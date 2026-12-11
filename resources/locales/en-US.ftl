@@ -51,5 +51,5 @@ files-date-modified = { $month } { $day }, { $year } at { $time }
 bar-app-minimize = Minimize
 
 # Settings › Dictation.
-settings-dictation-intro = Speech typed into a text field, recognized on this computer. Ctrl+D dictates in the launcher, and Ctrl+Alt+M in other apps.
+settings-dictation-intro = Speech typed into a text field, recognized on this computer. Ctrl+D dictates in the launcher, and Ctrl+Alt+M in other apps. With no text field focused, the words go to Ask.
 settings-shortcut-maximize-window = Maximize window
