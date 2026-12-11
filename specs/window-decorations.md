@@ -104,7 +104,7 @@ appears, and discarded if the surface dies first.
 **Lit edge.** A toplevel that asks for a border through the surface-style
 protocol (every otto-kit window does) gets the kit's lit edge instead of a
 solid stroke: a hairline rim, light at the top and bottom and fading out across
-the middle, the same edge menus and palettes have. Otto draws it above the
+the middle, the same edge palettes have (menus draw it at 40% strength, so it stays a highlight rather than an outline). Otto draws it above the
 panes a client stacks inside its window, so they cannot cover it, but under any
 subsurface that casts a shadow of its own: that one is a card floating over the
 window (the Files palette, Peek), so the window's edge passes beneath it. It

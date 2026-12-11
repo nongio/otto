@@ -14,6 +14,9 @@ const ARROW_STRIP: f32 = 14.0;
 /// dragging and the percentage.
 const SLIDER_MIN_WIDTH: f32 = 300.0;
 
+/// How strongly a menu draws the controls' lit edge.
+const MENU_EDGE_OPACITY: f32 = 0.4;
+
 impl ContextMenuRenderer {
     /// Calculate menu dimensions from items and style
     ///
@@ -302,15 +305,15 @@ impl ContextMenuRenderer {
         canvas.draw_rrect(popup_rect, &bg_paint);
 
         // The controls' lit edge, so a menu catches the same light as the
-        // fields and buttons it opens from. It falls inside the menu: a
-        // stroke centred on the edge would lose its outer half to the
-        // surface's clip.
+        // fields and buttons it opens from, dimmed so it reads as a highlight
+        // rather than an outline. It falls inside the menu: a stroke centred
+        // on the edge would lose its outer half to the surface's clip.
         crate::components::control_edge::draw(
             canvas,
             Rect::from_xywh(0.0, 0.0, width, height),
             style.corner_radius,
             style.border_width,
-            1.0,
+            MENU_EDGE_OPACITY,
             &style.theme,
         );
     }
