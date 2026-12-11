@@ -1404,9 +1404,15 @@ impl Ui {
                 }
                 self.view.selected_wire = None;
             }
-            Action::StartService => {
-                spawn(&["systemctl", "--user", "start", "otto-mixer-service.service"])
-            }
+            // Enabled as well as started, so it is still on after the next
+            // login.
+            Action::StartService => spawn(&[
+                "systemctl",
+                "--user",
+                "enable",
+                "--now",
+                "otto-mixer-service.service",
+            ]),
             Action::StartPipeWire => spawn(&[
                 "systemctl",
                 "--user",

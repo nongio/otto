@@ -215,8 +215,11 @@ temporary wire and can be saved like one.
 ### Saved links and the service
 
 `otto-mixer-service` runs once per session, started with it, independent of
-the window. It holds the saved routing of the current setup and keeps it in
-force:
+the window. It is on by default: packages install it wanted by
+`graphical-session.target`, which an Otto session starts (see
+[session-target.md](./session-target.md)), and it stops with the session.
+Masking the unit (`systemctl --user mask otto-mixer-service`) turns it off.
+It holds the saved routing of the current setup and keeps it in force:
 
 - When both ends of a saved link exist and are not linked, it links them
   within 100 ms of the second end appearing.
@@ -232,6 +235,8 @@ force:
 
 With the service not running, the app shows a banner on Graph and Rules
 saying saved links and rules are not being kept, with a button to start it.
+The button enables the unit as well as starting it, so it is on again at
+the next login.
 The routing the service set up stays as it was until something else changes
 it.
 

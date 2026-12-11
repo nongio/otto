@@ -84,8 +84,21 @@ check /usr/lib/systemd/user/otto-agents.service
 echo "== dictation service =="
 check /usr/share/dbus-1/services/org.otto.Dictation.service
 
+echo "== session target =="
+# Otto starts it as the session; it binds graphical-session.target, which
+# the session's user units want.
+check /usr/lib/systemd/user/otto-session.target
+
 echo "== audio routing service =="
 check /usr/lib/systemd/user/otto-mixer-service.service
+# On for every user: a vendor link in graphical-session.target.wants, which
+# has to resolve to the unit beside it.
+wants=/usr/lib/systemd/user/graphical-session.target.wants/otto-mixer-service.service
+if [[ -L "$wants" && "$(readlink -f "$wants")" == /usr/lib/systemd/user/otto-mixer-service.service ]]; then
+    echo "  ok  $wants"
+else
+    echo "MISSING or dangling: $wants"; fail=1
+fi
 for a in otto-ask; do
     if [[ "$(readlink "/usr/bin/$a")" == otto-launcher ]]; then
         echo "  ok  /usr/bin/$a -> otto-launcher"

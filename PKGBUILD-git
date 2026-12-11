@@ -261,10 +261,18 @@ package() {
         "$pkgdir/usr/lib/systemd/user/xdg-desktop-portal-otto.service"
     install -Dm644 components/otto-agents/otto-agents.service \
         "$pkgdir/usr/lib/systemd/user/otto-agents.service"
-    # The audio routing service, off until the user enables it:
-    # systemctl --user enable --now otto-mixer-service
+    # The audio routing service.
     install -Dm644 components/otto-mixer/otto-mixer-service.service \
         "$pkgdir/usr/lib/systemd/user/otto-mixer-service.service"
+    # On for every user, the way PipeWire ships its sockets: a link in the
+    # vendor graphical-session.target.wants. `systemctl --user mask
+    # otto-mixer-service` turns it off.
+    install -dm755 "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+    ln -s ../otto-mixer-service.service \
+        "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/otto-mixer-service.service"
+    # The target Otto starts as the session.
+    install -Dm644 resources/otto-session.target \
+        "$pkgdir/usr/lib/systemd/user/otto-session.target"
 
     # Agent skills. One plugin directory — `.claude-plugin/plugin.json`, a
     # `skills/` tree and an `agents/` file — that an agent running on this
