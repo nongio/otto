@@ -163,7 +163,7 @@ the display from your running desktop.
 |------|--------|
 | `--login` | Run as a greeter host; see [Login Greeter](login-greeter.md) |
 | `--probe` | Print the connectors, resolutions and refresh rates Otto can see, then exit |
-| `--systemd-notify` | Send `READY=1` and activate `graphical-session.target` (for `Type=notify` user units) |
+| `--systemd-notify` | Send `READY=1` once the compositor is up (for a `Type=notify` unit that runs Otto) |
 | `--version`, `--help` | As expected |
 
 `--login` and `--systemd-notify` are orthogonal to the backend flag and can be

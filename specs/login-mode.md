@@ -69,6 +69,9 @@ plays for SDDM's Qt greeter.
 
 - Instead of running the autostart entries (`exec_once`, XDG autostart), Otto
   launches exactly one client: the configured greeter.
+- Otto does not start `otto-session.target` (see
+  [session-target.md](./session-target.md)): the greeter is not a user
+  session, and no user unit runs for it.
 - The greeter command comes from `login.greeter_command` and
   `login.greeter_args`, defaulting to `otto-greeter`.
   `$OTTO_GREETER_COMMAND` overrides both, parsed as a whitespace-separated

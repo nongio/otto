@@ -93,18 +93,16 @@ args = []
 ## When it should restart on failure: systemd
 
 For anything that must stay running, a systemd user service is the right tool.
-Turn on Otto's systemd integration first:
+Nothing has to be turned on in Otto: running as the session (`--tty-udev`, or
+from the login screen), Otto exports `WAYLAND_DISPLAY`, `DISPLAY`,
+`XDG_CURRENT_DESKTOP` and `XDG_SESSION_TYPE` to the systemd user manager and
+starts `otto-session.target`, which starts `graphical-session.target`. Both
+stop when Otto exits. A nested Otto (`--winit`) starts nothing.
 
-```toml
-systemd_notify = true
-```
+`systemd_notify = true` (or `--systemd-notify`) only sends `READY=1`, for a
+`Type=notify` unit that runs Otto itself; services do not need it.
 
-This is a top-level key, not inside a table. It makes Otto export
-`WAYLAND_DISPLAY` to the systemd user session, send `READY=1`, and start
-`graphical-session.target` once the socket is listening. The same can be done
-with the `--systemd-notify` flag or `OTTO_SYSTEMD_NOTIFY=1`.
-
-Then a service can depend on the session being up:
+A service that should run with the session:
 
 ```ini
 # ~/.config/systemd/user/waybar.service
@@ -124,6 +122,8 @@ WantedBy=graphical-session.target
 ```sh
 systemctl --user enable --now waybar.service
 ```
+
+`WantedBy=otto-session.target` instead runs it only in Otto sessions.
 
 **A helper started by systemd will not find the session if `WAYLAND_DISPLAY` in
 the systemd environment is stale** — from an earlier session, say. That is the

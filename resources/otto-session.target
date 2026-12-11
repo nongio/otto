@@ -1,0 +1,9 @@
+[Unit]
+Description=Otto session
+Documentation=man:systemd.special(7)
+# Started by Otto once it runs as the session, stopped when it exits.
+# graphical-session.target refuses a manual start; binding to it starts it,
+# and the user units WantedBy= and PartOf= it, with this target.
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target

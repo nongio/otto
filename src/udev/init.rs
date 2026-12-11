@@ -540,7 +540,15 @@ pub fn run_udev<A: RendererApi>() {
      * Start XWayland if supported
      */
     #[cfg(feature = "xwayland")]
-    state.start_xwayland();
+    let x_display = state.start_xwayland();
+    #[cfg(not(feature = "xwayland"))]
+    let x_display: Option<u32> = None;
+
+    // This backend is the session, so it starts the session's user units.
+    // The greeter host is not a user session and starts none.
+    if !crate::login::is_login_mode() {
+        crate::session_target::start(x_display);
+    }
 
     // GTK 3 reads its font settings, and libadwaita its colour scheme, from
     // GSettings, not from the portal or XSETTINGS. Only a session of Otto's
@@ -875,6 +883,9 @@ pub fn run_udev<A: RendererApi>() {
             display_handle.flush_clients().unwrap();
         }
     }
+
+    // A clean exit ends the session's user units with it.
+    crate::session_target::stop();
 }
 
 #[cfg(test)]

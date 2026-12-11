@@ -25,9 +25,7 @@ fn print_help() {
     }
     println!();
     println!("FLAGS:");
-    println!(
-        "    --systemd-notify   Send sd_notify(READY=1) and activate graphical-session.target"
-    );
+    println!("    --systemd-notify   Send sd_notify(READY=1), for a Type=notify unit running otto");
     println!(
         "    --login            Run as a greeter host: primary output only, no dock/switcher,"
     );

@@ -201,9 +201,11 @@ args = []
 # Index USB sticks and other removable drives while they're mounted (default false).
 # index_removable_drives = false
 
-# Systemd integration — send READY=1 via sd_notify and activate graphical-session.target
-# when the Wayland socket is ready. Enable this when running Otto as a systemd user service
-# (Type=notify in the unit file). Can also be triggered with the --systemd-notify CLI flag.
+# Systemd readiness — send READY=1 via sd_notify when the Wayland socket is ready.
+# Enable this when running Otto as a systemd user service (Type=notify in the unit
+# file). Can also be triggered with the --systemd-notify CLI flag. User services
+# start without it: Otto, as the session, starts otto-session.target, which starts
+# graphical-session.target, and stops it on exit.
 # systemd_notify = true
 
 # Display profiles (optional) — pin a monitor's mode and position. Without a

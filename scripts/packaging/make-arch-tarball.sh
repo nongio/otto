@@ -94,6 +94,7 @@ for f in otto.portal \
 done
 install -Dm644 components/otto-agents/otto-agents.service "$tmpdir/$PKGDIR/components/otto-agents/otto-agents.service"
 install -Dm644 components/otto-mixer/otto-mixer-service.service "$tmpdir/$PKGDIR/components/otto-mixer/otto-mixer-service.service"
+install -Dm644 resources/otto-session.target "$tmpdir/$PKGDIR/resources/otto-session.target"
 install -Dm644 components/otto-stt/org.otto.Dictation.service "$tmpdir/$PKGDIR/components/otto-stt/org.otto.Dictation.service"
 install -Dm644 components/otto-lock/otto-lock.pam \
     "$tmpdir/$PKGDIR/components/otto-lock/otto-lock.pam"

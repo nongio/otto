@@ -39,6 +39,7 @@ pub mod sandbox;
 pub mod scheduling;
 pub mod screenshare;
 pub mod session_log;
+pub mod session_target;
 pub mod settings;
 pub mod settings_service;
 pub mod shell;

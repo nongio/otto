@@ -875,6 +875,14 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                 // systemd user manager, which is where these conditions are
                 // evaluated.
                 assignments.push("XDG_SESSION_CLASS=user".to_string());
+                // Which desktop this is and how it draws, as `Config::init`
+                // set them for Otto's own children: xdg-desktop-portal picks
+                // its backends by `XDG_CURRENT_DESKTOP`.
+                for key in ["XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"] {
+                    if let Ok(value) = std::env::var(key) {
+                        assignments.push(format!("{key}={value}"));
+                    }
+                }
                 assignments.extend(crate::locale_env::published().iter().cloned());
                 assignments.push(crate::export_rounded_corners());
                 assignments.push(crate::export_frosting());
@@ -914,7 +922,10 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                 );
             }
 
-            // Notify systemd that the compositor is ready (opt-in via --systemd-notify or config)
+            // Tell a `Type=notify` unit running Otto that the compositor is
+            // up (opt-in via --systemd-notify or config). The session's user
+            // units start through `otto-session.target`, which the udev
+            // backend starts whatever this says: see `crate::session_target`.
             let systemd_notify_enabled =
                 Config::with(|c| c.systemd_notify) || std::env::var("OTTO_SYSTEMD_NOTIFY").is_ok();
             if systemd_notify_enabled {
@@ -922,15 +933,6 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                     warn!(error = ?e, "Failed to send sd_notify READY=1");
                 } else {
                     info!("Sent sd_notify READY=1 to systemd");
-                }
-                // Activate graphical-session.target so dependent user services can start
-                if let Err(e) = std::process::Command::new("systemctl")
-                    .args(["--user", "start", "graphical-session.target"])
-                    .output()
-                {
-                    warn!(error = ?e, "Failed to start graphical-session.target");
-                } else {
-                    info!("Started systemd user graphical-session.target");
                 }
             }
 
@@ -1553,8 +1555,13 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         }
     }
 
+    /// Starts XWayland and returns its X display number.
+    ///
+    /// The number is reserved before XWayland runs, so `DISPLAY` can be
+    /// handed out at once; X11 clients connecting early wait for the server.
+    /// `None` when XWayland could not be started.
     #[cfg(feature = "xwayland")]
-    pub fn start_xwayland(&mut self) {
+    pub fn start_xwayland(&mut self) -> Option<u32> {
         use std::process::Stdio;
 
         // The X screen is at the native resolution (see `client_scale` below), so
@@ -1593,7 +1600,7 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                      If Xwayland is not installed, install it (Debian/Ubuntu: xwayland, \
                      Fedora: xorg-x11-server-Xwayland, Arch: xorg-xwayland)."
                 );
-                return;
+                return None;
             }
         };
 
@@ -1609,6 +1616,7 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         // half-size screen and bails out of fullscreen.
         self.set_xwayland_client_scale(&client);
         self.xwayland_client = Some(client.clone());
+        let display_number = xwayland.display_number();
 
         let ret = self
             .handle
@@ -1656,7 +1664,9 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                 "Failed to insert the XWaylandSource into the event loop: {}",
                 e
             );
+            return None;
         }
+        Some(display_number)
     }
 
     /// The integer scale XWayland should run its X screen at — taken from the
