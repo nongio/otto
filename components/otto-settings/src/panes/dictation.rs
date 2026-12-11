@@ -15,6 +15,10 @@
 //!
 //! *Start dictation at login* switches otto-dictate in the session's
 //! `[[exec_once]]` list, through the Startup group.
+//!
+//! The one compositor setting here is the Caps Lock switch,
+//! `input.caps_lock_dictation`: the compositor takes the key, so it is
+//! served on the bus like any other key setting.
 
 // Rust guideline compliant 2026-02-21
 
@@ -40,6 +44,17 @@ const LANGUAGE_ID: &str = "dictation.language";
 const SOUNDS_ID: &str = "dictation.sounds";
 /// The Start dictation at login switch.
 const AUTOSTART_ID: &str = "dictation.autostart";
+/// Caps Lock as the dictation key: a compositor setting.
+const CAPS_LOCK_ID: &str = "input.caps_lock_dictation";
+/// The keyboard options, which may already give Caps Lock another job.
+const XKB_OPTIONS_ID: &str = "input.xkb_options";
+/// `caps:` options that change how Caps Lock locks but leave it Caps Lock.
+const KEEPS_CAPS_LOCK: [&str; 4] = [
+    "caps:internal",
+    "caps:internal_nocancel",
+    "caps:shift",
+    "caps:shift_nocancel",
+];
 /// What a model's row id starts with; the model's id follows.
 const MODEL_ROW: &str = "dictation.models.";
 /// The row that shows or hides the models past the short list.
@@ -636,6 +651,38 @@ fn intern(text: String) -> &'static str {
         .or_insert_with_key(|text| text.clone().leak())
 }
 
+/// Whether the XKB `option` gives the Caps Lock key another job, so the
+/// compositor leaves it alone: `caps:escape`, `ctrl:nocaps`,
+/// `grp:caps_toggle` and the like. `shift:both_capslock` and `grp_led:caps`
+/// only use Caps Lock's name.
+fn remaps_caps_lock(option: &str) -> bool {
+    let option = option.trim();
+    option.contains("caps")
+        && !option.starts_with("shift:")
+        && !option.starts_with("grp_led:")
+        && !KEEPS_CAPS_LOCK.contains(&option)
+}
+
+/// The Caps Lock switch, saying so when the keyboard options already remap
+/// the key.
+fn caps_lock_row() -> Row {
+    let remapped = match crate::settings_client::value(XKB_OPTIONS_ID) {
+        Some(Value::List(options)) => options.iter().any(|o| remaps_caps_lock(o)),
+        _ => false,
+    };
+    let detail = if remapped {
+        otto_kit::t!("settings-dictation-caps-lock-remapped")
+    } else {
+        otto_kit::t!("settings-dictation-caps-lock-detail")
+    };
+    Row::new(
+        otto_kit::t!("settings-dictation-caps-lock"),
+        Control::Toggle(false),
+    )
+    .id(CAPS_LOCK_ID)
+    .detail(detail)
+}
+
 /// A row this pane routes to itself, bound to one of its identifiers without
 /// asking the settings store about it.
 fn row(label: &'static str, control: Control, id: &'static str) -> Row {
@@ -810,6 +857,7 @@ pub fn build() -> Pane {
                     SOUNDS_ID,
                 )
                 .detail(otto_kit::t!("settings-dictation-sounds-detail")),
+                caps_lock_row(),
             ]),
             Group {
                 title: Some(otto_kit::t!("settings-dictation-models").into()),
@@ -894,6 +942,28 @@ mod tests {
             short_list(&list, "de-1", AUTO),
             ["de-1", "en-1", "multi-1", "multi-2"]
         );
+    }
+
+    #[test]
+    fn options_that_give_caps_lock_another_job_are_seen() {
+        for option in [
+            "caps:escape",
+            "caps:ctrl_modifier",
+            "caps:swapescape",
+            "ctrl:nocaps",
+            "ctrl:swapcaps",
+            "grp:caps_toggle",
+        ] {
+            assert!(remaps_caps_lock(option), "{option}");
+        }
+        for option in [
+            "altwin:ctrl_win",
+            "shift:both_capslock",
+            "grp_led:caps",
+            "caps:internal",
+        ] {
+            assert!(!remaps_caps_lock(option), "{option}");
+        }
     }
 
     #[test]

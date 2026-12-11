@@ -291,7 +291,7 @@ pub fn run_udev<A: RendererApi>() {
                     if device.has_capability(smithay::reexports::input::DeviceCapability::Keyboard)
                     {
                         if let Some(led_state) = data.seat.get_keyboard().map(|k| k.led_state()) {
-                            device.led_update(led_state.into());
+                            device.led_update(data.keyboard_leds(led_state).into());
                         }
                     }
                     data.backend_data.input_devices.push(device);

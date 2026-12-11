@@ -1399,6 +1399,8 @@ schema-input-show-layout-in-bar-label = Pokaż układ na pasku
 schema-input-show-layout-in-bar-description = Pokazuje aktywny układ klawiatury w otto-bar, gdy jest ich więcej niż jeden.
 schema-input-press-and-hold-accents-label = Akcenty po przytrzymaniu
 schema-input-press-and-hold-accents-description = Przytrzymanie litery, takiej jak e lub n, pokazuje przy kursorze tekstu jej odmiany ze znakami diakrytycznymi zamiast ją powtarzać.
+schema-input-caps-lock-dictation-label = Dyktuj klawiszem Caps Lock
+schema-input-caps-lock-dictation-description = Caps Lock włącza i wyłącza dyktowanie zamiast blokować wielkie litery, a jego lampka świeci, gdy dyktowanie słucha.
 schema-input-tap-enabled-label = Stuknięcie jako kliknięcie
 schema-input-tap-enabled-description = Traktuj stuknięcie w gładzik jako kliknięcie.
 schema-input-tap-drag-enabled-label = Stuknięcie i przeciąganie
@@ -2316,7 +2318,7 @@ settings-users-password-missing = Wpisz hasło dla konta
 ## Ustawienia › Dyktowanie
 
 settings-pane-dictation = Dyktowanie
-settings-dictation-intro = Mowa wpisywana w pole tekstowe, rozpoznawana na tym komputerze. Ctrl+D dyktuje w launcherze, a Ctrl+Alt+M w innych aplikacjach.
+settings-dictation-intro = Mowa wpisywana w pole tekstowe, rozpoznawana na tym komputerze. Ctrl+D dyktuje w launcherze, a Ctrl+Alt+M w innych aplikacjach. Gdy żadne pole tekstowe nie jest aktywne, słowa trafiają do Ask.
 settings-dictation-model = Model
 settings-dictation-model-missing = { $name } nie jest jeszcze pobrany ({ $size }). Pobierz go, aby zacząć dyktować.
 settings-dictation-models = Modele
@@ -2339,6 +2341,9 @@ settings-dictation-language-auto = Automatycznie
 settings-dictation-language-detail = Język mówienia. Modele wielojęzyczne rozpoznają go same w trybie Automatycznie.
 settings-dictation-sounds = Dźwięki
 settings-dictation-sounds-detail = Dźwięk, gdy mikrofon się włącza, i inny, gdy się wyłącza
+settings-dictation-caps-lock = Dyktuj klawiszem Caps Lock
+settings-dictation-caps-lock-detail = Caps Lock włącza i wyłącza dyktowanie zamiast blokować wielkie litery. Jego lampka świeci, gdy dyktowanie słucha
+settings-dictation-caps-lock-remapped = Opcje klawiatury już przypisują klawiszowi Caps Lock inne zadanie, więc zostaje przy nim
 settings-dictation-autostart = Uruchamiaj dyktowanie po zalogowaniu
 settings-dictation-autostart-detail = Uruchamia otto-dictate razem z sesją, jak górny pasek. Działa od następnego logowania
 

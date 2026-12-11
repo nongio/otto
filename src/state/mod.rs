@@ -390,6 +390,8 @@ pub struct Otto<BackendData: Backend + 'static> {
     pub pressed_cmd_keys: HashSet<u32>,
     /// Press and hold for accented letters: see [`crate::input::accents`].
     pub accent: crate::input::accents::AccentState,
+    /// Caps Lock as the dictation key: see [`crate::input::dictation_key`].
+    pub dictation_key: crate::input::dictation_key::DictationKey,
     /// The keyboard layout last announced as active, so a key event only
     /// costs a comparison — see [`crate::input::keyboard_layout`].
     pub announced_layout: u32,
@@ -1212,6 +1214,11 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         if backend_data.backend_name() == "udev" {
             Self::watch_power_source(&handle);
         }
+        // Only a backend that owns the keyboards has a Caps Lock light to
+        // show dictation on, and a greeter never dictates.
+        if backend_data.backend_name() == "udev" && !crate::login::is_login_mode() {
+            Self::watch_dictation(&handle);
+        }
 
         // Get backend name before moving backend_data
         #[cfg(feature = "metrics")]
@@ -1294,6 +1301,7 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             current_modifiers: ModifiersState::default(),
             pressed_cmd_keys: HashSet::new(),
             accent: Default::default(),
+            dictation_key: Default::default(),
             announced_layout: 0,
             app_switcher_hold_modifiers: None,
             cursor_status,

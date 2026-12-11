@@ -199,9 +199,10 @@ The Dictation pane edits `~/.config/otto/dictation.toml`. Changes apply to
 the next dictation — `Ctrl+D` in the launcher, or `Ctrl+Alt+M` in other apps
 — with nothing to restart. Speech is recognised on this computer by otto-stt,
 Otto's speech service, with a model you download here. Dictation stops by
-itself after two seconds without speech. `Ctrl+Alt+Shift+M` dictates a
-request to Ask: the island shows your words, holds them up for two seconds
-when you stop (click it to drop them), then Ask starts on them.
+itself after two seconds without speech. `Ctrl+Alt+M` with no text field
+focused dictates a request to Ask instead: the island shows your words,
+holds them up for two seconds when you stop (click it to drop them), then
+Ask starts on them.
 
 - **Model** is the speech model dictation uses, picked from the ones you've
   downloaded. Parakeet Unified English 0.6B is the default.
@@ -209,6 +210,12 @@ when you stop (click it to drop them), then Ask starts on them.
   tell. The `OTTO_DICTATE_LANGUAGE` environment variable wins over it.
 - **Sounds** plays a sound when the microphone opens and another when it
   closes. It's off unless you turn it on.
+- **Dictate with Caps Lock** makes Caps Lock start and stop dictation, like
+  `Ctrl+Alt+M`, instead of locking capitals. Its light is on while dictation
+  listens and goes out when it stops, however it stops. It's off unless you
+  turn it on. If your keyboard options already give Caps Lock another job
+  (such as `caps:escape`), the key keeps that job and the row says so. On
+  the lock screen it's ordinary Caps Lock.
 - **Models** lists the models on offer, the recommended one first, with their
   size. **Download** fetches one (and **Cancel** stops it), **Use** makes a
   downloaded one the model, and **Remove** deletes it. Models are kept in

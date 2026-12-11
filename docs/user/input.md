@@ -160,6 +160,24 @@ on hold** in Settings → Keyboard, or in the config:
 press_and_hold_accents = false
 ```
 
+## Caps Lock for dictation
+
+Caps Lock can start and stop dictation instead of locking capitals: press it
+once to start, again to stop. The words go into the focused text field, or to
+Ask when there isn't one, as with `Ctrl+Alt+M`. Its light is on while
+dictation listens. Turn it on with **Dictate with Caps Lock** in Settings →
+Dictation, or in the config:
+
+```toml
+[input]
+caps_lock_dictation = true
+```
+
+Keyboard options that remap Caps Lock (`caps:escape`, `ctrl:nocaps`, …) win:
+the key keeps doing what they say. On the lock screen Caps Lock works as
+usual, light included, so you can type a password in capitals; once you
+unlock, it's the dictation key again and capitals are switched off.
+
 ## Touchpad
 
 ```toml

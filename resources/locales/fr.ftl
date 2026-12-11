@@ -1370,6 +1370,8 @@ schema-input-show-layout-in-bar-label = Afficher la disposition dans la barre
 schema-input-show-layout-in-bar-description = Affiche la disposition de clavier active dans otto-bar quand il y en a plusieurs.
 schema-input-press-and-hold-accents-label = Accents par appui long
 schema-input-press-and-hold-accents-description = Maintenir une lettre comme e ou n affiche ses formes accentuées au curseur de texte au lieu de la répéter.
+schema-input-caps-lock-dictation-label = Dicter avec Verr. Maj
+schema-input-caps-lock-dictation-description = Verr. Maj lance et arrête la dictée au lieu de verrouiller les majuscules, et son voyant s’allume pendant que la dictée écoute.
 schema-input-tap-enabled-label = Toucher pour cliquer
 schema-input-tap-enabled-description = Traiter un toucher sur le pavé tactile comme un clic.
 schema-input-tap-drag-enabled-label = Toucher-glisser
@@ -2245,7 +2247,7 @@ settings-users-password-missing = Saisissez un mot de passe pour le compte
 ## Réglages › Dictée
 
 settings-pane-dictation = Dictée
-settings-dictation-intro = La parole est saisie dans un champ de texte et reconnue sur cet ordinateur. Ctrl+D dicte dans le lanceur, et Ctrl+Alt+M dans les autres apps.
+settings-dictation-intro = La parole est saisie dans un champ de texte et reconnue sur cet ordinateur. Ctrl+D dicte dans le lanceur, et Ctrl+Alt+M dans les autres apps. Sans champ de texte actif, les mots vont à Ask.
 settings-dictation-model = Modèle
 settings-dictation-model-missing = { $name } n’est pas encore téléchargé ({ $size }). Téléchargez-le pour commencer à dicter.
 settings-dictation-models = Modèles
@@ -2268,6 +2270,9 @@ settings-dictation-language-auto = Automatique
 settings-dictation-language-detail = La langue parlée. Les modèles multilingues la reconnaissent eux-mêmes en Automatique.
 settings-dictation-sounds = Sons
 settings-dictation-sounds-detail = Un son quand le micro s’ouvre et un autre quand il se ferme
+settings-dictation-caps-lock = Dicter avec Verr. Maj
+settings-dictation-caps-lock-detail = Verr. Maj lance et arrête la dictée au lieu de verrouiller les majuscules. Son voyant s’allume pendant que la dictée écoute
+settings-dictation-caps-lock-remapped = Tes options de clavier donnent déjà un autre rôle à Verr. Maj, qui le garde
 settings-dictation-autostart = Lancer la dictée à l’ouverture de session
 settings-dictation-autostart-detail = Lance otto-dictate avec la session, comme la barre du haut. S’applique à la prochaine ouverture de session
 

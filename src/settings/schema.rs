@@ -871,6 +871,13 @@ pub static SETTINGS: &[SettingSpec] = &[
         "Holding a letter such as e or n shows its accented forms at the text cursor instead of repeating it.",
         Live,
     ),
+    spec(
+        "input.caps_lock_dictation",
+        Bool,
+        "Dictate with Caps Lock",
+        "Caps Lock starts and stops dictation instead of typing capitals, and its light is on while dictation listens.",
+        Live,
+    ),
     // ---- Trackpad & Mouse ------------------------------------------------
     spec(
         "input.tap_enabled",

@@ -1323,6 +1323,8 @@ schema-input-show-layout-in-bar-label = バーにレイアウトを表示
 schema-input-show-layout-in-bar-description = レイアウトが複数あるとき、使用中のキーボードレイアウトを otto-bar に表示します。
 schema-input-press-and-hold-accents-label = 長押しでアクセント
 schema-input-press-and-hold-accents-description = e や n などの文字を長押しすると、繰り返す代わりにテキストカーソルの位置にアクセント付きの文字を表示します。
+schema-input-caps-lock-dictation-label = Caps Lock で音声入力
+schema-input-caps-lock-dictation-description = Caps Lock で大文字を固定する代わりに音声入力を開始・停止し、聞き取っている間はランプが点灯します。
 schema-input-tap-enabled-label = タップでクリック
 schema-input-tap-enabled-description = トラックパッドのタップをクリックとして扱います。
 schema-input-tap-drag-enabled-label = タップでドラッグ
@@ -2212,7 +2214,7 @@ settings-users-password-missing = アカウントのパスワードを入力し�
 ## 設定 › 音声入力
 
 settings-pane-dictation = 音声入力
-settings-dictation-intro = 話した言葉をこのコンピュータ上で認識し、テキストフィールドに入力します。ランチャーでは Ctrl+D、ほかのアプリでは Ctrl+Alt+M で音声入力できます。
+settings-dictation-intro = 話した言葉をこのコンピュータ上で認識し、テキストフィールドに入力します。ランチャーでは Ctrl+D、ほかのアプリでは Ctrl+Alt+M で音声入力できます。テキストフィールドにフォーカスがないときは、言葉は Ask に送られます。
 settings-dictation-model = モデル
 settings-dictation-model-missing = { $name } はまだダウンロードされていません（{ $size }）。ダウンロードすると音声入力を始められます。
 settings-dictation-models = モデル
@@ -2235,6 +2237,9 @@ settings-dictation-language-auto = 自動
 settings-dictation-language-detail = 話す言語。複数の言語に対応したモデルは、自動にすると言語を判別します。
 settings-dictation-sounds = サウンド
 settings-dictation-sounds-detail = マイクがオンになるときとオフになるときに音を鳴らします
+settings-dictation-caps-lock = Caps Lock で音声入力
+settings-dictation-caps-lock-detail = Caps Lock で大文字を固定する代わりに音声入力を開始・停止します。音声入力が聞き取っている間はランプが点灯します
+settings-dictation-caps-lock-remapped = キーボードオプションで Caps Lock に別の役割が割り当てられているため、そのままになります
 settings-dictation-autostart = ログイン時に音声入力を起動
 settings-dictation-autostart-detail = トップバーと同じく、セッションと一緒に otto-dictate を起動します。次回のログインから有効になります
 

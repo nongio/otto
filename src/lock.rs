@@ -675,6 +675,8 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             },
         };
         self.arm_lock_watchdog();
+        // Caps Lock is ordinary Caps Lock from here, light included.
+        self.dictation_key_lock_changed();
 
         // The blank has to reach the screen for the lock to be confirmed at
         // all, and nothing else will ask for that frame. It happens to work
@@ -921,6 +923,8 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             self.handle.remove(token);
         }
         self.restore_session_focus();
+        // Caps Lock is the dictation key again, if it was before the lock.
+        self.dictation_key_lock_changed();
         self.request_lock_redraw();
     }
 

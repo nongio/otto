@@ -3,6 +3,7 @@
 //! This module provides a modular input handling system split by device type:
 //! - `actions`: Key action definitions and processing
 //! - `keyboard`: Keyboard event handling and shortcuts
+//! - `dictation_key`: Caps Lock as the dictation key, and its light
 //! - `pointer`: Mouse/pointer event handling
 //! - `gestures`: Gesture processing (swipe, pinch, hold)
 //! - `edge_swipe`: Two-finger touchpad swipe from the right edge (side canvas)
@@ -10,6 +11,7 @@
 
 pub mod accents;
 pub mod actions;
+pub mod dictation_key;
 pub mod keyboard;
 pub mod keyboard_layout;
 pub mod pointer;

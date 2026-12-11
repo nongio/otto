@@ -1,6 +1,6 @@
 # otto-dictate
 
-Dictation as a Wayland input method. It runs for the whole session as the seat's input method and waits. `otto-dictate toggle` starts listening in the focused text field; a balloon under the caret shows an equaliser and the words heard so far, and when listening stops otto-stt's final text goes into the field as one commit. otto-stt does the listening and the recognising, over D-Bus.
+Dictation as a Wayland input method. It runs for the whole session as the seat's input method and waits. `otto-dictate toggle` starts listening in the focused text field, or for a request to Ask when no field takes text; a balloon under the caret shows an equaliser and the words heard so far, and when listening stops otto-stt's final text goes into the field as one commit. otto-stt does the listening and the recognising, over D-Bus.
 
 - **Layer:** app. Used by nothing (an app).
 

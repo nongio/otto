@@ -92,8 +92,9 @@ args = []
 cmd = "otto-islands"
 args = []
 
-# Dictation into any text field: the otto-dictate input method. Its shortcut,
-# Ctrl+Alt+m, is under [keyboard_shortcuts]; otto-stt does the listening.
+# Dictation into any text field, or to Ask: the otto-dictate input method.
+# Its shortcut, Ctrl+Alt+m, is under [keyboard_shortcuts], and Caps Lock can
+# be its key too (caps_lock_dictation under [input]); otto-stt listens.
 [[exec_once]]
 cmd = "otto-dictate"
 args = []
@@ -309,6 +310,12 @@ scroll_speed = 1.0
 # under one, or the arrows and Return.
 # Only in apps that report their text cursor. On by default.
 # press_and_hold_accents = false
+#
+# Caps Lock starts and stops dictation, as Ctrl+Alt+m does, instead of
+# switching capitals; its light is on while dictation listens. Off by
+# default. Keyboard options that remap Caps Lock (caps:escape,
+# ctrl:nocaps, …) win: the key then does what they say.
+# caps_lock_dictation = true
 
 # Layer shell (panels, bars, overlays)
 [layer_shell]
@@ -439,10 +446,10 @@ sound_enabled = true
 "Ctrl+Alt+Shift+r" = { run = { cmd = "otto-stash", args = ["add-region"] } }
 "Ctrl+Alt+Shift+g" = { run = { cmd = "otto-stash", args = ["send"] } }
 "Ctrl+Alt+Shift+c" = { run = { cmd = "otto-stash", args = ["cancel"] } }
-# Dictation: start listening in the focused text field, and stop again
+# Dictation: start listening, and stop again. The words go into the focused
+# text field; with none focused they are a request to Ask (the island shows
+# them, then Ask takes them). `otto-dictate ask` always asks.
 "Ctrl+Alt+m" = { run = { cmd = "otto-dictate", args = ["toggle"] } }
-# Dictate a request to Ask; the island shows the words, then Ask takes them
-"Ctrl+Alt+Shift+m" = { run = { cmd = "otto-dictate", args = ["ask"] } }
 # "Logo+Space" = { run = { cmd = "dolphin", args = [] } }
 # Show or hide the side canvas (also: a two-finger swipe from the right edge
 # of the touchpad; Escape or a click outside hides it).
