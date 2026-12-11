@@ -15,9 +15,14 @@ the way systemd.special(7) asks a desktop to.
 
 - A user unit `WantedBy=graphical-session.target` starts at every Otto login
   with no flag, config or script.
+- A user unit `WantedBy=otto-session.target` starts at every Otto login and
+  in no other desktop's session. Otto's own session services (the Mixer's
+  routing service) are of this kind, and packages turn them on with a link
+  in `/usr/lib/systemd/user/otto-session.target.wants/`.
 - A unit started this way sees the session's environment: `WAYLAND_DISPLAY`,
   `DISPLAY` when XWayland runs, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`.
-- A clean exit of Otto stops the units that are `PartOf=graphical-session.target`.
+- A clean exit of Otto stops the units that are `PartOf=graphical-session.target`
+  or `PartOf=otto-session.target`.
 - A nested Otto (winit, X11, headless) and the greeter host never start or
   stop them.
 
@@ -45,8 +50,9 @@ the way systemd.special(7) asks a desktop to.
   bus) is logged and changes nothing else.
 - When Otto leaves its main loop, it stops `otto-session.target`, waiting at
   most two seconds for the manager to take the request.
+  The units `PartOf=otto-session.target` stop with it;
   `graphical-session.target` then stops for want of anything needing it, and
-  the units `PartOf=` it stop with it.
+  the units `PartOf=` it stop too.
 - `systemd_notify = true` (or `--systemd-notify`, or
   `OTTO_SYSTEMD_NOTIFY=1`) sends `READY=1` once the Wayland socket listens,
   for a `Type=notify` unit that runs Otto. It does not affect the target.
@@ -63,6 +69,7 @@ the way systemd.special(7) asks a desktop to.
   environment of the crashed session until then.
 - Another desktop session of the same user on the same manager shares
   `graphical-session.target`; stopping Otto's target stops its units too.
+  Units tied to `otto-session.target` never start for that other session.
 
 ## Rationale
 
@@ -70,6 +77,10 @@ the way systemd.special(7) asks a desktop to.
   refuses a direct start, and a desktop-specific target is the convention
   sway and other compositors follow, so units can also be tied to Otto alone
   with `WantedBy=otto-session.target`.
+- *Otto's own services on `otto-session.target`*: the Mixer's routing service
+  sets links and engine settings Otto's Mixer manages; started by
+  `graphical-session.target` it would also run, unasked, under another
+  desktop the user logs into.
 - *On by default for udev*: the udev backend is the session; requiring a flag
   left every enabled user unit stopped at login.
 - *Not nested*: a nested Otto shares the host session's user manager, so

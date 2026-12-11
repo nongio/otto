@@ -215,9 +215,10 @@ temporary wire and can be saved like one.
 ### Saved links and the service
 
 `otto-mixer-service` runs once per session, started with it, independent of
-the window. It is on by default: packages install it wanted by
-`graphical-session.target`, which an Otto session starts (see
-[session-target.md](./session-target.md)), and it stops with the session.
+the window. It is on by default in Otto sessions and only there: packages
+install it wanted by and part of `otto-session.target`, which Otto starts as
+the session (see [session-target.md](./session-target.md)), so it starts and
+stops with Otto and never runs under another desktop.
 Masking the unit (`systemctl --user mask otto-mixer-service`) turns it off.
 It holds the saved routing of the current setup and keeps it in force:
 

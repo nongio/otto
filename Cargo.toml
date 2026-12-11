@@ -413,9 +413,9 @@ assets = [
     ["components/xdg-desktop-portal-otto/xdg-desktop-portal-otto.service", "usr/lib/systemd/user/", "644"],
     ["components/otto-agents/otto-agents.service", "usr/lib/systemd/user/", "644"],
     ["components/otto-mixer/otto-mixer-service.service", "usr/lib/systemd/user/", "644"],
-    # On for every user: graphical-session.target wants it. A link, kept by
+    # On in every Otto session: otto-session.target wants it. A link, kept by
     # preserve-symlinks; `systemctl --user mask` turns it off.
-    ["components/otto-mixer/graphical-session.target.wants/otto-mixer-service.service", "usr/lib/systemd/user/graphical-session.target.wants/", "777"],
+    ["components/otto-mixer/otto-session.target.wants/otto-mixer-service.service", "usr/lib/systemd/user/otto-session.target.wants/", "777"],
     # The target Otto starts as the session, which starts graphical-session.target.
     ["resources/otto-session.target", "usr/lib/systemd/user/", "644"],
     ["components/otto-stt/org.otto.Dictation.service", "usr/share/dbus-1/services/", "644"],
@@ -467,9 +467,9 @@ assets = [
 [package.metadata.generate-rpm]
 # generate-rpm cannot package a symlink, so the launcher alias (otto-ask) is
 # made on install and removed on erase, not on upgrade.
-# The routing service's link in graphical-session.target.wants, which turns
-# it on for every user, is made the same way.
-post_install_script = "ln -sf otto-launcher /usr/bin/otto-ask; mkdir -p /usr/lib/systemd/user/graphical-session.target.wants; ln -sf ../otto-mixer-service.service /usr/lib/systemd/user/graphical-session.target.wants/otto-mixer-service.service"
+# The routing service's link in otto-session.target.wants, which turns
+# it on in every Otto session, is made the same way.
+post_install_script = "ln -sf otto-launcher /usr/bin/otto-ask; mkdir -p /usr/lib/systemd/user/otto-session.target.wants; ln -sf ../otto-mixer-service.service /usr/lib/systemd/user/otto-session.target.wants/otto-mixer-service.service"
 # The default icon theme's symlinks, which resources/icon-theme-links makes
 # from a list (see scripts/packaging/fetch-icon-theme.sh), go before every
 # erase -- an upgrade's or downgrade's too, so that no file of the incoming
@@ -480,7 +480,7 @@ pre_uninstall_script = "/usr/lib/otto/icon-theme-links remove"
 post_trans_script = "/usr/lib/otto/icon-theme-links install"
 # generate-rpm packages no directories either, so erase leaves the theme's
 # behind, empty, unless they are removed here.
-post_uninstall_script = "if [ \"$1\" -eq 0 ]; then rm -f /usr/bin/otto-ask /usr/lib/systemd/user/graphical-session.target.wants/otto-mixer-service.service; rmdir /usr/lib/systemd/user/graphical-session.target.wants 2>/dev/null; find /usr/share/icons/Otto-MacTahoe /usr/share/icons/Otto-MacTahoe-light /usr/share/icons/Otto-MacTahoe-dark -depth -type d -empty -delete 2>/dev/null || true; fi"
+post_uninstall_script = "if [ \"$1\" -eq 0 ]; then rm -f /usr/bin/otto-ask /usr/lib/systemd/user/otto-session.target.wants/otto-mixer-service.service; rmdir /usr/lib/systemd/user/otto-session.target.wants 2>/dev/null; find /usr/share/icons/Otto-MacTahoe /usr/share/icons/Otto-MacTahoe-light /usr/share/icons/Otto-MacTahoe-dark -depth -type d -empty -delete 2>/dev/null || true; fi"
 # Otto is MIT; the MacTahoe icon theme it ships (as Otto-MacTahoe) is GPL-3.0.
 license = "MIT AND GPL-3.0-only"
 # RPM forbids a hyphen in Version; "~rc1" is the RPM idiom and sorts

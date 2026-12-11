@@ -136,12 +136,12 @@ package() {
             "$pkgdir/usr/share/applications/otto-mixer.desktop"
         install -Dm644 components/otto-mixer/otto-mixer-service.service \
             "$pkgdir/usr/lib/systemd/user/otto-mixer-service.service"
-        # On for every user, the way PipeWire ships its sockets: a link in the
-        # vendor graphical-session.target.wants. `systemctl --user mask
+        # On in every Otto session, the way PipeWire ships its sockets: a link in the
+        # vendor otto-session.target.wants. `systemctl --user mask
         # otto-mixer-service` turns it off.
-        install -dm755 "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+        install -dm755 "$pkgdir/usr/lib/systemd/user/otto-session.target.wants"
         ln -s ../otto-mixer-service.service \
-            "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/otto-mixer-service.service"
+            "$pkgdir/usr/lib/systemd/user/otto-session.target.wants/otto-mixer-service.service"
     fi
     # The target Otto starts as the session; older tarballs predate it.
     if [ -f resources/otto-session.target ]; then

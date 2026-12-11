@@ -91,9 +91,9 @@ check /usr/lib/systemd/user/otto-session.target
 
 echo "== audio routing service =="
 check /usr/lib/systemd/user/otto-mixer-service.service
-# On for every user: a vendor link in graphical-session.target.wants, which
+# On in every Otto session: a vendor link in otto-session.target.wants, which
 # has to resolve to the unit beside it.
-wants=/usr/lib/systemd/user/graphical-session.target.wants/otto-mixer-service.service
+wants=/usr/lib/systemd/user/otto-session.target.wants/otto-mixer-service.service
 if [[ -L "$wants" && "$(readlink -f "$wants")" == /usr/lib/systemd/user/otto-mixer-service.service ]]; then
     echo "  ok  $wants"
 else
