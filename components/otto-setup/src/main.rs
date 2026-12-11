@@ -35,7 +35,7 @@ Nothing changes until you apply. Settings › Agents has the rest.
 
 Options:
       --check    print what is set up and what is left, and exit 1 when
-                 something is left to do
+                 something is left to do, by setup or by you
       --apply    apply without asking, adding every agent that is ready
       --rewrite  with --apply, also rewrite the agents set up for Otto's
                  sessions from the herdr preset, backing up agents.toml first;
@@ -119,7 +119,8 @@ fn main() -> ExitCode {
     }
 }
 
-/// Prints what is there and the plan for the agents that are ready.
+/// Prints what is there and the plan for the agents that are ready, and
+/// fails when a step is left to setup or blocked on the user.
 fn check(facts: &Facts) -> ExitCode {
     let choices = Choices::initial(facts);
     let herdr = choices.backend == Backend::Herdr;
@@ -212,14 +213,19 @@ fn check(facts: &Facts) -> ExitCode {
         println!("  [{mark}] {:<18}{}", step.title, step.summary);
     }
     let offered = steps.iter().any(|s| s.state == State::Offered);
-    if steps
+    let todo = steps
         .iter()
-        .any(|s| matches!(s.state, State::Todo | State::Offered))
-    {
+        .any(|s| matches!(s.state, State::Todo | State::Offered));
+    let blocked = steps.iter().any(|s| s.state == State::Blocked);
+    if todo {
         println!("\nRun otto-setup in a terminal to choose and apply, or otto-setup --apply.");
         if offered {
             println!("--apply leaves the agents to rewrite as they are; --apply --rewrite rewrites them.");
         }
+    } else if blocked {
+        println!("\nSomething is left for you to do: otto-setup in a terminal shows how.");
+    }
+    if todo || blocked {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
