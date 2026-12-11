@@ -3,11 +3,15 @@
 // Tells the terminal what opencode is doing, as an OSC 7501 program status:
 // the report Claude Code makes on its own. herdr-core reads it off the
 // terminal, so a herdr terminal shows opencode working, waiting or done
-// wherever it was started, by Otto or by hand in a shell.
+// wherever it was started, by Otto or by hand in a shell. It also labels the
+// herdr terminal with the session opencode shows (`otto.opencode_session`),
+// so Otto finds the session of an opencode started by hand.
 //
 // herdr's own opencode integration reports to herdr-app's socket instead,
-// which only a herdr-app pane (`HERDR_ENV=1`) has; there this stays quiet.
+// which only a herdr-app pane (`HERDR_ENV=1`) has; there the status stays
+// quiet.
 
+import { spawn } from "node:child_process";
 import { closeSync, openSync, writeSync } from "node:fs";
 
 const APP = "opencode";
@@ -34,8 +38,27 @@ const CHILD_STATES = new Map([
 
 let tty;
 let reported;
+let labelled;
+
+// Labels the herdr terminal with the session, once per session.
+function label(session) {
+  if (typeof session !== "string" || session === labelled) return;
+  labelled = session;
+  try {
+    const hc = spawn(
+      "hc",
+      ["label", process.env.HC_TERMINAL_ID, `otto.opencode_session=${session}`],
+      { stdio: "ignore" },
+    );
+    hc.on("error", () => {});
+    hc.unref();
+  } catch {
+    // No hc: Otto finds the session by its title instead.
+  }
+}
 
 function report(state) {
+  if (process.env.HERDR_ENV === "1") return;
   // A turn that ends is finished work waiting to be seen, as Claude Code
   // reports it; idle before any turn is just idle.
   if (state === "idle" && reported !== undefined && reported !== "idle") state = "done";
@@ -69,13 +92,15 @@ function inTerminal() {
 }
 
 export const OttoProgramStatus = async () => {
-  if (!process.env.HC_TERMINAL_ID || process.env.HERDR_ENV === "1" || !inTerminal()) {
+  if (!process.env.HC_TERMINAL_ID || !inTerminal()) {
     return {};
   }
   const children = new Set();
   return {
     "chat.message": async ({ sessionID }) => {
-      if (!children.has(sessionID)) report("working");
+      if (children.has(sessionID)) return;
+      label(sessionID);
+      report("working");
     },
     event: async ({ event }) => {
       const type = event?.type;
