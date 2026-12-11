@@ -3,8 +3,9 @@
 //! Keys go through the same path a physical keyboard's take. The action a
 //! taken press resolves to (running `otto-dictate toggle`) is not carried
 //! out by the harness, so nothing is spawned; what is checked is that the
-//! key never locks capitals while it is the dictation key, and does again
-//! once the option is off.
+//! key never locks capitals while it is the dictation key, that the lock
+//! screen keeps an ordinary Caps Lock, and that it locks capitals again once
+//! the option is off.
 
 #[cfg(feature = "headless")]
 mod dictation_key_tests {
@@ -21,6 +22,17 @@ mod dictation_key_tests {
         handle.settle(5);
     }
 
+    fn lock(handle: &HeadlessHandle) {
+        handle.query(|state| state.lock_session());
+        assert!(handle.query(|state| state.is_session_locked()));
+    }
+
+    fn unlock(handle: &HeadlessHandle) {
+        handle.query(|state| state.finish_unlock());
+        handle.settle(5);
+        assert!(!handle.query(|state| state.is_session_locked()));
+    }
+
     fn capitals_locked(handle: &HeadlessHandle) -> bool {
         handle.query(|state| {
             state
@@ -34,7 +46,10 @@ mod dictation_key_tests {
 
     #[test]
     #[serial]
-    fn caps_lock_locks_capitals_only_while_it_is_not_the_dictation_key() {
+    fn caps_lock_locks_capitals_only_where_it_is_not_the_dictation_key() {
+        // A lock the compositor starts runs `lock.locker_command`; pointing
+        // it nowhere keeps a real otto-lock from being launched by a test.
+        std::env::set_var("OTTO_LOCKER_COMMAND", "/nonexistent/otto-lock-under-test");
         let handle = HeadlessHandle::start(HeadlessConfig::default());
 
         // Off by default: Caps Lock as before.
@@ -72,6 +87,47 @@ mod dictation_key_tests {
         handle
             .set_setting("input.xkb_options", SettingValue::StrList(Vec::new()))
             .expect("the keymap accepts no options");
+
+        // The lock screen has an ordinary Caps Lock; the unlock brings the
+        // dictation key back and unlocks what was locked meanwhile.
+        lock(&handle);
+        tap(&handle, CAPS_LOCK);
+        assert!(
+            capitals_locked(&handle),
+            "Caps Lock works on the lock screen"
+        );
+        unlock(&handle);
+        assert!(!capitals_locked(&handle), "the unlock unlocks capitals");
+        tap(&handle, CAPS_LOCK);
+        assert!(!capitals_locked(&handle), "the dictation key again");
+
+        // A press taken before the lock has its release taken on the lock
+        // screen: xkb never sees half a key, and the next tap there works.
+        handle.key(CAPS_LOCK, true);
+        lock(&handle);
+        handle.key(CAPS_LOCK, false);
+        assert!(!capitals_locked(&handle));
+        tap(&handle, CAPS_LOCK);
+        assert!(
+            capitals_locked(&handle),
+            "Caps Lock still pairs on the lock screen"
+        );
+        tap(&handle, CAPS_LOCK);
+        assert!(!capitals_locked(&handle));
+
+        // A press on the lock screen goes to xkb, and so does its release
+        // after the unlock; the next press is the dictation key's again.
+        handle.key(CAPS_LOCK, true);
+        assert!(capitals_locked(&handle));
+        unlock(&handle);
+        handle.key(CAPS_LOCK, false);
+        handle.settle(5);
+        assert!(
+            capitals_locked(&handle),
+            "held through the unlock: left to xkb"
+        );
+        tap(&handle, CAPS_LOCK);
+        assert!(!capitals_locked(&handle), "the next press unlocks capitals");
 
         // Off again: Caps Lock locks capitals.
         handle

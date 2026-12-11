@@ -328,9 +328,14 @@ default.
   layout still makes it Caps Lock; with `caps:escape`, `ctrl:nocaps`,
   `grp:caps_toggle` and the like it does what the option says and its light
   is the keyboard's own. The Settings switch says so in its detail.
-- On the lock screen the key is still taken, so capitals can't lock behind
-  the user's back while typing a password, but it starts nothing. A greeter
-  (`--login`) never takes it.
+- On the lock screen Caps Lock is ordinary Caps Lock: it locks capitals and
+  its light shows them, from the moment the lock starts. The unlock makes it
+  the dictation key again: capitals locked on the lock screen are unlocked
+  and the light shows dictation. A press and its release are always handled
+  the same way: the release of a press taken before the lock is taken on the
+  lock screen, and a press made on the lock screen and released after the
+  unlock is left to xkb (the next press unlocks capitals). A greeter
+  (`--login`) never takes the key.
 - With the option off Caps Lock behaves exactly as before, and its light
   shows capitals again at once.
 - Only keyboards the compositor reads take part; a virtual keyboard's Caps
