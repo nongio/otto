@@ -399,9 +399,10 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             }
         }
 
-        // Caps Lock as the dictation key is taken before xkb sees it, even
-        // from the lock screen (where it starts nothing), so capitals never
-        // lock behind the user's back.
+        // Caps Lock as the dictation key is taken before xkb sees it, so it
+        // never locks capitals. Not while locked: the lock screen has an
+        // ordinary Caps Lock (only the release of a press taken before the
+        // lock is still taken, to keep the pair whole).
         if let Some(action) = self.dictation_key_event(keycode, state) {
             self.current_modifiers = keyboard.modifier_state();
             return action;

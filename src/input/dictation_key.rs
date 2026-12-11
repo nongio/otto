@@ -10,8 +10,10 @@
 //!
 //! The key is taken only while the layout still makes it Caps Lock: keyboard
 //! options that remap it (`caps:escape`, `ctrl:nocaps`, …) win. Nor in a
-//! greeter (`--login`). On the lock screen the key is still taken, but starts
-//! nothing. See `specs/dictation.md#caps-lock`.
+//! greeter (`--login`), nor while the session is locked: there Caps Lock and
+//! its light are ordinary Caps Lock, and the unlock brings dictation back,
+//! unlocking any capitals locked meanwhile. See
+//! `specs/dictation.md#caps-lock`.
 
 // Rust guideline compliant 2026-02-21
 
@@ -48,7 +50,7 @@ pub struct DictationKey {
 enum Step {
     /// Not taken: it goes on to xkb and the clients as usual.
     Pass,
-    /// Taken, and nothing else happens.
+    /// Taken, and nothing else happens: the release of a taken press.
     Swallow,
     /// Taken, and dictation starts or stops.
     Toggle,
@@ -56,17 +58,12 @@ enum Step {
 
 impl DictationKey {
     /// What to do with a Caps Lock event. `takes` is whether the key is the
-    /// dictation key now, `may_start` whether a press may start or stop
-    /// dictation (not on the lock screen).
-    fn step(&mut self, takes: bool, may_start: bool, state: KeyState) -> Step {
+    /// dictation key now.
+    fn step(&mut self, takes: bool, state: KeyState) -> Step {
         match state {
             KeyState::Pressed if takes => {
                 self.held = true;
-                if may_start {
-                    Step::Toggle
-                } else {
-                    Step::Swallow
-                }
+                Step::Toggle
             }
             KeyState::Pressed => Step::Pass,
             // A release follows its press, whatever changed in between: a
@@ -96,9 +93,13 @@ fn leds(keyboard: LedState, dictation_key: bool, listening: bool) -> LedState {
 
 impl<B: Backend> Otto<B> {
     /// Whether Caps Lock is the dictation key now: the option is on, this is
-    /// not a greeter, and the layout still makes the key Caps Lock.
+    /// not a greeter, the session is not locked, and the layout still makes
+    /// the key Caps Lock.
     pub fn caps_lock_is_dictation_key(&mut self) -> bool {
-        if !Config::with(|c| c.input.caps_lock_dictation) || crate::login::is_login_mode() {
+        if !Config::with(|c| c.input.caps_lock_dictation)
+            || crate::login::is_login_mode()
+            || self.is_session_locked()
+        {
             return false;
         }
         let Some(keyboard) = self.seat.get_keyboard() else {
@@ -126,8 +127,7 @@ impl<B: Backend> Otto<B> {
         if takes {
             self.unlock_capitals();
         }
-        let may_start = !self.is_session_locked();
-        match self.dictation_key.step(takes, may_start, state) {
+        match self.dictation_key.step(takes, state) {
             Step::Pass => None,
             Step::Swallow => Some(KeyAction::None),
             Step::Toggle => {
@@ -149,6 +149,15 @@ impl<B: Backend> Otto<B> {
             return;
         };
         if !keyboard.modifier_state().caps_lock {
+            return;
+        }
+        // A Caps Lock press xkb already holds (pressed on the lock screen,
+        // released after the unlock) would be pressed twice; the next taken
+        // press unlocks the capitals instead.
+        if keyboard
+            .pressed_keys()
+            .contains(&Keycode::new(CAPS_LOCK_KEY))
+        {
             return;
         }
         let time = smithay::backend::input::InputTime::now();
@@ -190,6 +199,13 @@ impl<B: Backend> Otto<B> {
             self.unlock_capitals();
         }
         self.refresh_keyboard_leds();
+    }
+
+    /// The session locked or unlocked. While locked Caps Lock is ordinary
+    /// Caps Lock with its own light; on the unlock it is the dictation key
+    /// again, with capitals locked on the lock screen unlocked.
+    pub fn dictation_key_lock_changed(&mut self) {
+        self.caps_lock_dictation_changed();
     }
 
     fn set_dictation_listening(&mut self, listening: bool) {
@@ -267,30 +283,32 @@ mod tests {
     #[test]
     fn a_taken_press_toggles_and_its_release_is_taken_too() {
         let mut key = DictationKey::default();
-        assert_eq!(key.step(true, true, KeyState::Pressed), Step::Toggle);
-        assert_eq!(key.step(false, true, KeyState::Released), Step::Swallow);
+        assert_eq!(key.step(true, KeyState::Pressed), Step::Toggle);
+        assert_eq!(key.step(true, KeyState::Released), Step::Swallow);
     }
 
     #[test]
     fn caps_lock_passes_through_when_it_is_not_the_dictation_key() {
         let mut key = DictationKey::default();
-        assert_eq!(key.step(false, true, KeyState::Pressed), Step::Pass);
-        assert_eq!(key.step(false, true, KeyState::Released), Step::Pass);
+        assert_eq!(key.step(false, KeyState::Pressed), Step::Pass);
+        assert_eq!(key.step(false, KeyState::Released), Step::Pass);
     }
 
     #[test]
-    fn on_the_lock_screen_the_key_is_taken_but_starts_nothing() {
+    fn a_press_taken_before_the_lock_has_its_release_taken_after() {
+        // Pressed unlocked (taken); the session locks; released while locked,
+        // when the key is no longer the dictation key.
         let mut key = DictationKey::default();
-        assert_eq!(key.step(true, false, KeyState::Pressed), Step::Swallow);
-        assert_eq!(key.step(true, false, KeyState::Released), Step::Swallow);
+        assert_eq!(key.step(true, KeyState::Pressed), Step::Toggle);
+        assert_eq!(key.step(false, KeyState::Released), Step::Swallow);
     }
 
     #[test]
     fn a_release_whose_press_went_to_xkb_goes_to_xkb() {
-        // The option was turned on while the key was held.
+        // Pressed on the lock screen (passed); released after the unlock.
         let mut key = DictationKey::default();
-        assert_eq!(key.step(false, true, KeyState::Pressed), Step::Pass);
-        assert_eq!(key.step(true, true, KeyState::Released), Step::Pass);
+        assert_eq!(key.step(false, KeyState::Pressed), Step::Pass);
+        assert_eq!(key.step(true, KeyState::Released), Step::Pass);
     }
 
     #[test]
@@ -304,6 +322,10 @@ mod tests {
         assert_eq!(shown.caps, Some(false), "capitals don't light it");
         assert_eq!(shown.num, Some(true), "the other lights are the keyboard's");
         assert_eq!(leds(keyboard, true, true).caps, Some(true));
-        assert_eq!(leds(keyboard, false, false), keyboard, "off: as before");
+        assert_eq!(
+            leds(keyboard, false, false),
+            keyboard,
+            "off or locked: as before"
+        );
     }
 }

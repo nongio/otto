@@ -214,8 +214,8 @@ Ask starts on them.
   `Ctrl+Alt+M`, instead of locking capitals. Its light is on while dictation
   listens and goes out when it stops, however it stops. It's off unless you
   turn it on. If your keyboard options already give Caps Lock another job
-  (such as `caps:escape`), the key keeps that job and the row says so. It
-  does nothing on the lock screen.
+  (such as `caps:escape`), the key keeps that job and the row says so. On
+  the lock screen it's ordinary Caps Lock.
 - **Models** lists the models on offer, the recommended one first, with their
   size. **Download** fetches one (and **Cancel** stops it), **Use** makes a
   downloaded one the model, and **Remove** deletes it. Models are kept in

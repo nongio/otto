@@ -174,7 +174,9 @@ caps_lock_dictation = true
 ```
 
 Keyboard options that remap Caps Lock (`caps:escape`, `ctrl:nocaps`, …) win:
-the key keeps doing what they say. On the lock screen the key does nothing.
+the key keeps doing what they say. On the lock screen Caps Lock works as
+usual, light included, so you can type a password in capitals; once you
+unlock, it's the dictation key again and capitals are switched off.
 
 ## Touchpad
 
