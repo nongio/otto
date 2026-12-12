@@ -67,6 +67,11 @@ work when an application's windows are spread across several workspaces.
 - Whether the closed window held focus must be read *before* it is unmapped:
   afterwards the focus target is already gone. Focus held by a layer surface or
   popup at that moment is left alone, and a locked session never has focus moved.
+- When the window closes because its client disconnected, focus moves once the
+  client is fully gone, on the next event-loop turn. While a client is being
+  torn down its remaining objects no longer resolve to it, and sending them a
+  focus event (`wl_keyboard.enter`, `wl_pointer.enter`) aborts the compositor.
+  Popups and layer surfaces of a disconnecting client follow the same rule.
 - Per-workspace stacking order cannot answer "which window of this app did I use
   last?" — every workspace has its own topmost window — so the focus order is
   tracked globally rather than derived from stacking.

@@ -2945,6 +2945,27 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         }
     }
 
+    /// Run `f` now, or on the next loop turn if `surface`'s client is being
+    /// torn down.
+    ///
+    /// A disconnecting client's objects are destroyed one at a time, and the
+    /// destroy handlers run in between. The objects not yet destroyed are
+    /// still alive but no longer resolve to a client, and sending one of them
+    /// an event that carries an object (`wl_keyboard.enter`,
+    /// `wl_pointer.enter`) aborts in wayland-backend. Focus changes a destroy
+    /// handler makes go through here, so they run once the client is gone.
+    pub fn after_client_teardown(
+        &mut self,
+        surface: &WlSurface,
+        f: impl FnOnce(&mut Self) + 'static,
+    ) {
+        if surface.client().is_some() {
+            f(self);
+        } else {
+            self.handle.insert_idle(f);
+        }
+    }
+
     /// Dismiss all active popups and release any pointer/keyboard grabs.
     ///
     /// Must NOT be called from within a keyboard grab callback (e.g. `KeyboardTarget::leave`)
