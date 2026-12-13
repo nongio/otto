@@ -566,6 +566,7 @@ impl<BackendData: Backend> Otto<BackendData> {
             self.dismiss_all_popups();
             self.demote_all_scanout_windows();
             self.enter_expose_focus();
+            self.canvas_enter_expose();
             self.workspaces.expose_set_visible(true);
         }
     }

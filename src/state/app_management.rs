@@ -8,6 +8,18 @@ use crate::focus::KeyboardFocusTarget;
 
 use super::{Backend, Otto};
 
+/// Where the keyboard goes when exposé closes.
+#[derive(Debug)]
+enum ExposeExit {
+    /// To the window whose preview is hovered, else the top window of the
+    /// current workspace.
+    HoveredOrTop,
+    /// To this window, activated as a click on its preview would.
+    Window(ObjectId),
+    /// Nowhere: the caller hands it on.
+    KeepFocus,
+}
+
 impl<BackendData: Backend> Otto<BackendData> {
     pub fn quit_appswitcher_app(&mut self) {
         self.workspaces.quit_appswitcher_app();
@@ -277,9 +289,38 @@ impl<BackendData: Backend> Otto<BackendData> {
     }
 
     pub fn close_expose_show_all_and_focus_top(&mut self) {
-        tracing::debug!("close_expose_show_all_and_focus_top");
+        self.close_expose_onto(ExposeExit::HoveredOrTop);
+    }
+
+    /// Activate a window because a client asked: xdg-activation, or
+    /// `activate` on a foreign toplevel handle. Both need a recent user
+    /// action behind them (a fresh serial, a press, a launcher or bar
+    /// click), so the user is going to that window: an open exposé closes
+    /// onto it with its usual animation, as a click on its preview would.
+    pub fn activate_window_on_request(&mut self, wid: &ObjectId) {
+        if self.workspaces.get_show_all() {
+            self.close_expose_onto(ExposeExit::Window(wid.clone()));
+        } else {
+            self.activate_window(wid);
+        }
+    }
+
+    /// A layer surface that takes the keyboard exclusively (a launcher, a
+    /// picker) is getting it: an open exposé closes, with its usual
+    /// animation, so the surface shows over the desktop rather than under
+    /// exposé, where the overlay layers are faded out. The keyboard is left
+    /// for the caller to hand to the surface.
+    pub fn close_expose_for_modal_layer(&mut self) {
+        if self.workspaces.get_show_all() {
+            self.close_expose_onto(ExposeExit::KeepFocus);
+        }
+    }
+
+    /// Close exposé, then put the keyboard where `exit` says.
+    fn close_expose_onto(&mut self, exit: ExposeExit) {
+        tracing::debug!(?exit, "close_expose_onto");
         let was_open = self.workspaces.get_show_all();
-        tracing::debug!("close_expose_show_all_and_focus_top: was_open={}", was_open);
+        tracing::debug!("close_expose_onto: was_open={}", was_open);
         // Read hovered window BEFORE expose_set_visible(false) clears the selection.
         let hovered = if was_open {
             let workspace_index = self.workspaces.get_current_workspace_index();
@@ -297,27 +338,37 @@ impl<BackendData: Backend> Otto<BackendData> {
             let workspace_index = self.workspaces.get_current_workspace_index();
             self.workspaces
                 .apply_window_selector_order_to_workspace(workspace_index);
-            if let Some(wid) = hovered {
-                tracing::debug!("close_expose_show_all_and_focus_top: focused={:?}", wid);
+            let target = match exit {
+                ExposeExit::HoveredOrTop => hovered,
+                ExposeExit::Window(wid) => Some(wid),
+                ExposeExit::KeepFocus => {
+                    self.sync_dock_active_after_expose(workspace_index);
+                    return;
+                }
+            };
+            if let Some(wid) = target {
+                tracing::debug!("close_expose_onto: focused={:?}", wid);
                 self.activate_window(&wid);
             } else {
-                tracing::debug!(
-                    "close_expose_show_all_and_focus_top: no hover, focusing current workspace top"
-                );
+                tracing::debug!("close_expose_onto: no hover, focusing current workspace top");
                 self.focus_top_window_or_clear(workspace_index);
-                // expose_set_visible animates the dock position but never updates dock.active.
-                // When a window is clicked, focus_app_with_window → set_current_workspace_index
-                // → dock.show()/hide() fixes this. For the empty-space click path we must sync
-                // the active flag here so the dock becomes interactive after expose closes.
-                if !self.workspaces.dock.is_autohide_enabled() {
-                    let is_fullscreen = self
-                        .workspaces
-                        .get_workspace_at(workspace_index)
-                        .map(|w| w.get_fullscreen_mode())
-                        .unwrap_or(false);
-                    self.workspaces.dock.set_active_flag(!is_fullscreen);
-                }
+                self.sync_dock_active_after_expose(workspace_index);
             }
+        }
+    }
+
+    /// expose_set_visible animates the dock position but never updates dock.active.
+    /// When a window is clicked, focus_app_with_window → set_current_workspace_index
+    /// → dock.show()/hide() fixes this. For the paths that focus no window we must
+    /// sync the active flag here so the dock becomes interactive after expose closes.
+    fn sync_dock_active_after_expose(&mut self, workspace_index: usize) {
+        if !self.workspaces.dock.is_autohide_enabled() {
+            let is_fullscreen = self
+                .workspaces
+                .get_workspace_at(workspace_index)
+                .map(|w| w.get_fullscreen_mode())
+                .unwrap_or(false);
+            self.workspaces.dock.set_active_flag(!is_fullscreen);
         }
     }
 
@@ -558,7 +609,13 @@ impl<BackendData: Backend> Otto<BackendData> {
     /// how apps take down transient chrome of their own — `dismiss_all_popups`
     /// reaches popups, but nothing else. Focus comes back on the way out, in
     /// `close_expose_show_all_and_focus_top` and its gesture twin.
+    ///
+    /// A side canvas item keeps the keyboard: the canvas is part of exposé
+    /// (see [`Self::canvas_enter_expose`]), which itself keeps only Escape.
     pub fn enter_expose_focus(&mut self) {
+        if self.canvas_item_has_keyboard() {
+            return;
+        }
         self.clear_keyboard_focus();
     }
 

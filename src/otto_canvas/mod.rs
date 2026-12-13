@@ -30,6 +30,11 @@
 //! While it is off screen its items get no frame callbacks and are told
 //! `hidden`, so they can stop drawing.
 //!
+//! In exposé the column is shown at its real size at the right of its
+//! output, below the workspace selector, driven by exposé's progress (see
+//! [`crate::workspaces::ExposeColumn`]). Once exposé has settled open the
+//! items take the pointer there as they do on the desktop.
+//!
 //! See `specs/side-canvas.md` and `docs/developer/side-canvas.md`.
 
 pub mod allot;
@@ -60,6 +65,7 @@ use crate::config::Config;
 use crate::focus::{KeyboardFocusTarget, PointerFocusTarget};
 use crate::otto_canvas::allot::Demand;
 use crate::state::{Backend, Otto};
+use crate::workspaces::{ColumnFrame, ExposeColumn};
 
 pub use handlers::{CanvasGlobal, CanvasItemData, CANVAS_ITEM_ROLE};
 pub use protocol::{OttoCanvasItemV1, OttoCanvasManagerV1};
@@ -149,6 +155,10 @@ enum Phase {
     /// Sliding out. `generation` names the slide, so the end of an earlier
     /// one cannot finish a later one.
     Closing { generation: u64 },
+    /// Shown in exposé, which drives the column from its own
+    /// progress. `rest_shown` is where the canvas goes when exposé closes:
+    /// open, or back out past the edge.
+    Expose { rest_shown: bool },
 }
 
 /// The column's placement on one output, in output-local physical pixels.
@@ -164,6 +174,9 @@ struct ColumnGeometry {
     /// not even a shadow shows.
     hidden_x_px: f64,
     top_px: f64,
+    /// The top in exposé, below the workspace selector strip. The bottom
+    /// stays where it is.
+    expose_top_px: f64,
     width_px: f64,
     height_px: f64,
     /// How far the layer reaches past the items' area on every side.
@@ -171,6 +184,11 @@ struct ColumnGeometry {
 }
 
 impl ColumnGeometry {
+    /// The items' area's height in exposé.
+    fn expose_height_px(&self) -> f64 {
+        (self.height_px - (self.expose_top_px - self.top_px)).max(0.0)
+    }
+
     /// Where the column's layer goes for `progress` (0 hidden, 1 shown).
     fn layer_position(&self, progress: f64) -> Point {
         Point {
@@ -265,6 +283,9 @@ pub struct CanvasState<B: Backend> {
     managers: Vec<OttoCanvasManagerV1>,
     /// The drag and drop operation going on, if any.
     drag: Option<drag::DragSession>,
+    /// The items share the column's height in exposé, from when exposé
+    /// starts opening until it has finished closing.
+    expose_height: bool,
     /// The timer that watches for the pointer resting at the edge during a
     /// drag.
     drag_timer: Option<RegistrationToken>,
@@ -288,6 +309,7 @@ impl<B: Backend> Default for CanvasState<B> {
             managers: Vec::new(),
             drag: None,
             drag_timer: None,
+            expose_height: false,
         }
     }
 }
@@ -330,7 +352,7 @@ impl<B: Backend> Otto<B> {
         match self.canvas.phase {
             Phase::Shown => true,
             Phase::Dragging { was_shown } => was_shown,
-            Phase::Hidden | Phase::Peeking | Phase::Closing { .. } => false,
+            Phase::Hidden | Phase::Peeking | Phase::Closing { .. } | Phase::Expose { .. } => false,
         }
     }
 
@@ -343,6 +365,9 @@ impl<B: Backend> Otto<B> {
     /// Starts an interactive slide driven by the fingers.
     pub fn canvas_gesture_begin(&mut self) {
         self.canvas_finish_close_if_done();
+        if matches!(self.canvas.phase, Phase::Expose { .. }) {
+            return;
+        }
         let was_shown = self.canvas_is_shown();
         let progress = match self.canvas.phase {
             Phase::Hidden => {
@@ -415,7 +440,9 @@ impl<B: Backend> Otto<B> {
     /// Does nothing when no client has put anything in it.
     pub fn canvas_show(&mut self) {
         self.canvas_finish_close_if_done();
-        if matches!(self.canvas.phase, Phase::Shown) || !self.canvas_available() {
+        if matches!(self.canvas.phase, Phase::Shown | Phase::Expose { .. })
+            || !self.canvas_available()
+        {
             return;
         }
         self.canvas.passive = false;
@@ -454,7 +481,7 @@ impl<B: Backend> Otto<B> {
             return false;
         }
         match self.canvas.phase {
-            Phase::Shown | Phase::Dragging { .. } => return false,
+            Phase::Shown | Phase::Dragging { .. } | Phase::Expose { .. } => return false,
             Phase::Hidden => {
                 if !self.canvas_bring_on_screen() {
                     return false;
@@ -476,7 +503,9 @@ impl<B: Backend> Otto<B> {
             return false;
         }
         match self.canvas.phase {
-            Phase::Shown | Phase::Dragging { .. } | Phase::Peeking => return false,
+            Phase::Shown | Phase::Dragging { .. } | Phase::Peeking | Phase::Expose { .. } => {
+                return false
+            }
             Phase::Hidden => {
                 if !self.canvas_bring_on_screen() {
                     return false;
@@ -563,6 +592,12 @@ impl<B: Backend> Otto<B> {
     pub fn canvas_hide(&mut self) {
         match self.canvas.phase {
             Phase::Hidden | Phase::Closing { .. } => return,
+            // Exposé has the column: it goes out when exposé closes.
+            Phase::Expose { .. } => {
+                self.canvas.phase = Phase::Expose { rest_shown: false };
+                self.canvas_publish_expose_column();
+                return;
+            }
             Phase::Shown | Phase::Peeking | Phase::Dragging { .. } => {}
         }
         self.canvas.passive = false;
@@ -595,7 +630,12 @@ impl<B: Backend> Otto<B> {
         for item in &self.canvas.items {
             send_configure(&item.resource, width);
         }
-        if self.canvas.on_screen() {
+        if let Phase::Expose { rest_shown } = self.canvas.phase {
+            self.canvas_place_column(if rest_shown { 1.0 } else { 0.0 }, false);
+            self.canvas_publish_expose_column();
+            self.workspaces.place_expose_column();
+            self.workspaces.expose_update_if_needed();
+        } else if self.canvas.on_screen() {
             let progress = match self.canvas.phase {
                 Phase::Dragging { .. } | Phase::Peeking => self.canvas.drag_progress,
                 Phase::Closing { .. } => 0.0,
@@ -611,6 +651,7 @@ impl<B: Backend> Otto<B> {
     /// and finish a slide out that has reached its end.
     pub fn canvas_frame_presented(&mut self, output: &Output) {
         self.canvas_finish_close_if_done();
+        self.canvas_follow_expose();
         if !self.canvas.on_screen() || self.canvas.output.as_ref() != Some(output) {
             return;
         }
@@ -633,19 +674,46 @@ impl<B: Backend> Otto<B> {
             .is_some_and(|focus| matches!(focus, KeyboardFocusTarget::CanvasItem(_)))
     }
 
-    /// Whether exposé has the screen. The canvas stays open but fades out
-    /// with the rest of the overlay chrome and takes no input until exposé
-    /// closes.
+    /// Whether exposé has the screen. The canvas is part of exposé (see
+    /// [`Self::canvas_enter_expose`]) and takes no Escape, edge swipe or
+    /// `show` while it is; the pointer reaches it once exposé has settled
+    /// open (see [`Self::canvas_takes_pointer`]).
     pub fn canvas_suspended(&self) -> bool {
         self.workspaces.get_show_all()
     }
 
-    /// The canvas item under `pos`, if the canvas is on screen there.
+    /// Whether pointer events over the column go to the canvas: it is on
+    /// screen and exposé is not up, or exposé has the column and has
+    /// settled open. While exposé moves the column follows its progress and
+    /// takes nothing.
+    pub fn canvas_takes_pointer(&self) -> bool {
+        if !self.canvas.on_screen() {
+            return false;
+        }
+        if self.canvas_in_expose() {
+            self.workspaces.get_show_all() && !self.workspaces.is_expose_transitioning()
+        } else {
+            !self.canvas_suspended()
+        }
+    }
+
+    /// Whether `pos` is on the column in exposé, where the canvas takes the
+    /// pointer: exposé's window previews must not have it there.
+    pub fn canvas_expose_column_contains(&self, pos: smithay::utils::Point<f64, Logical>) -> bool {
+        self.canvas_in_expose()
+            && self.canvas_takes_pointer()
+            && self
+                .canvas_column_rect()
+                .is_some_and(|rect| rect.contains(pos))
+    }
+
+    /// The canvas item under `pos`, if the canvas is on screen there and
+    /// takes the pointer.
     pub fn canvas_surface_under(
         &self,
         pos: smithay::utils::Point<f64, Logical>,
     ) -> Option<(PointerFocusTarget<B>, smithay::utils::Point<f64, Logical>)> {
-        if !self.canvas.on_screen() || self.canvas_suspended() {
+        if !self.canvas_takes_pointer() {
             return None;
         }
         let column = self.canvas_column_rect()?;
@@ -661,8 +729,8 @@ impl<B: Backend> Otto<B> {
             }
             let at = item.slot.render_position();
             let item_loc = smithay::utils::Point::<f64, Logical>::from((
-                origin.x + at.x as f64 / scale,
-                origin.y + at.y as f64 / scale,
+                origin.x + f64::from(at.x) / scale,
+                origin.y + f64::from(at.y) / scale,
             ));
             let (surface, surface_loc) = under_from_surface_tree(
                 &item.surface,
@@ -685,6 +753,10 @@ impl<B: Backend> Otto<B> {
     /// pointer, and the canvas hides when that button is released outside
     /// it, unless the press started a drag: something dragged from a window
     /// can then be dropped on an item.
+    ///
+    /// In exposé, once it has settled open, a press on the column is the
+    /// canvas's the same way and exposé stays open; a press anywhere else is
+    /// exposé's and hides nothing.
     pub fn canvas_pointer_button(&mut self, button: u32, pressed: bool) -> CanvasButton {
         if !pressed {
             if let Some(index) = self
@@ -712,9 +784,10 @@ impl<B: Backend> Otto<B> {
             }
             return CanvasButton::Pass;
         }
+        let in_expose = self.canvas_in_expose();
         if self.is_session_locked()
-            || self.canvas_suspended()
-            || !matches!(self.canvas.phase, Phase::Shown)
+            || !self.canvas_takes_pointer()
+            || !(in_expose || matches!(self.canvas.phase, Phase::Shown))
         {
             return CanvasButton::Pass;
         }
@@ -722,6 +795,9 @@ impl<B: Backend> Otto<B> {
         let inside = self
             .canvas_column_rect()
             .is_some_and(|rect| rect.contains(location));
+        if in_expose && !inside {
+            return CanvasButton::Pass;
+        }
         if !inside {
             self.canvas.press_outside = Some(drag::PressOutside {
                 button,
@@ -837,6 +913,13 @@ impl<B: Backend> Otto<B> {
             resource.hidden();
         }
         tracing::debug!(items = self.canvas.items.len(), "canvas item added");
+        // The first item while exposé is up: the column joins it.
+        if !self.canvas.on_screen()
+            && (self.workspaces.get_show_all() || self.workspaces.is_expose_transitioning())
+        {
+            self.canvas_enter_expose();
+            self.workspaces.expose_update_if_needed();
+        }
     }
 
     /// A client said when its item takes the keyboard. `OnShow` applies from
@@ -902,7 +985,12 @@ impl<B: Backend> Otto<B> {
     pub fn canvas_available_height(&self) -> Option<u32> {
         let output = self.canvas_target_output()?;
         let geometry = self.canvas_geometry_on(&output)?;
-        Some(available_points(&geometry))
+        let height_px = if self.canvas.expose_height {
+            geometry.expose_height_px()
+        } else {
+            geometry.height_px
+        };
+        Some(available_points(height_px, geometry.scale))
     }
 
     /// Share the column's height among the items again, and tell those
@@ -987,6 +1075,131 @@ impl<B: Backend> Otto<B> {
             self.canvas_relayout();
         }
         self.canvas_request_redraw();
+    }
+
+    // ── Exposé ───────────────────────────────────────────────────────────
+
+    /// Whether exposé has the column, at the right of its output.
+    pub fn canvas_in_expose(&self) -> bool {
+        matches!(self.canvas.phase, Phase::Expose { .. })
+    }
+
+    /// Exposé is opening: hand it the column, if there is anything in it.
+    ///
+    /// Call before exposé lays its grid out, so the grid leaves the column's
+    /// room. A hidden canvas comes on screen (its items are told `shown`) on
+    /// the output it would open on, just past the right edge, and exposé
+    /// brings it into frame. From here exposé's progress drives the column;
+    /// when exposé has closed, [`Self::canvas_frame_presented`] puts the
+    /// canvas back as it was: open, or out past the edge.
+    pub fn canvas_enter_expose(&mut self) {
+        self.canvas_finish_close_if_done();
+        if self.canvas_in_expose() {
+            // Exposé reopened before it had finished closing.
+            self.canvas_publish_expose_column();
+            return;
+        }
+        if !self.canvas_available() {
+            return;
+        }
+        let rest_shown = self.canvas_is_shown();
+        if matches!(self.canvas.phase, Phase::Hidden) && !self.canvas_bring_on_screen() {
+            return;
+        }
+        self.canvas.phase = Phase::Expose { rest_shown };
+        self.canvas.passive = false;
+        self.canvas.press_outside = None;
+        self.canvas.drag_progress = 0.0;
+        // Wherever a slide or a peek had it, the column starts from rest.
+        self.canvas_place_column(if rest_shown { 1.0 } else { 0.0 }, false);
+        // The items are told the exposé height once, now: the column's top
+        // follows exposé's progress, and they could not lay out again on
+        // every frame of it.
+        self.canvas.expose_height = true;
+        self.canvas_relayout();
+        self.canvas_publish_expose_column();
+        self.workspaces.place_expose_column();
+        // Exposé shows the canvas, so an item that takes the keyboard on show
+        // has it here too, as it would on the desktop.
+        self.canvas_focus_on_show();
+        tracing::debug!(rest_shown, "canvas in exposé");
+    }
+
+    /// Keep the canvas in step with exposé, once per presented frame: join
+    /// an exposé that opened without [`Self::canvas_enter_expose`], and put
+    /// the canvas back once exposé has closed and its animation has landed.
+    fn canvas_follow_expose(&mut self) {
+        let open = self.workspaces.get_show_all();
+        let moving = self.workspaces.is_expose_transitioning();
+        if self.canvas_in_expose() {
+            if !open && !moving {
+                self.canvas_leave_expose();
+            }
+        } else if open && !moving && self.canvas_available() && !self.canvas.on_screen() {
+            self.canvas_enter_expose();
+            self.workspaces.expose_update_if_needed();
+        }
+    }
+
+    /// Exposé has closed: the column is back at rest. Open stays open, a
+    /// canvas that was hidden goes off screen and its items hear `hidden`.
+    fn canvas_leave_expose(&mut self) {
+        let Phase::Expose { rest_shown } = self.canvas.phase else {
+            return;
+        };
+        self.workspaces.set_expose_column(None);
+        // Back to the desktop height, now that the column is back to its
+        // desktop frame.
+        self.canvas.expose_height = false;
+        self.canvas_relayout();
+        if rest_shown && self.canvas_available() {
+            self.canvas.phase = Phase::Shown;
+            self.canvas_place_column(1.0, false);
+            tracing::debug!("canvas back from exposé, open");
+        } else {
+            self.canvas_finish_close();
+        }
+    }
+
+    /// Tell exposé where the column is and where it rests, or that it has
+    /// no column when the canvas is not in exposé.
+    fn canvas_publish_expose_column(&self) {
+        let Phase::Expose { rest_shown } = self.canvas.phase else {
+            self.workspaces.set_expose_column(None);
+            return;
+        };
+        let (Some(geometry), Some(layer), Some(output)) = (
+            self.canvas_geometry(),
+            self.canvas.column.clone(),
+            self.canvas.output.as_ref(),
+        ) else {
+            self.workspaces.set_expose_column(None);
+            return;
+        };
+        let margin_px = (f64::from(Config::with(|c| c.canvas.margin)) * geometry.scale).round();
+        let rest_left_px = if rest_shown {
+            geometry.shown_x_px
+        } else {
+            geometry.hidden_x_px
+        };
+        self.workspaces.set_expose_column(Some(ExposeColumn {
+            output: output.name(),
+            layer,
+            frame: ColumnFrame {
+                rest_left_px: rest_left_px as f32,
+                shown_left_px: geometry.shown_x_px as f32,
+                top_px: if rest_shown {
+                    geometry.top_px
+                } else {
+                    geometry.expose_top_px
+                } as f32,
+                expose_top_px: geometry.expose_top_px as f32,
+                bottom_px: (geometry.top_px + geometry.height_px) as f32,
+                width_px: geometry.width_px as f32,
+                bleed_px: geometry.bleed_px as f32,
+                margin_px: margin_px as f32,
+            },
+        }));
     }
 
     // ── Drag and drop ────────────────────────────────────────────────────
@@ -1362,15 +1575,22 @@ impl<B: Backend> Otto<B> {
         // Output-local logical points, then physical pixels.
         let right = f64::from(usable.loc.x - output_geo.loc.x + usable.size.w) - margin;
         let top = f64::from(usable.loc.y - output_geo.loc.y) + margin;
-        let height = (f64::from(usable.size.h) - 2.0 * margin).max(0.0);
+        let bottom = f64::from(usable.loc.y - output_geo.loc.y + usable.size.h) - margin;
+        let top_px = (top * scale).round();
+        let bottom_px = (bottom * scale).round();
+        // In exposé the column starts a margin below the workspace selector
+        // strip and keeps its bottom.
+        let selector_bottom_px = f64::from(self.workspaces.expose_selector_bottom_px(output));
+        let expose_top_px = top_px.max((selector_bottom_px + margin * scale).round());
         let bleed_px = SHADOW_BLEED_PX;
         Some(ColumnGeometry {
             scale,
             shown_x_px: ((right - width) * scale).round(),
             hidden_x_px: (f64::from(output_geo.size.w) * scale).round() + bleed_px,
-            top_px: (top * scale).round(),
+            top_px,
+            expose_top_px: expose_top_px.min(bottom_px),
             width_px: (width * scale).round(),
-            height_px: (height * scale).round(),
+            height_px: (bottom_px - top_px).max(0.0),
             bleed_px,
         })
     }
@@ -1387,13 +1607,13 @@ impl<B: Backend> Otto<B> {
         let size = column.render_size();
         Some(Rectangle::new(
             (
-                origin.x + (at.x as f64 + bleed_px) / scale,
-                origin.y + (at.y as f64 + bleed_px) / scale,
+                origin.x + (f64::from(at.x) + bleed_px) / scale,
+                origin.y + (f64::from(at.y) + bleed_px) / scale,
             )
                 .into(),
             (
-                (size.x as f64 - 2.0 * bleed_px).max(0.0) / scale,
-                (size.y as f64 - 2.0 * bleed_px).max(0.0) / scale,
+                (f64::from(size.x) - 2.0 * bleed_px).max(0.0) / scale,
+                (f64::from(size.y) - 2.0 * bleed_px).max(0.0) / scale,
             )
                 .into(),
         ))
@@ -1457,6 +1677,13 @@ impl<B: Backend> Otto<B> {
     /// Take the canvas off screen for good and tell the items.
     fn canvas_finish_close(&mut self) {
         let was_on_screen = self.canvas.on_screen();
+        let left_expose = self.workspaces.has_expose_column();
+        self.workspaces.set_expose_column(None);
+        self.canvas.expose_height = false;
+        if left_expose && self.workspaces.get_show_all() {
+            // The grid takes the column's room back.
+            self.workspaces.expose_update_if_needed();
+        }
         self.canvas_restore_focus();
         self.canvas.phase = Phase::Hidden;
         self.canvas.passive = false;
@@ -1547,10 +1774,10 @@ fn send_configure(resource: &OttoCanvasItemV1, width: u32) {
 /// The item version that brought `set_content_height` and `max_height`.
 const MAX_HEIGHT_SINCE: u32 = 5;
 
-/// The column's height in whole logical points, rounded down so that
-/// items sized to it never reach past the bottom.
-fn available_points(geometry: &ColumnGeometry) -> u32 {
-    let points = (geometry.height_px / geometry.scale.max(f64::EPSILON)).floor();
+/// A column `height_px` tall at `scale`, in whole logical points, rounded
+/// down so that items sized to it never reach past the bottom.
+fn available_points(height_px: f64, scale: f64) -> u32 {
+    let points = (height_px / scale.max(f64::EPSILON)).floor();
     // A height is never negative, and no output is four billion points tall.
     points.clamp(0.0, f64::from(u32::MAX)) as u32
 }
@@ -1589,10 +1816,17 @@ mod tests {
             shown_x_px: 1000.0,
             hidden_x_px: 1800.0,
             top_px: 80.0,
+            expose_top_px: 280.0,
             width_px: 776.0,
             height_px: 1000.0,
             bleed_px: 96.0,
         }
+    }
+
+    #[test]
+    fn the_expose_height_keeps_the_bottom() {
+        let g = geometry();
+        assert_eq!(g.expose_height_px(), 800.0);
     }
 
     #[test]

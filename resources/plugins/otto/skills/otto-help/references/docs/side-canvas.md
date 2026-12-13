@@ -84,6 +84,22 @@ A panel can take the keyboard as the canvas opens, as the Agents panel does;
 otherwise, click a panel to type into it. When the canvas closes, the
 keyboard goes back to the window you were using before.
 
+## In exposé
+
+When you open exposé, the canvas comes along: it sits at the right of the
+screen, just as it does on the desktop, and your windows make room for it.
+Its top comes down to make room for exposé's row of workspaces, and the
+panels fit themselves to the shorter column. If it was open it stays at the
+right edge; if it was closed it comes in from there. It follows your fingers as you
+swipe, and goes back the way it came when you leave exposé: open if it was
+open, out of sight if it was closed.
+
+Once exposé has opened, the panels work as they always do: hover them,
+scroll them, click them, type into them. Exposé stays open while you do,
+and gets out of the way when a panel opens something: a session in Ask, or
+in its terminal. Escape leaves exposé. If nothing is in the canvas, exposé
+looks as it always does.
+
 ## Settings
 
 ```toml
