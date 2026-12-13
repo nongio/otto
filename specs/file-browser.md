@@ -97,7 +97,8 @@ A client-decorated toplevel. Layout:
   where the selection is. See [The path bar](#the-path-bar).
   Its icons are Otto's own glyphs (the Solar set) in the text tone, falling
   back to the theme's for a place the set lacks. The sidebar uses the same
-  glyphs in the accent colour, and white on the selected place.
+  glyphs in the secondary text colour, with an accent icon and a neutral
+  highlight on the selected place. Sidebar labels use emphasized body weight for everyday readability.
   Entries in the listing keep the theme's type icons, folders included.
 - **Sidebar** — places: Recent, home, the XDG user directories that exist,
   and whatever the user has added (see [The sidebar's
@@ -409,8 +410,8 @@ everything changed. So the stack is a horizontal scroll container (otto-kit's
 vertical scroll pane inside it: a clip surface the column's size, placed once
 in the stack's own coordinates, and inside it a *band* of rows taller than the
 column, on a transparent ground. The file area's paper is the window's and does
-not move. Everything that moves with the stack is in it: the active column's
-tint is the colour of that column's clip, and the hairline down each column's
+not move. All columns share the same paper, with no active-column tint.
+Everything that moves with the stack is in it: the hairline down each column's
 edge, the line an empty, loading or failed column shows and the docked preview
 are surfaces of their own beside the columns.
 A vertical scroll moves the band with `otto_surface_style_v1` and paints
@@ -453,7 +454,7 @@ as its opaque region, so the compositor does not blur behind it. The sidebar,
 the header and the picker's action row stay translucent and frosted.
 
 Neither a vertical scroll nor a sideways pan repaints the window: nothing the
-window draws moves with either. A hairline and a tint are a single pixel each,
+window draws moves with either. Each hairline is a single pixel,
 stretched by the compositor. Only transient overlays that point at a row — a
 drop target's outline, the open pulse, a rename field — are the window's, and
 the window repaints for as long as one is up.
@@ -992,13 +993,17 @@ Ctrl+- step it by 16 points and a two-finger pinch scales it, as in Photos.
 - Remembered in the state file under `[icons]`, apart from the Photos size.
 - The desk has no slider and no zoom: its icons are the size its
   `[desk] icon_size` says, and the browser's remembered size never reaches it.
-- Each icon and thumbnail casts a small shadow lit from above: it falls
-  under the icon and leaves its top edge clean, so a pale icon keeps an edge
-  on the light pane without a halo around it. The desk's is softer and wider
-  (see the desk spec). The list and column views' row icons cast the same
-  shadow, scaled down to their size.
-  It is the same process-wide icon size the desk sets, driven here by the
-  slider.
+- Window views give icons and thumbnails a faint, tight contact shadow
+  beneath the selected icon theme's artwork. Grid shadows use a 1.5-point
+  downward offset, 1.3-point blur and 80/255 opacity. List and column
+  icons use 20-point boxes in lists and 18-point boxes in columns, beside
+  emphasized body-weight filenames. In column view,
+  list and column icons share a sharp shadow directly below (1.5-point offset,
+  0.9-point blur, 120/255 opacity) and columns keep a 6-point gap before the
+  name.
+  Ancestor selections use a visible neutral fill; active selections retain
+  the accent highlight. The desk retains
+  its wallpaper contrast shadows (see the desk spec).
 
 ### The Photos view
 

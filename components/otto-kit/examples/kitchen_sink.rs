@@ -67,7 +67,6 @@ use wayland_protocols::xdg::shell::client::xdg_positioner;
 
 const WINDOW_W: f32 = 1100.0;
 const WINDOW_H: f32 = 760.0;
-const CORNER: f32 = 12.0;
 
 /// Full-height sidebar; the header sits beside it, not above it.
 const SIDEBAR_W: f32 = 232.0;
@@ -2066,7 +2065,6 @@ impl App for KitchenSink {
         window.set_min_size(MIN_W as u32, MIN_H as u32);
         // An opaque backing color would cover the frost before the first draw.
         window.set_background(Color::TRANSPARENT);
-        window.set_frame_corner_radius(CORNER);
         apply_material(&window);
         window.set_background_blur(backdrop::blur_available());
 

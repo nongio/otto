@@ -182,6 +182,11 @@ impl WindowDecoration {
     /// visibly clash. This is the floating bar's own inset, so the lights
     /// also keep the same column whether a window floats or tiles.
     pub const MINIMAL_CONTROL_INSET: f32 = 10.0;
+    /// Corner radius of every floating window's frame, in logical points:
+    /// otto-kit windows, the bars Otto draws for other apps, and the shadow
+    /// and outline the compositor puts around them all. One value, so a
+    /// window, its bar and its shadow share one corner.
+    pub const FLOATING_CORNER_RADIUS: f32 = 12.0;
     /// Corner radius of a tile's frame under `decoration = "minimal"`, in
     /// logical points. The floating frame's 12pt is drawn against a 28pt bar;
     /// on a bar 20pt high it swallows most of the strip, so a minimal tile

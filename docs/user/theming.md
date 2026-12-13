@@ -86,6 +86,33 @@ immediately, by the same route as the corners: Otto repaints its own chrome,
 and the bar and the launcher are told through the portal's
 `org.otto.desktop frosting`.
 
+## Window shadows
+
+```toml
+[window_shadow]
+blur = 30.0                     # drop shadow softness, in points
+offset_y = 22.0                 # how far below the window it falls, in points
+opacity = 0.5                   # drop shadow darkness, focused window
+inactive_opacity = 0.12         # drop shadow darkness, other windows
+ambient_blur = 14.0             # softness of the shadow all around the window
+ambient_opacity = 0.18          # its darkness, focused window
+inactive_ambient_opacity = 0.07 # its darkness, other windows
+outline = true                  # a crisp one-point line around each window
+outline_opacity = 0.1           # its darkness, focused window
+inactive_outline_opacity = 0.05 # its darkness, other windows
+```
+
+Every window sits in two soft shadows: one all around it, which keeps the top
+edge from looking cut out, and a drop shadow pushed down as if lit from above.
+The blurs are a Gaussian sigma: a shadow fades out about three times that far
+from the window edge. Distances are in points, so the shadow looks the same at
+any display scale. The outline keeps window edges readable on a dark
+wallpaper or over a dark window; some apps (GNOME's own, for one) draw an
+outline of their own, so turn it off with `outline = false` if it doubles up.
+For a lighter, tighter shadow, try `blur = 15.0`, `offset_y = 20.0` and
+`opacity = 0.35`. Bigger shadows cost a little more to draw, since Otto
+repaints the area they cover. Changes take effect on a restart.
+
 ## Wallpaper
 
 ```toml

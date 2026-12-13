@@ -87,7 +87,6 @@ impl Picking {
                 .xdg_window()
                 .set_app_id(crate::app::APP_ID.to_string());
         }
-        window.set_frame_corner_radius(crate::app::CORNER);
         let drawn = Arc::clone(&size);
         window.on_draw(move |canvas| {
             let theme = AppContext::current_theme();

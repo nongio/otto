@@ -25,8 +25,7 @@
 //!
 //! The rows are all a band carries, on a transparent ground. The file area's
 //! paper is the window's, underneath, and does not move. Everything that moves
-//! with the stack is in it: the active column's tint is the colour of that
-//! column's clip, and the hairline down each column's edge, the line an empty
+//! with the stack is in it: the hairline down each column's edge, the line an empty
 //! or loading column shows and the docked preview are surfaces of their own —
 //! so a pan moves the stack and the window repaints nothing.
 
@@ -354,14 +353,8 @@ impl PaneSurfaces {
             painted |= column.surfaces.set_hidden(false);
             column.surfaces.set_viewport(rect);
             painted |= column.surfaces.set_clip_rect(Some(shown));
-            // The active column is a shade off the ground: the colour of its
-            // clip, one pixel stretched, so which column has the keyboard
-            // repaints neither the rows nor the window.
-            column.surfaces.set_background(if depth == f.active {
-                f.theme.fill_quaternary
-            } else {
-                Color::TRANSPARENT
-            });
+            // Keep every column on the same paper; row selection conveys focus.
+            column.surfaces.set_background(Color::TRANSPARENT);
             painted |= sync_divider(
                 &mut column.divider,
                 &band,

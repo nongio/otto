@@ -142,15 +142,17 @@ test binary of its own because the lookup crate reads the XDG directories once.
 | Place | Box |
 |---|---|
 | Grid cell | `GRID_ICON`, 64 |
-| List row, Miller row | `ICON_SIZE`, 18 |
+| List row | `ICON_SIZE`, 20 |
+| Miller row | `MILLER_ICON_SIZE`, 18 |
 | Sidebar place | 16 |
 | Get Info | 64 |
 
-Entry icons are rasterised at the logical size, with no output scale applied:
-a grid icon is 64 px in a 64 pt box on a 2× output. Only `named_icon_sized`
-reads the scale factor, and only to pick a theme directory. Thumbnail buckets
-do take the scale, as an integer — `AppContext::scale_factor()`, the surface's
-scale rounded up, so 1.5× asks for 2× thumbnails.
+Files rasterises listing icons at device pixels through `device_px`, then
+fits them into their logical boxes. Window lists and columns use the same crisp
+contact shadow (1.5-point offset, 0.9-point blur, 120/255 opacity). Grids use a
+more visible downward shadow (1.5-point offset, 1.3-point blur, 80/255 opacity).
+Columns use a 6-point icon-to-name gap; the desk retains its configurable
+shadows for contrast against wallpaper.
 
 ## The thumbnail that replaces it
 
