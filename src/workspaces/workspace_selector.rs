@@ -1570,7 +1570,9 @@ fn render_workspace_selector_view(
                             .shadow_color((Color::new_rgba(0.0, 0.0, 0.0, 0.2), None))
                             .shadow_offset(((0.0, 0.0).into(), None))
                             .shadow_radius((5.0, None))
-                            .image_cache(true)
+                            // Not image-cached: a cached layer paints its own
+                            // frost into its offscreen, where nothing lies
+                            // behind it, so the button would not be frosted.
                             .on_pointer_press(button_press_scale(0.9))
                             .on_pointer_release(button_release_scale())
                             .build()
