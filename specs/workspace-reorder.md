@@ -70,7 +70,9 @@ strip shows.
    drop has finished, and hovering reveals them again afterwards. The same
    holds for a window being dragged out of exposé onto the strip: the previews
    are its drop targets while it is in flight, and they take hovers again —
-   close buttons included — as soon as the window has landed.
+   close buttons included — as soon as the window has landed. The preview the
+   window is over darkens to mark it as the drop zone; the current workspace's
+   preview is never a target and never darkens.
 
 ### Moving
 
