@@ -44,8 +44,6 @@ pub const APP_ID: &str = "otto-preview";
 /// The smallest the window may be made, in points.
 pub const MIN_W: f32 = 480.0;
 pub const MIN_H: f32 = 360.0;
-/// The frame's corner radius while it floats, as other Otto windows.
-pub const CORNER: f32 = 12.0;
 /// The evdev code of the primary button.
 const BTN_LEFT: u32 = 0x110;
 /// How often the loop turns while something moves on its own.
@@ -248,7 +246,6 @@ impl Doc {
         if let Some(surface) = window.surface() {
             surface.xdg_window().set_app_id(APP_ID.to_string());
         }
-        window.set_frame_corner_radius(CORNER);
 
         let drawn = Arc::clone(&viewer);
         window.on_draw(move |canvas| {

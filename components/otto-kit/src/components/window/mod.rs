@@ -18,7 +18,8 @@ use wayland_protocols::xdg::dialog::v1::client::xdg_dialog_v1;
 pub use application_window::{ApplicationWindow, WindowLayout};
 
 /// Corner radius of a floating window's frame, in logical points.
-const FRAME_CORNER_RADIUS: f32 = 16.0;
+const FRAME_CORNER_RADIUS: f32 =
+    crate::components::titlebar::WindowDecoration::FLOATING_CORNER_RADIUS;
 
 /// Default layer augmentation - rounded corners and the palette's hairline
 fn default_layer_augmentation(layer: &otto_surface_style_v1::OttoSurfaceStyleV1, radius: f32) {

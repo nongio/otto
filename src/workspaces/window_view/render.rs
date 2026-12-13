@@ -1,7 +1,7 @@
 use layers::{prelude::*, types::Size};
 use otto_kit::components::titlebar::{DecorationVariant, WindowControl, WindowDecoration};
 
-use crate::config::Config;
+use crate::config::{Config, WindowShadowConfig};
 
 use super::model::{WindowDecorationModel, WindowViewBaseModel};
 
@@ -110,34 +110,53 @@ pub fn view_window_decoration(
         .unwrap()
 }
 
-/// How far the shadow band reaches outside the window box on every side.
-pub(crate) const SAFE_AREA: f32 = 100.0;
+/// How far the shadow band reaches outside the window box on every side, in
+/// physical pixels.
+///
+/// A Gaussian blur has faded to nothing three sigmas out, so the band has to
+/// hold the furthest of the two passes: the drop pass reaches its offset plus
+/// three of its sigmas below the window. A band too narrow cuts the shadow off
+/// with a hard edge; a wider one only costs damage and backdrop area.
+pub(crate) fn shadow_safe_area(shadow: &WindowShadowConfig, draw_scale: f32) -> f32 {
+    let drop = shadow.offset_y.abs() + 3.0 * shadow.blur.max(0.0);
+    let ambient = 3.0 * shadow.ambient_blur.max(0.0);
+    // The 3px contact line sits inside either pass; the 2pt pad keeps the
+    // last faint row of the blur off the band's edge.
+    (drop.max(ambient) + 2.0) * draw_scale
+}
 
-/// Paint the shadow band a window sits in, into a canvas `SAFE_AREA` larger
+/// Paint the shadow band a window sits in, into a canvas `safe_area` larger
 /// than the window on every side.
 ///
 /// Split out of the view so a test can look at the pixels: the passes below
-/// are the only thing that decides whether a corner is reached.
+/// are the only thing that decides whether a corner is reached. Every
+/// distance is in points and multiplied by `draw_scale`, so the shadow looks
+/// the same at any output scale.
 pub(crate) fn paint_window_shadow(
     canvas: &layers::skia::Canvas,
     w: f32,
     h: f32,
+    safe_area: f32,
     is_active: bool,
+    shadow: &WindowShadowConfig,
     draw_scale: f32,
 ) {
-    // draw shadow with different opacity based on activation state
-    let window_corner_radius = 24.0 * draw_scale;
+    // The radius every floating window's frame is drawn with, so the shadow
+    // and the outline follow the window's corner instead of cutting across.
+    let window_corner_radius = otto_kit::corners::radius(
+        otto_kit::components::titlebar::WindowDecoration::FLOATING_CORNER_RADIUS,
+    ) * draw_scale;
     let rect = layers::skia::Rect::from_xywh(
-        SAFE_AREA,
-        SAFE_AREA,
-        w - SAFE_AREA * 2.0,
-        h - SAFE_AREA * 2.0,
+        safe_area,
+        safe_area,
+        w - safe_area * 2.0,
+        h - safe_area * 2.0,
     );
 
     let rrect = layers::skia::RRect::new_rect_xy(rect, window_corner_radius, window_corner_radius);
     canvas.clip_rrect(rrect, layers::skia::ClipOp::Difference, false);
 
-    // Inner shadow - lighter for active, very light for inactive
+    // Contact line: a tight, faint edge right at the window border.
     let inner_opacity = if is_active { 0.25 } else { 0.08 };
     let mut shadow_paint = layers::skia::Paint::new(
         layers::skia::Color4f::new(0.0, 0.0, 0.0, inner_opacity),
@@ -145,51 +164,92 @@ pub(crate) fn paint_window_shadow(
     );
     shadow_paint.set_mask_filter(layers::skia::MaskFilter::blur(
         layers::skia::BlurStyle::Normal,
-        3.0,
+        1.5 * draw_scale,
         false,
     ));
     canvas.draw_rrect(rrect, &shadow_paint);
 
     // Ambient shadow - no offset, so the top edge and the two top corners
-    // get a falloff of their own. The outer pass below is pushed down to
+    // get a falloff of their own. The drop pass below is pushed down to
     // read as a light from above, which leaves everything above the window
-    // with nothing but the 3px inner line: the corners came out bare
-    // against a bright wallpaper.
-    let ambient_opacity = if is_active { 0.18 } else { 0.07 };
-    shadow_paint.set_mask_filter(layers::skia::MaskFilter::blur(
+    // with nothing but the contact line: the corners came out bare against
+    // a bright wallpaper.
+    let ambient_opacity = if is_active {
+        shadow.ambient_opacity
+    } else {
+        shadow.inactive_ambient_opacity
+    };
+    if let Some(blur) = layers::skia::MaskFilter::blur(
         layers::skia::BlurStyle::Normal,
-        14.0 * draw_scale,
+        shadow.ambient_blur * draw_scale,
         false,
-    ));
-    shadow_paint.set_color4f(
-        layers::skia::Color4f::new(0.0, 0.0, 0.0, ambient_opacity),
-        None,
-    );
-    canvas.draw_rrect(rrect, &shadow_paint);
+    ) {
+        shadow_paint.set_mask_filter(blur);
+        shadow_paint.set_color4f(
+            layers::skia::Color4f::new(0.0, 0.0, 0.0, ambient_opacity.clamp(0.0, 1.0)),
+            None,
+        );
+        canvas.draw_rrect(rrect, &shadow_paint);
+    }
 
-    // Outer shadow - stronger for active, very light for inactive
+    // Drop shadow, pushed down to read as a light from above.
     let rect = layers::skia::Rect::from_xywh(
-        SAFE_AREA,
-        SAFE_AREA + 20.0 * draw_scale,
-        w - SAFE_AREA * 2.0,
-        h - SAFE_AREA * 2.0,
+        safe_area,
+        safe_area + shadow.offset_y * draw_scale,
+        w - safe_area * 2.0,
+        h - safe_area * 2.0,
     );
     let rrect = layers::skia::RRect::new_rect_xy(rect, window_corner_radius, window_corner_radius);
-    shadow_paint.set_mask_filter(layers::skia::MaskFilter::blur(
+    let outer_opacity = if is_active {
+        shadow.opacity
+    } else {
+        shadow.inactive_opacity
+    };
+    if let Some(blur) = layers::skia::MaskFilter::blur(
         layers::skia::BlurStyle::Normal,
-        30.0,
+        shadow.blur * draw_scale,
         false,
-    ));
+    ) {
+        shadow_paint.set_mask_filter(blur);
+        shadow_paint.set_color4f(
+            layers::skia::Color4f::new(0.1, 0.1, 0.1, outer_opacity.clamp(0.0, 1.0)),
+            None,
+        );
+        canvas.draw_rrect(rrect, &shadow_paint);
+    }
 
-    // Active: darker shadow (0.35), Inactive: very light shadow (0.12)
-    let outer_opacity = if is_active { 0.35 } else { 0.12 };
-    shadow_paint.set_color4f(
-        layers::skia::Color4f::new(0.1, 0.1, 0.1, outer_opacity),
-        None,
-    );
-
-    canvas.draw_rrect(rrect, &shadow_paint);
+    // Outline: a crisp hairline just outside the window box, which keeps the
+    // edge readable where the shadow cannot show (a dark wallpaper, another
+    // dark window). One point wide, never thinner than a pixel.
+    if shadow.outline {
+        let opacity = if is_active {
+            shadow.outline_opacity
+        } else {
+            shadow.inactive_outline_opacity
+        };
+        let width = draw_scale.max(1.0);
+        let outset = width / 2.0;
+        let rect = layers::skia::Rect::from_xywh(
+            safe_area - outset,
+            safe_area - outset,
+            w - safe_area * 2.0 + width,
+            h - safe_area * 2.0 + width,
+        );
+        let radius = window_corner_radius + outset;
+        let rrect = layers::skia::RRect::new_rect_xy(rect, radius, radius);
+        let mut outline_paint = layers::skia::Paint::new(
+            layers::skia::Color4f::new(0.0, 0.0, 0.0, opacity.clamp(0.0, 1.0)),
+            None,
+        );
+        outline_paint.set_anti_alias(true);
+        outline_paint.set_style(layers::skia::PaintStyle::Stroke);
+        outline_paint.set_stroke_width(width);
+        canvas.draw_rrect(rrect, &outline_paint);
+    }
 }
+
+/// How much of the configured outline opacity the light scheme draws.
+const LIGHT_OUTLINE_FACTOR: f32 = 0.75;
 
 #[profiling::function]
 pub fn view_window_shadow(
@@ -199,9 +259,22 @@ pub fn view_window_shadow(
     let w = state.w;
     let h = state.h;
     let is_active = state.active;
-    let draw_scale = Config::with(|config| config.screen_scale) as f32;
+    let (draw_scale, mut shadow, light) = Config::with(|config| {
+        (
+            config.screen_scale as f32,
+            config.window_shadow.clone(),
+            matches!(config.theme_scheme, crate::theme::ThemeScheme::Light),
+        )
+    });
+    // A dark line reads stronger against light windows, so the light scheme
+    // draws the outline a little fainter than configured.
+    if light {
+        shadow.outline_opacity *= LIGHT_OUTLINE_FACTOR;
+        shadow.inactive_outline_opacity *= LIGHT_OUTLINE_FACTOR;
+    }
+    let safe_area = shadow_safe_area(&shadow, draw_scale);
     let draw_shadow = move |canvas: &layers::skia::Canvas, w: f32, h: f32| {
-        paint_window_shadow(canvas, w, h, is_active, draw_scale);
+        paint_window_shadow(canvas, w, h, safe_area, is_active, &shadow, draw_scale);
         layers::skia::Rect::from_xywh(0.0, 0.0, w, h)
     };
     LayerTreeBuilder::default()
@@ -223,15 +296,15 @@ pub fn view_window_shadow(
             })
             .position((
                 Point {
-                    x: -SAFE_AREA,
-                    y: -SAFE_AREA,
+                    x: -safe_area,
+                    y: -safe_area,
                 },
                 None,
             ))
             .size((
                 Size {
-                    width: taffy::Dimension::Length(w + SAFE_AREA * 2.0),
-                    height: taffy::Dimension::Length(h + SAFE_AREA * 2.0),
+                    width: taffy::Dimension::Length(w + safe_area * 2.0),
+                    height: taffy::Dimension::Length(h + safe_area * 2.0),
                 },
                 None,
             ))

@@ -235,6 +235,16 @@ keyboard). It must not wait for the window's next commit. A client may ack the
 plane never re-imports on commit, so a bar that waited would keep the look it
 had before.
 
+**Shadow.** The window's shadow is two passes painted in a band outside the
+window box: an ambient pass centred on the window and a drop pass offset
+downwards, both tunable under `[window_shadow]`. Every blur and offset is in
+points and multiplied by the output scale, so the shadow has the same size at
+any scale. The band is as wide as the furthest pass reaches (its offset plus
+three blur sigmas), so the shadow is never cut off at the band's edge. An
+outline (`outline`, on by default) strokes a one-point hairline just
+outside the window box, in the same band, so it hides with the shadow on
+fullscreen and tiled windows.
+
 **Toggling.** The `ToggleDecorations` action flips the mode of every window
 that has negotiated one, and windows that have not are left alone.
 

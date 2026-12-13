@@ -49,6 +49,8 @@ pub struct Config {
     #[serde(default)]
     pub appswitcher: AppSwitcherConfig,
     #[serde(default)]
+    pub window_shadow: WindowShadowConfig,
+    #[serde(default)]
     pub layer_shell: LayerShellConfig,
     #[serde(default)]
     pub power_management: PowerManagementConfig,
@@ -197,6 +199,7 @@ impl Default for Config {
             input: InputConfig::default(),
             dock: DockConfig::default(),
             appswitcher: AppSwitcherConfig::default(),
+            window_shadow: WindowShadowConfig::default(),
             layer_shell: LayerShellConfig::default(),
             power_management: PowerManagementConfig::default(),
             accessibility: AccessibilityConfig::default(),
@@ -1169,6 +1172,56 @@ fn default_appswitcher_follow_cursor() -> bool {
 
 fn default_appswitcher_colorize_icons() -> bool {
     true
+}
+
+/// The drop shadow Otto draws around every window.
+///
+/// The shadow is two soft passes under the window: an ambient one centred on
+/// it, which keeps the top edge and corners in shadow, and a drop one pushed
+/// down to read as a light from above. Distances are in points and scale with
+/// the output; a blur is the Gaussian sigma, so the shadow fades out about
+/// three times that far from the window edge.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowShadowConfig {
+    /// Softness of the drop shadow, as a Gaussian sigma in points.
+    pub blur: f32,
+    /// How far below the window the drop shadow falls, in points.
+    pub offset_y: f32,
+    /// Darkness of the drop shadow under the focused window, 0.0 to 1.0.
+    pub opacity: f32,
+    /// Darkness of the drop shadow under the other windows, 0.0 to 1.0.
+    pub inactive_opacity: f32,
+    /// Softness of the ambient shadow, as a Gaussian sigma in points.
+    pub ambient_blur: f32,
+    /// Darkness of the ambient shadow around the focused window, 0.0 to 1.0.
+    pub ambient_opacity: f32,
+    /// Darkness of the ambient shadow around the other windows, 0.0 to 1.0.
+    pub inactive_ambient_opacity: f32,
+    /// Draw a crisp one-point outline just outside each window, so its edge
+    /// stays readable where the shadow does not show.
+    pub outline: bool,
+    /// Darkness of the outline around the focused window, 0.0 to 1.0.
+    pub outline_opacity: f32,
+    /// Darkness of the outline around the other windows, 0.0 to 1.0.
+    pub inactive_outline_opacity: f32,
+}
+
+impl Default for WindowShadowConfig {
+    fn default() -> Self {
+        Self {
+            blur: 30.0,
+            offset_y: 22.0,
+            opacity: 0.5,
+            inactive_opacity: 0.12,
+            ambient_blur: 14.0,
+            ambient_opacity: 0.18,
+            inactive_ambient_opacity: 0.07,
+            outline: true,
+            outline_opacity: 0.1,
+            inactive_outline_opacity: 0.05,
+        }
+    }
 }
 
 /// Settings that only apply when Otto runs as a greeter host (`otto --login`).

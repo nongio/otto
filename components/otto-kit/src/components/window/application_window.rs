@@ -36,7 +36,8 @@ type CanvasDrawFn = Arc<Mutex<Option<Box<dyn FnMut(&skia_safe::Canvas) + Send>>>
 /// Currently has a toplevel window with a titlebar subsurface.
 /// Content and sidebar subsurfaces will be added incrementally.
 /// Corner radius of the floating frame, in logical points.
-const FRAME_CORNER_RADIUS: f32 = 36.0;
+const FRAME_CORNER_RADIUS: f32 =
+    crate::components::titlebar::WindowDecoration::FLOATING_CORNER_RADIUS;
 
 #[derive(Clone)]
 pub struct ApplicationWindow {
