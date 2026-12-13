@@ -594,7 +594,7 @@ pub fn restart_pill(canvas: &Canvas, x: f32, cy: f32) {
 pub fn warning_pill(canvas: &Canvas, x: f32, cy: f32, text: &str) {
     let style = styles::CAPTION_2;
     let amber = Color::from_argb(0xE0, 0xB2, 0x6A, 0x00);
-    let width = style.font().measure_str(text, None).0 + WARNING_ICON + 5.0 + 14.0;
+    let width = style.font().measure_str(text, None).0 + WARNING_PILL_EXTRA;
     let rect = Rect::from_xywh(x, cy - 9.0, width, 18.0);
     canvas.draw_rrect(
         RRect::new_rect_xy(rect, 9.0, 9.0),
@@ -624,6 +624,10 @@ pub fn warning_pill(canvas: &Canvas, x: f32, cy: f32, text: &str) {
 
 /// The warning sign's size, in points.
 const WARNING_ICON: f32 = 11.0;
+
+/// What a warning pill adds to its text's width: padding, the sign and the
+/// gap after it.
+pub const WARNING_PILL_EXTRA: f32 = 7.0 + WARNING_ICON + 5.0 + 7.0;
 
 /// Hairline between rows, inset from the leading edge like a grouped list.
 pub fn separator(canvas: &Canvas, x0: f32, x1: f32, y: f32, theme: &Theme) {

@@ -65,7 +65,12 @@ impl DictationKey {
                 self.held = true;
                 Step::Toggle
             }
-            KeyState::Pressed => Step::Pass,
+            // A new press starts over: a release lost before (a VT switch, a
+            // focus change) must not swallow this press's release.
+            KeyState::Pressed => {
+                self.held = false;
+                Step::Pass
+            }
             // A release follows its press, whatever changed in between: a
             // press xkb saw needs its release, and one it didn't must not
             // reach it.
@@ -76,6 +81,14 @@ impl DictationKey {
             KeyState::Released => Step::Pass,
         }
     }
+}
+
+/// Whether Ctrl, Alt, Shift or Logo is held.
+fn keyboard_modifiers<B: Backend>(state: &Otto<B>) -> bool {
+    state.seat.get_keyboard().is_some_and(|keyboard| {
+        let held = keyboard.modifier_state();
+        held.ctrl || held.alt || held.shift || held.logo
+    })
 }
 
 /// The lights to show: `keyboard`'s own, with Caps Lock showing whether
@@ -123,7 +136,11 @@ impl<B: Backend> Otto<B> {
         if keycode.raw() != CAPS_LOCK_KEY {
             return None;
         }
-        let takes = matches!(state, KeyState::Pressed) && self.caps_lock_is_dictation_key();
+        // Caps Lock with a modifier held is a combination an option such as
+        // `grp:alt_caps_toggle` gives its own job; it goes on to xkb.
+        let modifiers = keyboard_modifiers(self);
+        let takes =
+            matches!(state, KeyState::Pressed) && !modifiers && self.caps_lock_is_dictation_key();
         if takes {
             self.unlock_capitals();
         }
@@ -285,6 +302,15 @@ mod tests {
         let mut key = DictationKey::default();
         assert_eq!(key.step(true, KeyState::Pressed), Step::Toggle);
         assert_eq!(key.step(true, KeyState::Released), Step::Swallow);
+    }
+
+    #[test]
+    fn a_lost_release_does_not_swallow_the_next_presses_release() {
+        let mut key = DictationKey::default();
+        assert_eq!(key.step(true, KeyState::Pressed), Step::Toggle);
+        // The release never arrives; the next press goes to xkb.
+        assert_eq!(key.step(false, KeyState::Pressed), Step::Pass);
+        assert_eq!(key.step(false, KeyState::Released), Step::Pass);
     }
 
     #[test]

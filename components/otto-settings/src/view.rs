@@ -2954,7 +2954,11 @@ impl Settings {
                 );
                 if row.warning {
                     // The pill's icon and padding come out of the room.
-                    let detail = Self::crop(detail, styles::CAPTION_2, detail_room - 30.0);
+                    let detail = Self::crop(
+                        detail,
+                        styles::CAPTION_2,
+                        detail_room - widgets::WARNING_PILL_EXTRA,
+                    );
                     widgets::warning_pill(canvas, label_x, cy + 9.0, &detail);
                 } else {
                     let detail = Self::crop(detail, styles::SUBHEADLINE, detail_room);

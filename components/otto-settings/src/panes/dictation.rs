@@ -48,12 +48,17 @@ const AUTOSTART_ID: &str = "dictation.autostart";
 const CAPS_LOCK_ID: &str = "input.caps_lock_dictation";
 /// The keyboard options, which may already give Caps Lock another job.
 const XKB_OPTIONS_ID: &str = "input.xkb_options";
-/// `caps:` options that change how Caps Lock locks but leave it Caps Lock.
-const KEEPS_CAPS_LOCK: [&str; 4] = [
+/// Options that leave Caps Lock as Caps Lock on its own: `caps:` ones that
+/// change how it locks, and the layout switches that need a modifier held.
+const KEEPS_CAPS_LOCK: [&str; 8] = [
+    "caps:capslock",
     "caps:internal",
     "caps:internal_nocancel",
     "caps:shift",
     "caps:shift_nocancel",
+    "grp:alt_caps_toggle",
+    "grp:shift_caps_toggle",
+    "grp:ctrl_caps_toggle",
 ];
 /// What a model's row id starts with; the model's id follows.
 const MODEL_ROW: &str = "dictation.models.";
