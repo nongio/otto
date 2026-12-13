@@ -681,6 +681,7 @@ fn caps_lock_row() -> Row {
     )
     .id(CAPS_LOCK_ID)
     .detail(detail)
+    .warning(remapped)
 }
 
 /// A row this pane routes to itself, bound to one of its identifiers without

@@ -98,6 +98,9 @@ pub struct Row {
     /// "−": the Privacy pane's rows forget an answer or reset one, which a
     /// minus sign does not tell apart. `None` keeps the "−".
     pub remove_label: Option<Cow<'static, str>>,
+    /// The detail line is a warning, drawn as an amber pill with a warning
+    /// sign instead of plain text.
+    pub warning: bool,
 }
 
 impl Row {
@@ -111,7 +114,14 @@ impl Row {
             inactive: false,
             removable: false,
             remove_label: None,
+            warning: false,
         }
+    }
+
+    /// Draw the detail line as a warning pill. See [`Row::warning`].
+    pub(crate) fn warning(mut self, warning: bool) -> Self {
+        self.warning = warning;
+        self
     }
 
     /// Give the row a "−" button that removes it. See [`Row::removable`].
