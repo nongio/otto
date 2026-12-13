@@ -435,6 +435,9 @@ impl HeadlessHandle {
     pub fn toggle_expose(&self) {
         self.with_state(|state| {
             let current = state.workspaces.get_show_all();
+            if !current {
+                state.canvas_enter_expose();
+            }
             state.workspaces.expose_set_visible(!current);
         });
     }
@@ -610,6 +613,40 @@ impl HeadlessHandle {
                 key_state,
                 smithay::backend::input::InputTime::from_millis(0),
             );
+        });
+    }
+
+    /// Press or release the key with evdev code `code` as [`Self::key`]
+    /// does, then run what Otto made of it, as the backends' keyboard
+    /// dispatchers do.
+    pub fn key_dispatched(&self, code: u32, pressed: bool) {
+        self.with_state(move |state| {
+            let key_state = if pressed {
+                smithay::backend::input::KeyState::Pressed
+            } else {
+                smithay::backend::input::KeyState::Released
+            };
+            let action = state.keycode_to_action(
+                (code + 8).into(),
+                key_state,
+                smithay::backend::input::InputTime::from_millis(0),
+            );
+            let _ = state.dispatch_key_action(action);
+        });
+    }
+
+    /// Scroll vertically by `amount` (logical pixels, finger source) at the
+    /// current pointer position, delivered to the pointer's focus.
+    pub fn pointer_scroll(&self, amount: f64) {
+        self.with_state(move |state| {
+            use smithay::backend::input::{Axis, AxisSource};
+            use smithay::input::pointer::AxisFrame;
+            let frame = AxisFrame::new(smithay::backend::input::InputTime::from_millis(0))
+                .source(AxisSource::Finger)
+                .value(Axis::Vertical, amount);
+            let pointer = state.pointer.clone();
+            pointer.axis(state, frame);
+            pointer.frame(state);
         });
     }
 

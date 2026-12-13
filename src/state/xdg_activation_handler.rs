@@ -65,7 +65,7 @@ impl<BackendData: Backend> XdgActivationHandler for Otto<BackendData> {
         surface: WlSurface,
     ) {
         if token_data.timestamp.elapsed().as_secs() < 10 {
-            self.activate_window(&surface.id());
+            self.activate_window_on_request(&surface.id());
         }
     }
 }

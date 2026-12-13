@@ -147,14 +147,14 @@ overlay_plane_{output}
 
 - Every output gets a `canvas_plane` in its overlay plane, above the
   layer-shell chrome and the dock and right below the workspace selector,
-  the OSD and the popups. The selector only shows in exposé, where the
-  canvas has faded out. The single
+  the OSD and the popups. In exposé the column keeps below the selector
+  strip, so the two never meet. The single
   `canvas_column` is re-parented into the plane of the output under the
   pointer when the canvas comes on screen.
-- Exposé fades every `canvas_plane` together with `layer_shell_overlay`,
-  following the exposé gesture and its transition. The canvas stays open
-  underneath; `canvas_suspended()` keeps it out of pointer, keyboard and edge
-  swipe handling until exposé closes and it fades back in.
+- In exposé the column is drawn at the right of its output; see
+  [Exposé](#exposé). `canvas_suspended()` keeps it out of Escape, edge
+  swipe and `show` while exposé is up; `canvas_takes_pointer()` lets the
+  pointer reach it once exposé has settled open.
 - `CanvasState::items` is kept sorted by `(order, seq)`, `seq` being a
   creation counter; `canvas_relayout` stacks the slots in that order, so
   `set_order` re-sorts and lays out again at once.
@@ -305,11 +305,110 @@ rather than from the hidden position a bleed past it.
   `canvas_surface_under`, so an item's `wl_data_device` gets `enter`/`drop`
   like any other surface.
 
+## Exposé
+
+The canvas is part of exposé while it has items. The split follows what
+each side knows: `Workspaces` has exposé's progress and its animations, the
+canvas has its geometry, phase and items.
+
+- Heights. `canvas_geometry_on` gives the desktop rect (usable area less
+  the margin) and `expose_top_px`, a margin below
+  `Workspaces::expose_selector_bottom_px` (`EXPOSE_SELECTOR_HEIGHT`, the
+  line exposé lays its grid out from), or the desktop top if lower; the
+  bottom is shared. `CanvasState::expose_height` says which height the
+  items share (`canvas_available_height`): it goes up in
+  `canvas_enter_expose`, which runs at the gesture's start and the toggle,
+  and down in `canvas_leave_expose` once exposé has closed and landed, a
+  gesture that turned back included; each flip runs `canvas_relayout`, so
+  version 5 items get one `max_height` each way.
+- `src/workspaces/expose_column.rs` holds the geometry as pure functions,
+  unit tested: `ColumnFrame` (left edge at rest and shown, top at rest and
+  in exposé, the shared bottom, width, in output-local physical pixels) and
+  `ColumnRect` (the column layer's position and size, bleed included).
+  `rect_at(progress)` interpolates the left edge from rest to shown and the
+  top from rest to exposé, keeping the bottom. A shown canvas rests at the
+  desktop top, so it only shortens from above; a hidden one rests at the
+  exposé top, so it slides in at its exposé size.
+- Content during the transition: the items' slots hang from the top of the
+  column (`canvas_relayout` stacks them from the bleed down) and the column
+  clips its children, so as the top edge moves the items move with it and
+  the column cuts off whatever reaches past the bottom. The clients
+  re-layout once, at the start; until a client commits the new height its
+  old buffer is clipped rather than squeezed or jumped.
+- `Workspaces::expose_column` holds an `ExposeColumn` (output name, column
+  layer, frame) while exposé has the column. `expose_show_all_layout_for`
+  narrows the grid's `LayoutRect` on that output to
+  `ColumnFrame::grid_right_px`, the margin left of the column; the rect is
+  part of the layout hash, so the grid is rebuilt when the column comes or
+  goes. `expose_show_all_apply`, for the current workspace, sets the
+  column's frame at the same `delta` the previews use: pushed as
+  `change_position` and `change_size` into the previews' animation when
+  there is one (release, keyboard toggle, re-layout), set directly during the
+  gesture. Nothing runs on a timer.
+- The canvas side is `Phase::Expose { rest_shown }`.
+  `canvas_enter_expose` is called at every exposé open site (the
+  `ExposeShowAll` action, the gesture start, the headless toggle) before the
+  grid is laid out: a hidden canvas comes on screen through
+  `canvas_bring_on_screen` (items get `shown`) past the right edge, the
+  column is put at rest, the frame is published (`canvas_publish_expose_column`)
+  and `place_expose_column` places it at the current progress.
+  `canvas_frame_presented` calls `canvas_follow_expose` every frame: once
+  exposé is neither open nor transitioning it calls `canvas_leave_expose`,
+  which either settles `Shown` or runs `canvas_finish_close` (`hidden`,
+  plane hidden). It also joins an exposé that opened through some other
+  path.
+- Input. `canvas_takes_pointer` is true in `Phase::Expose` only while
+  exposé is open and not transitioning. `surface_under` asks
+  `canvas_expose_column_contains` before the window selector: over the
+  column it returns `canvas_surface_under` (an item, or nothing between
+  items), so the selector never sees the pointer there and the previews
+  keep it everywhere else. `canvas_column_rect` and `canvas_surface_under`
+  read where the column and its slots are drawn (`render_position`), so a
+  column sliding in is hit where it is. `canvas_pointer_button` treats a settled exposé like a shown
+  canvas: a press on an item gives it the keyboard unless it is `never`
+  (`CanvasButton::Item`), a press between items is swallowed, a press off
+  the column passes to exposé and arms no hide-on-release. Exposé stays
+  open; it gives the keyboard to a window when it closes, which takes it
+  from the item.
+- Keyboard. Opening exposé clears the keyboard (`enter_expose_focus`)
+  unless a canvas item has it, and `canvas_enter_expose` then runs
+  `canvas_focus_on_show`, so an `on_show` item (the Agents panel) has the
+  keyboard in exposé as it does on the desktop and typing reaches it
+  without a click. Exposé intercepts no keys but Escape: `keyboard_key_to_action`
+  turns it into `ExposeShowAll` (which closes) while `get_show_all()`,
+  ahead of the canvas's own Escape. Every other key goes to the keyboard
+  focus, an item included. A keyboard-exclusive layer surface takes every
+  key (`modal_keyboard_layer`), which is why it must not stay mapped under
+  exposé; see the next point.
+- Leaving exposé for what the canvas sets off. The canvas's client acts in
+  other processes (it starts the launcher for the Ask UI, the launcher
+  activates the terminal for Ctrl+O), so exposé reacts to what reaches
+  Otto, for any client: `maybe_grant_initial_layer_focus` calls
+  `close_expose_for_modal_layer` before giving a top or overlay
+  `Exclusive` layer surface the keyboard, and the foreign toplevel
+  `activate` request and xdg-activation's `request_activation` go through
+  `activate_window_on_request`, which closes exposé onto that window. Both
+  use `close_expose_onto` in `src/state/app_management.rs`, the body of
+  `close_expose_show_all_and_focus_top` with the keyboard target as a
+  parameter (`ExposeExit`).
+- `canvas_hide` (a `dismiss`, a drag ending) in exposé only clears
+  `rest_shown`; `canvas_show`, the gesture and a client's `show` are ignored.
+  An item created while exposé is up enters it at once and re-lays the grid
+  out; the last item going clears `expose_column` in `canvas_finish_close`
+  and re-lays it out too.
+- Sampling: the column is never scaled, so it needs nothing from
+  `apply_preview_sampling`. While exposé is up the downscaled flag makes
+  item commits record with Catmull-Rom, which at 1:1 reproduces the source.
+- Planes and blur: the column stays in the overlay plane, which exposé keeps
+  up anyway. While in exposé the canvas counts as on screen, so the overlay
+  plane is pushed, direct scanout is refused and the backdrop interest is
+  the whole output, as when it is shown.
+
 ## Frame callbacks
 
 Canvas items are in no space and no layer map, so `post_repaint` never sees
 them. `canvas_frame_presented` sends their frame callbacks while the canvas is
-on screen on that output, and nothing while it is hidden. The preferred
+on screen on that output, exposé included, and nothing while it is hidden. The preferred
 fractional scale is set when an item is created and whenever the canvas comes
 on screen.
 
@@ -417,6 +516,28 @@ with nothing typed spawns `otto-launcher --ask`. Each is reaped on a thread and 
   resting at the right edge opens it passive, managers get the mime types,
   `drag_started` and `drag_ended`, a drop elsewhere hides it again, and a
   drop on an item keeps it.
+  In exposé (`expose_shows_the_canvas_column_beside_the_grid`,
+  `the_canvas_takes_the_pointer_in_expose`): with an item, the column is
+  drawn at scale 1 below the selector strip, the preview grid stops short
+  of it where it otherwise reaches under it, and a hidden canvas is told
+  `shown` and then `hidden` around exposé; an open canvas keeps its x,
+  starts below the strip in exposé with its bottom unchanged, its item is
+  sent the shorter `max_height` there and the desktop one back after, and
+  the column is back at its desktop rect; with the item gone the grid is
+  laid out as before. Once exposé has settled,
+  pointer enter (at the item's own coordinates), motion, scroll and a press
+  reach the item, the press gives it the keyboard and exposé stays open,
+  keys reach the item, no preview is hovered over the column, moving onto
+  a preview sends the item `leave`, and Escape closes exposé without
+  reaching the item. `what_the_canvas_opens_closes_expose`: hover and
+  scroll leave exposé open; an exclusive overlay layer surface mapping
+  closes it and keeps the keyboard; `activate` on a foreign toplevel closes
+  it onto that window. `an_on_show_item_keeps_the_keyboard_in_expose` and
+  `an_on_show_item_brought_in_by_expose_takes_the_keyboard`: with the
+  Agents panel's `on_show` mode and exposé opened by the swipe, the item
+  has the keyboard without a click, a key reaches it, and Escape still
+  closes exposé onto the window.
+- `cargo test --lib expose_column`: the column's frames in exposé.
 - `cargo test --lib otto_canvas`: also the drag decisions in `drag.rs`, and
   the height shares in `allot.rs` (content that fits, even splits over
   several rounds, fixed items, the minimum, tiny columns).

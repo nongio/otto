@@ -95,8 +95,9 @@ one swipe away and out of the way the rest of the time.
 - The height items share is the column's on the output it is on, or would
   open on (under the pointer, else the primary output): the usable area
   (below the top bar, above a dock that does not autohide) less the margin
-  above and below, in whole logical points. The gaps between items that
-  show are taken off first.
+  above and below, in whole logical points; in exposé, from a margin below
+  the workspace selector strip instead (see Exposé). The gaps between items
+  that show are taken off first.
 - An item bound at version 5 that has sent `set_content_height` asks for its
   content height. Every other item, including one at version 5 that has not
   said yet, counts as fixed at the height of its buffer (zero, and no gap,
@@ -152,7 +153,7 @@ one swipe away and out of the way the rest of the time.
   first frame of a swipe or a toggle), and `hidden` only once it has finished
   sliding fully off screen.
 - Frame callbacks are sent to items only while some part of the canvas may be
-  on screen.
+  on screen, exposé included.
 
 ### Gesture
 
@@ -170,9 +171,9 @@ one swipe away and out of the way the rest of the time.
 - The canvas sits above every window, fullscreen ones included, the
   layer-shell chrome and the dock, and below the workspace selector, popups,
   the app switcher and the lock screen.
-- Entering exposé fades the canvas out with the overlay layer; leaving it
-  fades the canvas back in. While exposé is up the canvas stays open but takes
-  no pointer, keyboard (Escape) or edge swipe input.
+- While exposé is up the canvas is part of it (see Exposé). It takes no
+  Escape, edge swipe or `show` then; once exposé has settled open, pointer
+  input over the column is the canvas's.
 - Pointer events over an item go to that item. Hovering beside the canvas
   still reaches the windows there.
 - A press on an item gives it the keyboard, unless the item set `never`.
@@ -200,6 +201,72 @@ one swipe away and out of the way the rest of the time.
   item under the pointer.
 - The `CanvasToggle` action shows or hides the canvas. It is not bound by
   default.
+
+### Exposé
+
+- While exposé is up and the canvas has at least one item, the canvas shows
+  as a column at the right edge of the output it is on, or the one it would
+  open on (under the pointer, else the primary output). Its right edge, width
+  and bottom are an open canvas's; its top is `margin` points below where
+  the workspace selector strip ends (or the desktop top, if that is lower),
+  so the column is shorter than on the desktop. It is never scaled.
+- The items share that shorter height (see Sharing the height). They are
+  told it once, when exposé starts opening (the gesture's first frame, or
+  the toggle), and told the desktop height again once exposé has finished
+  closing, including after a gesture that turns back and settles closed.
+- The window grid on that output stops the canvas margin short of the
+  column, so no preview overlaps it. Other outputs, and every output while
+  the canvas has no items, lay out as without a canvas.
+- The column is the canvas, not a new layout: the items keep their order,
+  stacking and spacing.
+- Everything follows exposé's progress, 1:1 with the fingers during the
+  gesture and reversible mid-gesture. On release, and for the keyboard
+  toggle, the column moves in the same animation as the window previews, so
+  the scene lands together.
+  - An open canvas does not move sideways: its top edge goes from the
+    desktop top to the exposé top and its bottom stays. The items hang
+    from the top edge and move down with it, and whatever reaches past the
+    bottom is clipped by the column until the client has drawn at the new
+    height, so nothing jumps when the item's buffer changes.
+  - A hidden canvas comes in from past the right edge of the output at its
+    exposé size, ending at the same place.
+- Leaving exposé takes the canvas back along the same path, following the
+  closing gesture: an open canvas is open again, a hidden one goes back out
+  past the edge.
+- Once exposé has settled open (not during the gesture or its animation),
+  pointer input over the column is the canvas's, as on the desktop: hover
+  (enter, motion, leave), scroll and presses reach the item under the
+  pointer at its own surface coordinates. A press on an item gives it the
+  keyboard as it would on the desktop (not for a `never` item) and exposé
+  stays open; the keyboard goes back to a window when exposé closes on one.
+  A press on the column between items is taken and goes nowhere.
+- Exposé shows the canvas, so an item that takes the keyboard on show has
+  it in exposé as on the desktop: opening exposé leaves an item that has
+  the keyboard with it, and a canvas exposé brings in gives it to its
+  first `on_show` item. Keys go to whatever has the keyboard, a canvas
+  item included, while exposé is up. Exposé keeps Escape, which closes it (the item never sees
+  it); Otto's shortcuts work as anywhere else.
+- Exposé closes, with its usual animation, when something the user is going
+  to use comes up, whoever set it off (an item's click or key, a launcher,
+  the bar): a layer surface on the top or overlay layer that takes the
+  keyboard exclusively (the Ask UI) is given the keyboard, or a window is
+  activated on a client's request (xdg-activation, or `activate` on a
+  foreign toplevel, as a session taken to its terminal is). The surface or
+  window has the keyboard after. Hovering, scrolling and clicks that set
+  nothing off leave exposé open.
+- Exposé's window previews never get the pointer over the column, and the
+  column never gets it over the grid. Hit-testing uses the column's frame
+  as it is drawn at that moment.
+- While exposé moves, the column takes no input: presses go to exposé.
+- Items are told `shown` when exposé brings a hidden canvas in (the start of
+  the gesture or the toggle) and `hidden` once exposé has closed and the
+  canvas is back out. They get frame callbacks while they are in exposé, so
+  they redraw for hover and scrolling there.
+- An item added while exposé is up brings the column in at once, and the
+  grid makes room; the last item going takes the column away and the grid
+  takes the room back.
+- `dismiss` while exposé is up makes the canvas go out when exposé closes,
+  rather than at once.
 
 ### Drag and drop
 
@@ -357,6 +424,39 @@ are read the next time the column is laid out.
   may still want the drop (the stash starts one); it cannot add an item for
   it unless it knows a drag is on. The mime types let it add one only for
   what it can take.
+- **The canvas joins exposé where it is.** Exposé is the overview of
+  everything on screen, and the canvas is one swipe away from it; fading it
+  out hid what it holds exactly when the user asked to see everything. The
+  column is narrow and fits beside the grid, so it keeps its width and stays
+  usable rather than becoming one more thumbnail. It gives up only the top
+  the selector strip needs, and the items are laid out again for that
+  rather than scaled, so text stays at its size. A hidden canvas joins as
+  well, sliding in from the edge it lives past.
+- **One layout per exposé, a frame per frame.** Clients cannot lay out
+  again on every frame of a gesture, so they get the exposé height once
+  as it starts and the desktop height once it has closed, while the
+  compositor moves the column's top edge with the gesture. Items hang from
+  that edge and the column clips them, so the frame moves smoothly and the
+  content changes size at one moment, at the start, when there is least
+  to see.
+- **The canvas is interactive in exposé, and exposé stays open.** Panels
+  are glanceable and often a click away from what the user came for;
+  closing exposé on every press would make the overview a dead end for
+  them. Input waits for exposé to settle so a swipe in progress never lands
+  on an item. A press gives the keyboard as it does on the desktop, because
+  a panel that takes text should take it where it is shown; exposé closing
+  on a window hands the keyboard to that window as usual.
+- **Exposé gets out of the way of what the user opened.** A click on an
+  item can open the Ask UI, and a key can take a session to its terminal;
+  both happen in other clients, so the canvas cannot tell exposé. What Otto
+  sees is a keyboard-exclusive panel being given the keyboard, or a window
+  activated on request. Both need a user action behind them and both mean
+  the user is going there, so exposé closes for them whatever started them,
+  rather than for the launcher by name. A panel that takes the keyboard
+  only on demand, or a window that merely maps, leaves exposé open.
+- **`shown` and frame callbacks in exposé.** The items are on screen there, so
+  they are told so and paced like any visible surface; a client that stopped
+  drawing on `hidden` would otherwise show a stale picture in the overview.
 - **`show` is ignored while locked or in exposé.** A lock hides the desktop
   for a reason, and exposé owns the screen; queueing the request would slide
   the canvas in over whatever the user unlocks or picks, long after the news.
