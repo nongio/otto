@@ -589,6 +589,16 @@ impl<BackendData: Backend> Otto<BackendData> {
                 }
             }
         }
+        // The side canvas column beside the exposé grid, once exposé has
+        // settled open. Between its items the pointer is on nothing, so the
+        // window previews never have it over the column.
+        if self.workspaces.get_show_all()
+            && !self.workspaces.is_window_selector_dragging()
+            && self.canvas_expose_column_contains(pos)
+        {
+            return self.canvas_surface_under(pos);
+        }
+
         // Window selector check — use the selector of the output under the
         // cursor (each output has its own expose grid showing its own
         // current workspace).

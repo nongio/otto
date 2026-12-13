@@ -533,6 +533,9 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
         // items has the keyboard (the item then decides what Escape means)
         // or a client showed it and the app kept the keyboard.
         let canvas_owns_escape = self.canvas_owns_escape();
+        // Exposé keeps Escape, which closes it, even while a side canvas
+        // item it shows has the keyboard; every other key goes to the focus.
+        let expose_owns_escape = self.workspaces.get_show_all();
 
         // Assistive technologies are offered the key before anything else in
         // the session sees it. Cloned out of `self` because `keyboard.input`
@@ -620,6 +623,14 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
                 {
                     suppressed_keys.push(keysym);
                     return FilterResult::Intercept(KeyAction::TilingDragCancel);
+                }
+
+                if expose_owns_escape
+                    && matches!(state, KeyState::Pressed)
+                    && keysym == Keysym::Escape
+                {
+                    suppressed_keys.push(keysym);
+                    return FilterResult::Intercept(KeyAction::ExposeShowAll);
                 }
 
                 if canvas_owns_escape

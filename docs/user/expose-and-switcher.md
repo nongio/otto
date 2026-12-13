@@ -46,6 +46,15 @@ Minimized windows are not shown.
 Previews are **live**, not screenshots. A playing video keeps playing in its
 preview.
 
+### The side canvas
+
+When there is something in the [side canvas](side-canvas.md), it shows at
+the right of the screen, a little shorter to leave room for the row of
+workspaces, and the grid leaves room for it.
+Its panels work as usual there: hover, scroll, click and type into them
+without leaving exposé. When a panel opens something, such as a session in
+Ask or in its terminal, exposé closes so you can see it.
+
 ### Desktop widgets
 
 Widgets that live on the desktop (anything on the layer-shell *bottom* layer,

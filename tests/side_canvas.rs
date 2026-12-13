@@ -10,8 +10,8 @@ mod headless_tests {
     use serial_test::serial;
     use std::time::Duration;
     use wayland_client::protocol::{
-        wl_buffer, wl_compositor, wl_keyboard, wl_registry, wl_seat, wl_shm, wl_shm_pool,
-        wl_surface,
+        wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
+        wl_shm_pool, wl_surface,
     };
     use wayland_client::{delegate_noop, Connection, Dispatch, EventQueue, Proxy, QueueHandle};
 
@@ -52,6 +52,18 @@ mod headless_tests {
         Leave,
     }
 
+    /// What the pointer was told, over this client's surfaces.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Pointer {
+        /// Entered at this surface-local point.
+        Enter(f64, f64),
+        /// Moved to this surface-local point.
+        Motion(f64, f64),
+        Leave,
+        Button,
+        Scroll,
+    }
+
     #[derive(Default)]
     struct Client {
         compositor: Option<wl_compositor::WlCompositor>,
@@ -60,6 +72,9 @@ mod headless_tests {
         shm: Option<wl_shm::WlShm>,
         events: Vec<Seen>,
         keyboard: Vec<Keyboard>,
+        /// Keys pressed while an item had the keyboard, as evdev codes.
+        keys: Vec<u32>,
+        pointer: Vec<Pointer>,
         drags: Vec<Drag>,
         /// The version to bind the canvas manager at; 4 when unset.
         canvas_version: Option<u32>,
@@ -138,8 +153,42 @@ mod headless_tests {
             match event {
                 wl_keyboard::Event::Enter { .. } => state.keyboard.push(Keyboard::Enter),
                 wl_keyboard::Event::Leave { .. } => state.keyboard.push(Keyboard::Leave),
+                wl_keyboard::Event::Key {
+                    key,
+                    state: wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed),
+                    ..
+                } => state.keys.push(key),
                 _ => {}
             }
+        }
+    }
+
+    impl Dispatch<wl_pointer::WlPointer, ()> for Client {
+        fn event(
+            state: &mut Self,
+            _: &wl_pointer::WlPointer,
+            event: wl_pointer::Event,
+            _: &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            let seen = match event {
+                wl_pointer::Event::Enter {
+                    surface_x,
+                    surface_y,
+                    ..
+                } => Pointer::Enter(surface_x, surface_y),
+                wl_pointer::Event::Motion {
+                    surface_x,
+                    surface_y,
+                    ..
+                } => Pointer::Motion(surface_x, surface_y),
+                wl_pointer::Event::Leave { .. } => Pointer::Leave,
+                wl_pointer::Event::Button { .. } => Pointer::Button,
+                wl_pointer::Event::Axis { .. } => Pointer::Scroll,
+                _ => return,
+            };
+            state.pointer.push(seen);
         }
     }
 
@@ -199,6 +248,16 @@ mod headless_tests {
             std::mem::take(&mut self.client.keyboard)
         }
 
+        /// The keys pressed on the client's surfaces since the last call.
+        fn take_keys(&mut self) -> Vec<u32> {
+            std::mem::take(&mut self.client.keys)
+        }
+
+        /// What the pointer was told since the last call.
+        fn take_pointer(&mut self) -> Vec<Pointer> {
+            std::mem::take(&mut self.client.pointer)
+        }
+
         /// Another item from the same client, below the first.
         fn add_item(&mut self) -> (otto_canvas_item_v1::OttoCanvasItemV1, wl_surface::WlSurface) {
             let qh = self.queue.handle();
@@ -256,10 +315,11 @@ mod headless_tests {
             .manager
             .clone()
             .expect("the compositor offers otto_canvas_manager_v1");
-        // The keyboard only reports focus on this client's surfaces, so it
-        // hears about the item and nothing else.
+        // The keyboard and the pointer only report on this client's
+        // surfaces, so they hear about the item and nothing else.
         if let Some(seat) = client.seat.as_ref() {
             seat.get_keyboard(&qh, ());
+            seat.get_pointer(&qh, ());
         }
         let surface = compositor.create_surface(&qh, ());
         let item = manager.get_canvas_item(&surface, &qh, ());
@@ -881,6 +941,625 @@ mod headless_tests {
         handle.with_state(|state| state.canvas_toggle());
         assert!(!handle.query(|state| state.canvas_available()));
         assert!(!handle.query(|state| state.canvas_on_screen()));
+        handle.stop();
+    }
+
+    // ── Exposé ───────────────────────────────────────────────────────────
+
+    /// The first node keyed `key` in the scene, depth first.
+    fn find_node<'a>(
+        nodes: &'a [layers::engine::scene::SceneNodeSnapshot],
+        key: &str,
+    ) -> Option<&'a layers::engine::scene::SceneNodeSnapshot> {
+        nodes.iter().find_map(|node| {
+            if node.key == key {
+                Some(node)
+            } else {
+                find_node(&node.children, key)
+            }
+        })
+    }
+
+    /// The canvas item's slot as drawn, `(x, y, width, height)` in output
+    /// physical pixels, and the column's zoom: drawn width over laid-out
+    /// width.
+    fn drawn_slot(handle: &HeadlessHandle) -> ((f32, f32, f32, f32), f32) {
+        let snapshot = handle.scene_snapshot();
+        let column =
+            find_node(&snapshot.nodes, "canvas_column").expect("the column is in the scene");
+        let slot = find_node(&column.children, "canvas_slot").expect("the item has a slot");
+        let b = &slot.global_bounds;
+        let zoom = column.global_bounds.width / column.render_layer.bounds.width();
+        ((b.x, b.y, b.width, b.height), zoom)
+    }
+
+    /// The right edge of the rightmost exposé preview, in physical pixels.
+    fn grid_right(handle: &HeadlessHandle) -> f32 {
+        handle
+            .expose_window_rects()
+            .iter()
+            .map(|(_, x, _, w, _)| x + w)
+            .fold(f32::MIN, f32::max)
+    }
+
+    /// Open exposé and wait until it has landed.
+    fn open_expose(handle: &HeadlessHandle) {
+        handle.toggle_expose();
+        handle.settle(400);
+        assert!(handle.is_expose_active());
+    }
+
+    /// Close exposé and wait until its animation has landed and the canvas
+    /// has followed.
+    fn close_expose(handle: &HeadlessHandle) {
+        handle.toggle_expose();
+        handle.settle(400);
+        handle.wait(Duration::from_millis(50));
+        handle.settle(20);
+        assert!(!handle.is_expose_active());
+    }
+
+    /// A window wide enough that exposé's grid reaches the right of the
+    /// output unless something keeps it out.
+    fn wide_window(handle: &HeadlessHandle) -> (otto_kit::testing::TestClient, impl Sized) {
+        let mut windows =
+            otto_kit::testing::TestClient::connect(&handle.socket_name).expect("connect");
+        let window = windows.create_toplevel("canvas-expose-window", 1900, 300);
+        handle.wait(Duration::from_millis(100));
+        let _ = windows.roundtrip();
+        window.lock().unwrap().commit_frame();
+        let _ = windows.roundtrip();
+        handle.settle(300);
+        (windows, window)
+    }
+
+    /// The output's scale and width in physical pixels.
+    fn output_metrics(handle: &HeadlessHandle) -> (f32, f32) {
+        handle.query(|state| {
+            let output = state
+                .workspaces
+                .outputs()
+                .next()
+                .cloned()
+                .expect("an output");
+            (
+                output.current_scale().fractional_scale() as f32,
+                output.current_mode().expect("a mode").size.w as f32,
+            )
+        })
+    }
+
+    /// With an item in it, the canvas shows in exposé as a column at its
+    /// real size at the right of the output, below the workspace selector,
+    /// the window grid stops short of it, and leaving exposé puts the
+    /// hidden canvas back out. An open canvas keeps its place across the
+    /// output. With no item the grid is laid out as if there were no
+    /// canvas.
+    #[test]
+    #[serial]
+    fn expose_shows_the_canvas_column_beside_the_grid() {
+        let handle = HeadlessHandle::start(HeadlessConfig::default());
+        let _window = wide_window(&handle);
+
+        // No canvas item: exposé is as it always was.
+        open_expose(&handle);
+        let alone = handle.expose_window_rects();
+        assert_eq!(alone.len(), 1, "the window has a preview");
+        assert!(!handle.query(|state| state.canvas_in_expose()));
+        close_expose(&handle);
+
+        let mut placed = place_item_at(&handle.socket_name, 5);
+        let width = configured_width(&handle);
+        placed.attach_buffer(i32::try_from(width).expect("a width"), 200);
+        placed.take();
+
+        let desktop_max = placed
+            .max_height(&placed.item)
+            .expect("a version 5 item is told its share");
+        open_expose(&handle);
+        placed.roundtrip();
+        let seen = placed.take();
+        assert!(
+            seen.contains(&Seen::Shown),
+            "the item is told it is seen once exposé brings it in"
+        );
+        let expose_max = placed
+            .max_height(&placed.item)
+            .expect("the item keeps a share");
+        assert!(
+            expose_max < desktop_max,
+            "in exposé the item is laid out for a shorter column: {expose_max} of {desktop_max}"
+        );
+        assert_eq!(
+            seen.iter()
+                .filter(|s| matches!(s, Seen::MaxHeight(_)))
+                .count(),
+            1,
+            "the exposé height is sent once: {seen:?}"
+        );
+        assert!(handle.query(|state| state.canvas_in_expose()));
+        assert!(
+            !handle.query(|state| state.canvas_is_shown()),
+            "exposé shows the column, but the canvas was not opened"
+        );
+
+        let ((slot_x, slot_y, slot_w, slot_h), zoom) = drawn_slot(&handle);
+        let (scale, output_w) = output_metrics(&handle);
+        assert!(
+            (zoom - 1.0).abs() < 1e-3,
+            "a column that fits keeps its size: {zoom}"
+        );
+        assert!(
+            (slot_w - width as f32 * scale).abs() < 2.0,
+            "the item is drawn at its real width: {slot_w}"
+        );
+        assert!(slot_h > 0.0);
+        assert!(
+            slot_y >= 250.0,
+            "the column clears the workspace selector strip: {slot_y}"
+        );
+        assert!(
+            slot_x + slot_w <= output_w,
+            "the column is on the output: {slot_x} + {slot_w} of {output_w}"
+        );
+        let beside = handle.expose_window_rects();
+        assert_ne!(
+            beside, alone,
+            "the grid is laid out again in the room the column leaves"
+        );
+        let right = grid_right(&handle);
+        assert!(
+            right < slot_x,
+            "the previews stop short of the column: {right} >= {slot_x}"
+        );
+        assert!(
+            right < alone[0].1 + alone[0].3,
+            "the grid is narrower beside the column: {beside:?} against {alone:?}"
+        );
+
+        // Leaving exposé, the canvas goes back out as it was, its items
+        // laid out for the desktop again.
+        close_expose(&handle);
+        placed.roundtrip();
+        assert_eq!(
+            placed.take(),
+            vec![Seen::MaxHeight(desktop_max), Seen::Hidden]
+        );
+        assert!(!handle.query(|state| state.canvas_in_expose()));
+        assert!(!handle.query(|state| state.canvas_on_screen()));
+
+        // An open canvas has its desktop height. In exposé it keeps its x
+        // and bottom and starts below the selector strip; after exposé it is
+        // back where it was.
+        handle.with_state(|state| state.canvas_toggle());
+        handle.settle(120);
+        placed.roundtrip();
+        placed.take();
+        let (open, _) = drawn_slot(&handle);
+        let column = |handle: &HeadlessHandle| {
+            let snapshot = handle.scene_snapshot();
+            let b = &find_node(&snapshot.nodes, "canvas_column")
+                .expect("the column is in the scene")
+                .global_bounds;
+            (b.x, b.y, b.width, b.height)
+        };
+        let desktop = column(&handle);
+        let selector_bottom = handle.query(|state| state.workspaces.expose_selector_bottom_px());
+        assert!(
+            open.1 < selector_bottom,
+            "on the desktop the column starts at its usual top: {open:?}"
+        );
+        open_expose(&handle);
+        let (in_expose, zoom) = drawn_slot(&handle);
+        let framed = column(&handle);
+        assert!((zoom - 1.0).abs() < 1e-3, "never scaled: {zoom}");
+        assert_eq!(
+            in_expose.0, open.0,
+            "the open canvas does not move sideways"
+        );
+        assert!(
+            in_expose.1 >= selector_bottom,
+            "in exposé the column starts below the strip: {in_expose:?}"
+        );
+        assert!(
+            ((framed.1 + framed.3) - (desktop.1 + desktop.3)).abs() < 1.0,
+            "the bottom stays: {framed:?} against {desktop:?}"
+        );
+        placed.roundtrip();
+        assert_eq!(placed.max_height(&placed.item), Some(expose_max));
+        close_expose(&handle);
+        assert!(handle.query(|state| state.canvas_is_shown()));
+        let (back, zoom) = drawn_slot(&handle);
+        assert!((zoom - 1.0).abs() < 1e-3, "back at full size: {zoom}");
+        assert_eq!(back, open, "back where it was");
+        assert_eq!(column(&handle), desktop, "back to the desktop frame");
+        placed.roundtrip();
+        assert_eq!(placed.max_height(&placed.item), Some(desktop_max));
+
+        // With the item gone, exposé lays the grid out as before.
+        handle.with_state(|state| state.canvas_toggle());
+        handle.settle(120);
+        drop(placed);
+        handle.wait(Duration::from_millis(100));
+        handle.settle(60);
+        open_expose(&handle);
+        assert_eq!(handle.expose_window_rects(), alone);
+        close_expose(&handle);
+
+        handle.stop();
+    }
+
+    /// Once exposé has settled open the column takes the pointer as the
+    /// canvas does on the desktop: motion, scroll and presses reach the
+    /// item at its own coordinates, a press gives it the keyboard, and
+    /// exposé stays open. The previews beside it keep theirs.
+    #[test]
+    #[serial]
+    fn the_canvas_takes_the_pointer_in_expose() {
+        let handle = HeadlessHandle::start(HeadlessConfig::default());
+        let _window = wide_window(&handle);
+        let mut placed = place_item_at(&handle.socket_name, 5);
+        let width = configured_width(&handle);
+        placed.attach_buffer(i32::try_from(width).expect("a width"), 200);
+        placed.take();
+        placed.take_keyboard();
+        placed.take_pointer();
+
+        open_expose(&handle);
+        let ((x, y, w, h), _) = drawn_slot(&handle);
+        let (scale, _) = output_metrics(&handle);
+        // A point inside the item, a quarter of the way across and down.
+        let (local_x, local_y) = (w / 4.0 / scale, h / 4.0 / scale);
+        handle.pointer_move(
+            f64::from(x / scale + local_x),
+            f64::from(y / scale + local_y),
+        );
+        handle.pointer_move(
+            f64::from(x / scale + local_x + 2.0),
+            f64::from(y / scale + local_y),
+        );
+        handle.pointer_scroll(10.0);
+        placed.roundtrip();
+        let seen = placed.take_pointer();
+        let Some(Pointer::Enter(enter_x, enter_y)) = seen.first().copied() else {
+            panic!("the pointer enters the item: {seen:?}");
+        };
+        assert!(
+            (enter_x - f64::from(local_x)).abs() < 1.5 && (enter_y - f64::from(local_y)).abs() < 1.5,
+            "the item hears the pointer at its own coordinates: ({enter_x}, {enter_y}) for ({local_x}, {local_y})"
+        );
+        assert!(
+            seen.iter().any(|p| matches!(p, Pointer::Motion(..))),
+            "motion reaches the item, for its hover: {seen:?}"
+        );
+        assert!(
+            seen.contains(&Pointer::Scroll),
+            "scrolling reaches the item: {seen:?}"
+        );
+        assert_eq!(
+            handle.expose_selected_title(),
+            None,
+            "no preview is hovered over the column"
+        );
+
+        handle.pointer_click();
+        placed.roundtrip();
+        assert!(
+            placed.take_pointer().contains(&Pointer::Button),
+            "the press reaches the item"
+        );
+        assert!(
+            handle.query(|state| state.workspaces.get_show_all()),
+            "exposé stays open"
+        );
+        assert!(handle.query(|state| state.canvas_in_expose()));
+        assert_eq!(placed.take_keyboard(), vec![Keyboard::Enter]);
+
+        // Typing goes to the item, and exposé stays open.
+        const KEY_A: u32 = 30;
+        const KEY_DOWN: u32 = 108;
+        for code in [KEY_A, KEY_DOWN] {
+            handle.key_dispatched(code, true);
+            handle.key_dispatched(code, false);
+        }
+        placed.roundtrip();
+        assert_eq!(placed.take_keys(), vec![KEY_A, KEY_DOWN]);
+        assert!(handle.query(|state| state.workspaces.get_show_all()));
+
+        // Over the grid the pointer is exposé's again.
+        let rects = handle.expose_window_rects();
+        let (_, px, py, pw, ph) = rects.first().cloned().expect("a preview");
+        // The selector hears `enter` first and picks a preview on motion.
+        for nudge in [0.0, 2.0] {
+            handle.pointer_move(
+                f64::from((px + pw / 2.0) / scale + nudge),
+                f64::from((py + ph / 2.0) / scale),
+            );
+        }
+        handle.settle(10);
+        placed.roundtrip();
+        assert_eq!(placed.take_pointer(), vec![Pointer::Leave]);
+        assert!(
+            handle.expose_selected_title().is_some(),
+            "the preview is hovered"
+        );
+
+        // Escape is exposé's, and closes it.
+        const KEY_ESC: u32 = 1;
+        handle.key_dispatched(KEY_ESC, true);
+        handle.key_dispatched(KEY_ESC, false);
+        placed.roundtrip();
+        assert!(!handle.query(|state| state.workspaces.get_show_all()));
+        assert_eq!(
+            placed.take_keys(),
+            Vec::<u32>::new(),
+            "the item never sees Escape"
+        );
+        handle.settle(400);
+        handle.stop();
+    }
+
+    /// A client of the foreign toplevel list, which can activate a window
+    /// by title, as otto-launcher does to take a session to its terminal.
+    mod foreign {
+        use wayland_client::protocol::{wl_registry, wl_seat};
+        use wayland_client::{event_created_child, Connection, Dispatch, EventQueue, QueueHandle};
+        use wayland_protocols_wlr::foreign_toplevel::v1::client::{
+            zwlr_foreign_toplevel_handle_v1::{self, ZwlrForeignToplevelHandleV1},
+            zwlr_foreign_toplevel_manager_v1::{self, ZwlrForeignToplevelManagerV1},
+        };
+
+        #[derive(Default)]
+        pub struct State {
+            seat: Option<wl_seat::WlSeat>,
+            manager: Option<ZwlrForeignToplevelManagerV1>,
+            toplevels: Vec<(ZwlrForeignToplevelHandleV1, String)>,
+        }
+
+        impl Dispatch<wl_registry::WlRegistry, ()> for State {
+            fn event(
+                state: &mut Self,
+                registry: &wl_registry::WlRegistry,
+                event: wl_registry::Event,
+                _: &(),
+                _: &Connection,
+                qh: &QueueHandle<Self>,
+            ) {
+                if let wl_registry::Event::Global {
+                    name,
+                    interface,
+                    version,
+                } = event
+                {
+                    match interface.as_str() {
+                        "wl_seat" => state.seat = Some(registry.bind(name, version.min(7), qh, ())),
+                        "zwlr_foreign_toplevel_manager_v1" => {
+                            state.manager = Some(registry.bind(name, version.min(3), qh, ()));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for State {
+            fn event(
+                state: &mut Self,
+                _: &ZwlrForeignToplevelManagerV1,
+                event: zwlr_foreign_toplevel_manager_v1::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let zwlr_foreign_toplevel_manager_v1::Event::Toplevel { toplevel } = event {
+                    state.toplevels.push((toplevel, String::new()));
+                }
+            }
+
+            event_created_child!(State, ZwlrForeignToplevelManagerV1, [
+                zwlr_foreign_toplevel_manager_v1::EVT_TOPLEVEL_OPCODE => (ZwlrForeignToplevelHandleV1, ()),
+            ]);
+        }
+
+        impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
+            fn event(
+                state: &mut Self,
+                handle: &ZwlrForeignToplevelHandleV1,
+                event: zwlr_foreign_toplevel_handle_v1::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let zwlr_foreign_toplevel_handle_v1::Event::Title { title } = event {
+                    if let Some(entry) = state.toplevels.iter_mut().find(|(h, _)| h == handle) {
+                        entry.1 = title;
+                    }
+                }
+            }
+        }
+
+        impl Dispatch<wl_seat::WlSeat, ()> for State {
+            fn event(
+                _: &mut Self,
+                _: &wl_seat::WlSeat,
+                _: wl_seat::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+            }
+        }
+
+        /// Activate the window titled `title` over the foreign toplevel
+        /// protocol, from a connection of its own.
+        pub fn activate(socket: &str, title: &str) {
+            std::env::set_var("WAYLAND_DISPLAY", socket);
+            let connection = Connection::connect_to_env().expect("connect");
+            let mut queue: EventQueue<State> = connection.new_event_queue();
+            let qh = queue.handle();
+            connection.display().get_registry(&qh, ());
+            let mut state = State::default();
+            queue.roundtrip(&mut state).expect("bind globals");
+            queue.roundtrip(&mut state).expect("list toplevels");
+            assert!(
+                state.manager.is_some(),
+                "the foreign toplevel list is offered"
+            );
+            let seat = state.seat.clone().expect("a seat");
+            let (handle, _) = state
+                .toplevels
+                .iter()
+                .find(|(_, t)| t == title)
+                .unwrap_or_else(|| panic!("a toplevel titled {title}"));
+            handle.activate(&seat);
+            queue.roundtrip(&mut state).expect("activate");
+        }
+    }
+
+    /// Something the canvas sets off that the user is going to use closes
+    /// exposé with its usual animation: a layer surface that takes the
+    /// keyboard (the Ask UI) maps over the desktop, and a window activated
+    /// on request (a session taken to its terminal) comes to the front.
+    /// Hovering and scrolling the column do not close it.
+    #[test]
+    #[serial]
+    fn what_the_canvas_opens_closes_expose() {
+        use otto_kit::testing::{KeyboardInteractivity, Layer};
+
+        const WINDOW: &str = "canvas-expose-window";
+
+        let handle = HeadlessHandle::start(HeadlessConfig::default());
+        let (mut windows, _window) = wide_window(&handle);
+        let mut placed = place_item_at(&handle.socket_name, 5);
+        let width = configured_width(&handle);
+        placed.attach_buffer(i32::try_from(width).expect("a width"), 200);
+
+        // Hover and scroll leave exposé alone.
+        open_expose(&handle);
+        let ((x, y, w, h), _) = drawn_slot(&handle);
+        let (scale, _) = output_metrics(&handle);
+        for nudge in [0.0, 2.0] {
+            handle.pointer_move(
+                f64::from((x + w / 2.0) / scale + nudge),
+                f64::from((y + h / 2.0) / scale),
+            );
+        }
+        handle.pointer_scroll(10.0);
+        handle.settle(10);
+        assert!(handle.query(|state| state.workspaces.get_show_all()));
+
+        // A panel that takes the keyboard maps: exposé closes under it.
+        let ask = windows.create_layer_surface(
+            "otto-launcher",
+            Layer::Overlay,
+            400,
+            300,
+            KeyboardInteractivity::Exclusive,
+        );
+        handle.wait(Duration::from_millis(100));
+        let _ = windows.roundtrip();
+        assert!(
+            !handle.query(|state| state.workspaces.get_show_all()),
+            "exposé closes for a panel that takes the keyboard"
+        );
+        assert_eq!(
+            handle.focused_layer_namespace().as_deref(),
+            Some("otto-launcher"),
+            "the panel has the keyboard"
+        );
+        handle.settle(400);
+        {
+            let ask = ask.lock().unwrap();
+            ask.layer_surface.destroy();
+            ask.surface.destroy();
+        }
+        let _ = windows.roundtrip();
+        handle.settle(60);
+
+        // A window activated on request: exposé closes onto it.
+        open_expose(&handle);
+        foreign::activate(&handle.socket_name, WINDOW);
+        handle.wait(Duration::from_millis(50));
+        assert!(
+            !handle.query(|state| state.workspaces.get_show_all()),
+            "exposé closes for a window activated on request"
+        );
+        assert_eq!(handle.focused_window_title().as_deref(), Some(WINDOW));
+        handle.settle(400);
+
+        handle.stop();
+    }
+
+    /// The Agents panel's setup: an item that takes the keyboard on show,
+    /// the canvas open on the desktop, exposé opened with the fingers. The
+    /// item keeps the keyboard in exposé, so typing reaches it without a
+    /// click.
+    #[test]
+    #[serial]
+    fn an_on_show_item_keeps_the_keyboard_in_expose() {
+        an_on_show_item_has_the_keyboard_in_expose(true);
+    }
+
+    /// As above, with the canvas closed when exposé opens: exposé brings it
+    /// in, which shows it, so the item takes the keyboard.
+    #[test]
+    #[serial]
+    fn an_on_show_item_brought_in_by_expose_takes_the_keyboard() {
+        an_on_show_item_has_the_keyboard_in_expose(false);
+    }
+
+    fn an_on_show_item_has_the_keyboard_in_expose(open_first: bool) {
+        const WINDOW: &str = "canvas-expose-keys-window";
+
+        let handle = HeadlessHandle::start(HeadlessConfig::default());
+        let _window = focused_window(&handle, WINDOW);
+        let mut placed = place_item_at(&handle.socket_name, 5);
+        placed
+            .item
+            .set_keyboard_interactivity(otto_canvas_item_v1::KeyboardInteractivity::OnShow);
+        placed.item.set_content_height(200);
+        let width = configured_width(&handle);
+        placed.attach_buffer(i32::try_from(width).expect("a width"), 200);
+        if open_first {
+            handle.with_state(|state| state.canvas_toggle());
+            handle.settle(120);
+            placed.roundtrip();
+            assert!(handle.query(|state| state.canvas_item_has_keyboard()));
+        }
+
+        handle.swipe_begin();
+        for _ in 0..4 {
+            handle.swipe_update(0.0, -80.0);
+        }
+        handle.swipe_end();
+        handle.settle(400);
+        assert!(handle.is_expose_active());
+        assert!(handle.query(|state| state.canvas_in_expose()));
+        assert!(
+            handle.query(|state| state.canvas_item_has_keyboard()),
+            "the item has the keyboard in exposé"
+        );
+
+        const KEY_A: u32 = 30;
+        placed.roundtrip();
+        placed.take_keys();
+        handle.key_dispatched(KEY_A, true);
+        handle.key_dispatched(KEY_A, false);
+        handle.settle(5);
+        placed.roundtrip();
+        assert_eq!(placed.take_keys(), vec![KEY_A], "the key reaches the item");
+        assert!(handle.is_expose_active(), "a key leaves exposé open");
+
+        // Escape is still exposé's, and closes it onto the window.
+        const KEY_ESC: u32 = 1;
+        handle.key_dispatched(KEY_ESC, true);
+        handle.key_dispatched(KEY_ESC, false);
+        handle.settle(400);
+        placed.roundtrip();
+        assert!(!handle.is_expose_active());
+        assert_eq!(placed.take_keys(), Vec::<u32>::new());
+        assert_eq!(handle.focused_window_title().as_deref(), Some(WINDOW));
+
         handle.stop();
     }
 }

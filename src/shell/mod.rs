@@ -689,17 +689,25 @@ impl<BackendData: Backend> Otto<BackendData> {
             if state.is_session_locked() {
                 return;
             }
-            let Some(layer) = state.layer_surfaces.get(&surface_id) else {
-                return;
-            };
             if !is_panel && state.authorize_panel_up() {
                 return;
             }
-            if !layer.can_receive_keyboard_focus() {
+            if !state
+                .layer_surfaces
+                .get(&surface_id)
+                .is_some_and(|layer| layer.can_receive_keyboard_focus())
+            {
                 return;
             }
+            // The surface is meant to be used now, so exposé gets out of its
+            // way rather than hiding it under the faded overlay layers.
+            state.close_expose_for_modal_layer();
+            let Some(layer) = state.layer_surfaces.get(&surface_id) else {
+                return;
+            };
             let target =
                 crate::focus::KeyboardFocusTarget::LayerSurface(layer.layer_surface().clone());
+
             if let Some(keyboard) = state.seat.get_keyboard() {
                 // Where the keyboard was, when that is another layer surface:
                 // the window focus history cannot say so, and closing this one

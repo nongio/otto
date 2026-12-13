@@ -90,6 +90,9 @@ below it in the same pass. See
 - **Visibility.** The exposé layer and the overlay layers stay hidden unless
   an animation is running or `show_all` is set, so they cost nothing when
   closed.
+- **Side canvas.** Every exposé open site calls `Otto::canvas_enter_expose`
+  before the grid is laid out, so the grid leaves room for the canvas column
+  from the first frame; the canvas puts itself back once exposé has closed.
 - **Chrome ownership.** While exposé is open *or* transitioning
   (`get_show_all() || is_expose_transitioning()`), exposé alone owns the dock
   position and the `layer_shell_top` / `layer_shell_overlay` opacity, and
@@ -113,6 +116,28 @@ title, skipping minimized and currently-dragged ones.
   and a layout hash is cached so a no-op recalculation costs nothing.
 - Results land in `expose_bin` and are mirrored into `WindowSelectorState.rects`,
   which drives both drawing and hit-testing.
+
+### The side canvas column
+
+While the side canvas has items, exposé shows it as a column at the right of
+its output, unscaled, its top below the selector strip, and the grid on that
+output stops short of it: `expose_show_all_layout_for` narrows the
+`LayoutRect` (from `expose_layout_rect`) to `ColumnFrame::grid_right_px`
+whenever `Workspaces::expose_column` names that output. `expose_show_all_apply`
+poses the column at the same `delta` as the previews and, when it animates,
+adds the column's position and scale to the previews' changes, so the scene
+lands together. Once exposé has settled open, `surface_under` gives the
+pointer over the column to the canvas items before the window selector is
+asked, so the previews never see it there.
+
+Exposé intercepts one key, Escape, which closes it; everything else goes to
+the keyboard focus. It closes itself (`close_expose_onto`) when a
+keyboard-exclusive top or overlay layer surface is given the keyboard, and
+when a window is activated on a client's request (xdg-activation, foreign
+toplevel `activate`), focusing that window. See
+[side-canvas.md](side-canvas.md#exposé). The geometry is in `src/workspaces/expose_column.rs`; the canvas
+side, and why it is split this way, is in
+[side-canvas.md](side-canvas.md#exposé).
 
 ## Hover selection
 
@@ -288,7 +313,9 @@ click frame and the windows snap home under the mirrors still flying back.
 
 Opening exposé clears keyboard focus (`Otto::enter_expose_focus`, called
 alongside `dismiss_all_popups` / `demote_all_scanout_windows` at every open
-site: the action handler and both gesture handlers). Closing restores it:
+site: the action handler and both gesture handlers). A side canvas item
+that has the keyboard keeps it, since the canvas is part of exposé, and a
+canvas exposé brings in gives it to its `on_show` item. Closing restores it:
 `close_expose_show_all_and_focus_top` for the click/keyboard path,
 `expose_end_with_velocity_and_focus_top` for the gesture, both focusing the
 hovered preview or the workspace's top window.

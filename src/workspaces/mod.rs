@@ -35,6 +35,7 @@ mod app_switcher;
 mod background;
 mod dnd_view;
 mod dock;
+mod expose_column;
 mod osd;
 mod popup_overlay;
 pub mod tiling;
@@ -63,6 +64,7 @@ pub use app_switcher::AppSwitcherView;
 pub use apps_info::ApplicationsInfo;
 pub use dnd_view::DndView;
 pub use dock::{DockModel, DockView};
+pub use expose_column::{ColumnFrame, ColumnRect, ExposeColumn};
 pub use osd::OsdView;
 pub use popup_overlay::PopupOverlayView;
 pub use tiling_overlay::{zone_from_pointer, TileZone, TilingOverlayView};
@@ -356,6 +358,10 @@ pub struct Workspaces {
     expose_layer: Layer,
     observers: Vec<Weak<dyn Observer<WorkspacesModel>>>,
     expose_dragged_window: Arc<std::sync::Mutex<Option<ObjectId>>>,
+    /// The side canvas column exposé shows at the right edge of its output,
+    /// while the canvas has items and exposé has it. See
+    /// [`expose_column`].
+    expose_column: Arc<RwLock<Option<ExposeColumn>>>,
     remove_workspace_sender: CalloopSender<(Option<String>, usize)>,
     /// Carries `(output_name, workspace_index, name)` from a selector whose
     /// rename ended without a `&mut Otto` at hand (losing keyboard focus).
@@ -552,6 +558,30 @@ impl PlaneCandidates {
     pub fn none() -> Self {
         Self::default()
     }
+}
+
+/// Height of the workspace selector strip above the exposé grid, in
+/// physical pixels. The side canvas column starts below it.
+const EXPOSE_SELECTOR_HEIGHT: f32 = 250.0;
+
+/// Space above and below the exposé grid, in physical pixels.
+const EXPOSE_GRID_PADDING: f32 = 10.0;
+
+/// How far below its layout rectangle exposé draws the grid, in physical
+/// pixels: the previews' rects are laid out in [`expose_layout_rect`] and
+/// moved down by this when drawn.
+const EXPOSE_GRID_OFFSET_Y: f32 = 200.0;
+
+/// The rectangle exposé lays one output's windows out in, before
+/// [`EXPOSE_GRID_OFFSET_Y`], for an output `width_px` by `height_px`.
+fn expose_layout_rect(width_px: f32, height_px: f32) -> LayoutRect {
+    let grid_height = height_px - 2.0 * EXPOSE_GRID_PADDING - EXPOSE_SELECTOR_HEIGHT;
+    LayoutRect::new(
+        0.0,
+        EXPOSE_SELECTOR_HEIGHT,
+        width_px,
+        grid_height - EXPOSE_GRID_OFFSET_Y,
+    )
 }
 
 /// Keep the window-content sampling in step with exposé.
@@ -937,6 +967,7 @@ impl Workspaces {
             observers: Vec::new(),
             layers_engine,
             expose_dragged_window: Arc::new(std::sync::Mutex::new(None)),
+            expose_column: Arc::new(RwLock::new(None)),
             remove_workspace_sender,
             rename_workspace_sender,
             wallpapers: std::sync::Mutex::new(wallpapers),
@@ -1500,6 +1531,55 @@ impl Workspaces {
         })
     }
 
+    /// Hand exposé the side canvas column, or take it away with `None`.
+    ///
+    /// The grid on the column's output leaves room for it from the next
+    /// layout; [`Self::place_expose_column`] puts the column where the
+    /// current progress has it.
+    pub fn set_expose_column(&self, column: Option<ExposeColumn>) {
+        if let Ok(mut slot) = self.expose_column.write() {
+            *slot = column;
+        }
+    }
+
+    /// Whether exposé has the side canvas column.
+    pub fn has_expose_column(&self) -> bool {
+        self.expose_column.read().is_ok_and(|c| c.is_some())
+    }
+
+    /// How far into exposé the scene is, from 0 (closed) to 1 (open): the
+    /// gesture's progress, or the state an animation is heading to.
+    pub fn expose_progress(&self) -> f32 {
+        (self
+            .show_all_gesture
+            .load(std::sync::atomic::Ordering::Relaxed) as f32
+            / 1000.0)
+            .clamp(0.0, 1.0)
+    }
+
+    /// The side canvas column and its layer's frame at `progress` into
+    /// exposé, if exposé has it.
+    fn expose_column_rect(&self, progress: f32) -> Option<(Layer, ColumnRect)> {
+        let column = self.expose_column.read().ok()?.clone()?;
+        Some((column.layer, column.frame.rect_at(progress)))
+    }
+
+    /// Put the side canvas column where exposé's current progress has it,
+    /// at once. For a column handed over while exposé is already moving.
+    pub fn place_expose_column(&self) {
+        if let Some((layer, rect)) = self.expose_column_rect(self.expose_progress()) {
+            layer.set_position(rect.position, None);
+            layer.set_size(Size::points(rect.width_px, rect.height_px), None);
+        }
+    }
+
+    /// Where exposé's workspace selector strip ends, in physical pixels from
+    /// the top of an output. The side canvas column starts below it in
+    /// exposé.
+    pub fn expose_selector_bottom_px(&self) -> f32 {
+        EXPOSE_SELECTOR_HEIGHT
+    }
+
     /// Return if we are in window selection mode
     pub fn get_show_all(&self) -> bool {
         self.show_all.load(std::sync::atomic::Ordering::Relaxed)
@@ -2045,11 +2125,6 @@ impl Workspaces {
             return false;
         };
 
-        // FIXME: remove hardcoded values
-        let workspace_selector_height = 250.0;
-        let padding_top = 10.0;
-        let padding_bottom = 10.0;
-
         let size = ows.workspaces_layer.render_size_transformed();
         // Per-output scale: the expose grid geometry is output-local physical.
         let scale = self
@@ -2058,16 +2133,20 @@ impl Workspaces {
             .find(|o| o.name() == output_name)
             .map(|o| o.current_scale().fractional_scale())
             .unwrap_or_else(|| Config::with(|c| c.screen_scale));
-        let screen_size_w = size.x;
-        let screen_size_h = size.y - padding_top - padding_bottom - workspace_selector_height;
-
-        let offset_y = 200.0;
-        let layout_rect = LayoutRect::new(
-            0.0,
-            workspace_selector_height,
-            screen_size_w,
-            screen_size_h - offset_y,
-        );
+        let mut layout_rect = expose_layout_rect(size.x, size.y);
+        // The side canvas column takes the right of its output: the grid
+        // stops short of it.
+        if let Some(column) = self
+            .expose_column
+            .read()
+            .ok()
+            .and_then(|c| c.clone())
+            .filter(|c| c.output == output_name)
+        {
+            let right = column.frame.grid_right_px();
+            layout_rect.width = (right - layout_rect.x).min(layout_rect.width).max(0.0);
+        }
+        let offset_y = EXPOSE_GRID_OFFSET_Y;
         let dragging_window = self.expose_dragged_window.lock().unwrap().clone();
         let origin = self
             .outputs
@@ -2228,7 +2307,7 @@ impl Workspaces {
             .set_hidden(is_gesture_ongoing || show_expose);
         let scale = Config::with(|c| c.screen_scale);
 
-        let offset_y = 200.0;
+        let offset_y = EXPOSE_GRID_OFFSET_Y;
         let mut changes = Vec::new();
         let Some(workspace_view) = self.get_workspace_at(workspace_index) else {
             tracing::warn!(
@@ -2358,6 +2437,21 @@ impl Workspaces {
         }
         let current_workspace = self.get_workspace_at(workspace_index);
 
+        // The side canvas column moves with the scene, in the same animation
+        // as the previews when there is one, so the two land together.
+        if is_current_workspace {
+            if let Some((layer, rect)) = self.expose_column_rect(delta) {
+                let size = Size::points(rect.width_px, rect.height_px);
+                if animation.is_some() {
+                    changes.push(layer.change_position(rect.position));
+                    changes.push(layer.change_size(size));
+                } else {
+                    layer.set_position(rect.position, None);
+                    layer.set_size(size, None);
+                }
+            }
+        }
+
         // Schedule layer changes with animation
         if let Some(anim_ref) = animation {
             let _transactions = self.layers_engine.schedule_changes(&changes, anim_ref);
@@ -2423,18 +2517,6 @@ impl Workspaces {
                 .filter(|ows| ows.expose_layer != expose_layer)
                 .map(|ows| ows.expose_layer.clone())
                 .collect();
-
-            // The side canvas fades with the layer shell overlay. It shows over
-            // fullscreen windows too, so it always rests fully opaque.
-            let canvas_planes: Vec<Layer> = self
-                .output_workspaces
-                .values()
-                .map(|ows| ows.canvas_plane.clone())
-                .collect();
-            let canvas_fade_opacity = (1.0_f32 - delta).clamp(0.0, 1.0);
-            for plane in &canvas_planes {
-                plane.set_opacity(canvas_fade_opacity, transition.clone());
-            }
 
             // Collect all output workspaces_layers so the on_finish callback can restore them
             let all_workspaces_layers: Vec<Layer> = self
@@ -2592,10 +2674,6 @@ impl Workspaces {
                         } else {
                             // Fullscreen: keep layers hidden and transparent
                             layer_shell_top_ref.set_hidden(true);
-                        }
-
-                        for plane in &canvas_planes {
-                            plane.set_opacity(if show_all { 0.0_f32 } else { 1.0_f32 }, None);
                         }
 
                         show_all_ref.store(show_all, std::sync::atomic::Ordering::Relaxed);

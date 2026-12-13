@@ -217,6 +217,7 @@ impl<B: crate::state::Backend> crate::Otto<B> {
                         if !self.workspaces.get_show_all() {
                             self.demote_all_scanout_windows();
                             self.enter_expose_focus();
+                            self.canvas_enter_expose();
                             self.workspaces.expose_gesture_start();
                         } else {
                             self.workspaces.expose_gesture_close_start();
