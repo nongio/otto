@@ -1573,11 +1573,19 @@ impl Workspaces {
         }
     }
 
-    /// Where exposé's workspace selector strip ends, in physical pixels from
-    /// the top of an output. The side canvas column starts below it in
-    /// exposé.
-    pub fn expose_selector_bottom_px(&self) -> f32 {
-        EXPOSE_SELECTOR_HEIGHT
+    /// Where exposé's workspace selector strip ends on `output`, labels
+    /// included, in physical pixels from its top. The side canvas column
+    /// starts below it in exposé.
+    pub fn expose_selector_bottom_px(&self, output: &Output) -> f32 {
+        use crate::utils::geometry::PhysicalSize;
+        let workspace_size = output
+            .current_mode()
+            .map(|m| PhysicalSize::new(m.size.w as f32, m.size.h as f32))
+            .unwrap_or_else(|| {
+                self.with_model(|m| PhysicalSize::new(m.width as f32, m.height as f32))
+            });
+        let scale = output.current_scale().fractional_scale() as f32;
+        workspace_selector::strip_height_px(workspace_size, scale)
     }
 
     /// Return if we are in window selection mode

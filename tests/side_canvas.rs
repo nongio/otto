@@ -1144,7 +1144,14 @@ mod headless_tests {
             (b.x, b.y, b.width, b.height)
         };
         let desktop = column(&handle);
-        let selector_bottom = handle.query(|state| state.workspaces.expose_selector_bottom_px());
+        let selector_bottom = handle.query(|state| {
+            let output = state
+                .workspaces
+                .primary_output()
+                .cloned()
+                .expect("an output");
+            state.workspaces.expose_selector_bottom_px(&output)
+        });
         assert!(
             open.1 < selector_bottom,
             "on the desktop the column starts at its usual top: {open:?}"
