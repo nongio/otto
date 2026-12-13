@@ -248,10 +248,10 @@ pub(crate) fn paint_window_shadow(
     }
 }
 
-#[profiling::function]
 /// How much of the configured outline opacity the light scheme draws.
 const LIGHT_OUTLINE_FACTOR: f32 = 0.75;
 
+#[profiling::function]
 pub fn view_window_shadow(
     state: &WindowViewBaseModel,
     _view: &View<WindowViewBaseModel>,
