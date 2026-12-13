@@ -20,20 +20,29 @@ use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 
 use crate::model::{self, Column, Entry, Place, SearchScope, SortKey};
 
+const SIDEBAR_ICON_SIZE: f32 = 20.0;
+const SIDEBAR_LABEL_STYLE: TextStyle = TextStyle {
+    family: "Inter",
+    weight: 600,
+    size: 15.0,
+};
+
 /// The size the window asks for on first map; after that the compositor is in
 /// charge and everything draws against the configured size.
 pub const WINDOW_W: f32 = 1100.0;
 pub const WINDOW_H: f32 = 700.0;
 pub const MIN_W: f32 = 640.0;
 pub const MIN_H: f32 = 400.0;
-pub const CORNER: f32 = 12.0;
 
-/// [`CORNER`], or square on a desktop configured without rounded corners —
+/// The kit's floating window radius, or square on a desktop configured without rounded corners —
 /// and whatever the tile decoration leaves a tile while the window is tiled:
 /// a smaller radius under *minimal*, square under the others, the same
 /// answer every other window on the desktop gives.
 pub fn corner() -> f32 {
-    WindowDecoration::corner_radius_for(decoration_variant(), CORNER)
+    WindowDecoration::corner_radius_for(
+        decoration_variant(),
+        WindowDecoration::FLOATING_CORNER_RADIUS,
+    )
 }
 
 /// The decoration the window being measured or drawn is wearing.
@@ -548,7 +557,10 @@ pub const COLUMNS_H: f32 = 28.0;
 /// more of the directory the eye takes in at once.
 pub const ROW_H: f32 = 24.0;
 const CONTENT_PAD: f32 = 20.0;
-pub const ICON_SIZE: f32 = 18.0;
+pub const ICON_SIZE: f32 = 20.0;
+pub const MILLER_ICON_SIZE: f32 = 18.0;
+/// Gap between the icon box and filename in Miller columns.
+pub const MILLER_ICON_GAP: f32 = 6.0;
 /// Optical centres of the header's two text lines, within `HEADER_H`.
 const TITLE_CY: f32 = 25.0;
 const SUBTITLE_CY: f32 = 51.0;
@@ -1888,7 +1900,7 @@ pub fn photos_rename_rect(
 }
 
 /// The distance from one sidebar place to the next.
-pub const PLACE_STEP: f32 = 30.0;
+pub const PLACE_STEP: f32 = 36.0;
 
 pub fn place_rect(index: usize) -> Rect {
     const FIRST_Y: f32 = 78.0;
@@ -3131,7 +3143,7 @@ pub fn miller_rename_rect(
 ) -> Rect {
     let pane = miller_pane_rect(depth, height, pan, miller);
     let row = RowStrip::miller(pane, count, scroll).rect(index);
-    let name_x = row.left + 14.0 + ICON_SIZE + 8.0;
+    let name_x = row.left + 14.0 + MILLER_ICON_SIZE + MILLER_ICON_GAP;
     let trailing = if is_dir { 24.0 } else { 8.0 };
     Rect::from_ltrb(
         name_x - 4.0,
@@ -3626,9 +3638,28 @@ fn draw_drag_entry(
             // the name the same distance after it.
             let lead = row_icon_lead(mode);
             let center_y = ROW_H / 2.0;
-            draw_entry_icon(canvas, entry, lead, center_y, false, thumb);
+            let side = if mode == ViewMode::Columns {
+                MILLER_ICON_SIZE
+            } else {
+                ICON_SIZE
+            };
+            draw_row_icon(
+                canvas,
+                &entry.icon_chain(),
+                Rect::from_xywh(lead, center_y - side / 2.0, side, side),
+                false,
+                entry.is_symlink,
+                thumb,
+                mode == ViewMode::Columns,
+            );
 
-            let name_x = lead + ICON_SIZE + if mode == ViewMode::List { 10.0 } else { 8.0 };
+            let name_x = lead
+                + side
+                + if mode == ViewMode::List {
+                    10.0
+                } else {
+                    MILLER_ICON_GAP
+                };
             let name = ellipsize(&font, &entry.name, DRAG_IMAGE_W - name_x);
             let width = font.measure_str(&name, None).0;
 
@@ -3906,7 +3937,10 @@ pub fn path_crumb_at(
 pub fn path_bar_trail_right(bar: Rect, note: Option<&str>) -> f32 {
     match note {
         Some(note) => {
-            let width = styles::SUBHEADLINE.font().measure_str(note, None).0;
+            let width = styles::SUBHEADLINE_EMPHASIZED
+                .font()
+                .measure_str(note, None)
+                .0;
             bar.right - PATH_BAR_PAD - width - PATH_BAR_PAD
         }
         None => bar.right,
@@ -3938,9 +3972,12 @@ fn draw_path_bar(canvas: &Canvas, f: &Frame) {
     // The selection count, at the trailing end, in the trail's quieter tone:
     // a fact about the listing, not a step through it.
     if let Some(note) = f.path_bar_note.as_deref() {
-        let width = styles::SUBHEADLINE.font().measure_str(note, None).0;
+        let width = styles::SUBHEADLINE_EMPHASIZED
+            .font()
+            .measure_str(note, None)
+            .0;
         Label::new(note)
-            .with_style(styles::SUBHEADLINE)
+            .with_style(styles::SUBHEADLINE_EMPHASIZED)
             .with_color(theme.text_secondary)
             .centered_on(bar.right - PATH_BAR_PAD - width, bar.center_y())
             .render(canvas);
@@ -5998,7 +6035,7 @@ fn draw_sidebar(canvas: &Canvas, f: &Frame) {
     // Set like the header's subtitle, the item count, so the two quiet
     // lines at the top of the window read as one voice.
     Label::new(otto_kit::t!("files-places"))
-        .with_style(styles::SUBHEADLINE)
+        .with_style(styles::SUBHEADLINE_EMPHASIZED)
         .with_color(if f.focused {
             theme.text_secondary
         } else {
@@ -6030,7 +6067,7 @@ fn draw_sidebar(canvas: &Canvas, f: &Frame) {
         if selected {
             let mut paint = Paint::default();
             paint.set_anti_alias(true);
-            paint.set_color(theme.material_selection_focused);
+            paint.set_color(theme.fill_secondary);
             canvas.draw_rrect(RRect::new_rect_xy(rect, 6.0, 6.0), &paint);
         }
         draw_place_content(canvas, theme, place, rect, selected);
@@ -6069,35 +6106,46 @@ pub fn place_ghost_rect(drag: PlaceDragFrame, count: usize) -> Rect {
 
 /// A place's icon and label, in `rect`.
 fn draw_place_content(canvas: &Canvas, theme: &Theme, place: &Place, rect: Rect, selected: bool) {
-    // Place icons wear the accent, as Settings' sidebar does; a selected
-    // place reads white on the selection, like its label.
-    let tone = if selected { Color::WHITE } else { theme.accent };
+    // Quiet navigation leaves the file selection as the primary emphasis.
+    let icon_tone = if selected {
+        theme.accent
+    } else if theme.is_dark() {
+        theme.text_secondary
+    } else {
+        Color::from_argb(0x78, 0, 0, 0)
+    };
+    let text_tone = if selected {
+        theme.text_primary
+    } else {
+        icon_tone
+    };
     if let Some(image) = icons::cached_glyph_chain(
         &[place.icon.as_str(), "folder"],
-        device_px(canvas, 16.0),
+        device_px(canvas, SIDEBAR_ICON_SIZE),
         Color::BLACK,
     ) {
-        let dst = Rect::from_xywh(rect.left + 8.0, rect.center_y() - 8.0, 16.0, 16.0);
+        let dst = Rect::from_xywh(
+            rect.left + 8.0,
+            rect.center_y() - SIDEBAR_ICON_SIZE / 2.0,
+            SIDEBAR_ICON_SIZE,
+            SIDEBAR_ICON_SIZE,
+        );
         // Otto's own glyph where it has one, otherwise the theme's
         // small-size art: a monochrome outline baked at whatever colour
         // the theme authored it in. Either way SrcIn gives it the tone
         // once, keeping its alpha, the way a symbolic icon is drawn.
         let mut paint = Paint::default();
         paint.set_color_filter(otto_kit::skia::color_filters::blend(
-            tone,
+            icon_tone,
             otto_kit::skia::BlendMode::SrcIn,
         ));
         icons::draw_icon(canvas, &image, dst, &paint);
     }
 
     Label::new(&place.label)
-        .with_style(styles::BODY_EMPHASIZED)
-        .with_color(if selected {
-            Color::WHITE
-        } else {
-            theme.text_primary
-        })
-        .centered_on(rect.left + 32.0, rect.center_y())
+        .with_style(SIDEBAR_LABEL_STYLE)
+        .with_color(text_tone)
+        .centered_on(rect.left + 40.0, rect.center_y())
         .render(canvas);
 }
 
@@ -6160,7 +6208,7 @@ fn draw_header(canvas: &Canvas, f: &Frame) {
             .render(canvas);
 
         Label::new(&f.subtitle)
-            .with_style(styles::SUBHEADLINE)
+            .with_style(styles::SUBHEADLINE_EMPHASIZED)
             .with_color(if f.focused {
                 theme.text_secondary
             } else {
@@ -7272,21 +7320,20 @@ fn draw_grid_icon(
     box_rect: Rect,
     thumb: Option<&otto_kit::skia::Image>,
 ) {
-    // A contact shadow lifts the icon off its ground and gives a pale icon on
-    // a light ground the edge it would otherwise lack. On a window's flat pane
-    // a wide spread reads as a halo, so there it is the contact shadow alone,
-    // tight and under the icon. The wallpaper under the desk is busy and can
-    // be as bright as the icon, so there a soft ambient shadow below the
-    // contact one lifts the icon clear of it. The desk's grow with its icon
-    // size, so a large desk icon is lifted as far as a default-sized one.
-    let desk_shadows;
-    let (shadows, grow): (&[IconShadow], f32) = if is_desk() {
-        let shade = desk_shade();
-        desk_shadows = [shade.soft, shade.contact];
-        (&desk_shadows, box_rect.width() / DEFAULT_GRID_ICON)
-    } else {
-        (&PANE_ICON_SHADOWS, 1.0)
-    };
+    // Window icons get a restrained contact shadow; wallpaper needs the
+    // stronger, configurable desk treatment.
+    if !is_desk() {
+        begin_icon_contact_shadow(canvas, box_rect, false, (1.5, 1.3, 80));
+        draw_grid_icon_face(canvas, entry, box_rect, thumb);
+        if entry.is_symlink {
+            draw_link_badge(canvas, box_rect, false);
+        }
+        canvas.restore();
+        return;
+    }
+    let shade = desk_shade();
+    let shadows = [shade.soft, shade.contact];
+    let grow = box_rect.width() / DEFAULT_GRID_ICON;
     let filters = shadows
         .iter()
         .map(|shadow| {
@@ -7389,14 +7436,6 @@ pub fn set_desk_shade(shade: DeskShade) {
 fn desk_shade() -> DeskShade {
     DESK_SHADE.read().map(|s| *s).unwrap_or(DEFAULT_DESK_SHADE)
 }
-
-/// A grid icon's shadow in a window: a contact shadow only, so the light pane
-/// shows no halo around the icon.
-const PANE_ICON_SHADOWS: [IconShadow; 1] = [IconShadow {
-    blur: 1.75,
-    drop: 2.5,
-    alpha: 60,
-}];
 
 fn draw_grid_icon_face(
     canvas: &Canvas,
@@ -7628,7 +7667,7 @@ pub fn widest_name(names: impl Iterator<Item = impl AsRef<str>>) -> f32 {
 /// since it sits at the end of every directory row in the pane.
 pub fn fit_miller_width(longest_name: f32, has_dirs: bool) -> f32 {
     let trailing = if has_dirs { 24.0 } else { 8.0 };
-    let content = 14.0 + ICON_SIZE + 8.0 + longest_name + trailing + 12.0;
+    let content = 14.0 + MILLER_ICON_SIZE + MILLER_ICON_GAP + longest_name + trailing + 12.0;
     content.clamp(MILLER_MIN_W, MILLER_MAX_W)
 }
 
@@ -8049,13 +8088,20 @@ fn draw_entry_icon(
 ) {
     let box_rect = Rect::from_xywh(left, center_y - ICON_SIZE / 2.0, ICON_SIZE, ICON_SIZE);
     let chain = entry.icon_chain();
-    draw_row_icon(canvas, &chain, box_rect, cut, entry.is_symlink, thumb);
+    draw_row_icon(
+        canvas,
+        &chain,
+        box_rect,
+        cut,
+        entry.is_symlink,
+        thumb,
+        false,
+    );
 }
 
 /// A row's icon in `box_rect`: the thumbnail when there is one, else the first
-/// of `chain` the theme has, rasterised at device pixels, either way wearing
-/// the row's contact shadow and, for a link, the link badge. The list and the
-/// Miller columns both draw through here.
+/// of `chain` the theme has, rasterised at device pixels. Links wear a badge.
+/// The list and Miller columns both draw through here.
 pub(crate) fn draw_row_icon(
     canvas: &Canvas,
     chain: &[String],
@@ -8063,26 +8109,18 @@ pub(crate) fn draw_row_icon(
     cut: bool,
     link: bool,
     thumb: Option<&otto_kit::skia::Image>,
+    column: bool,
 ) {
     // Half a point up: centred on the row, an icon reads low beside the
     // name, whose capitals sit above the row's middle.
     let box_rect = box_rect.with_offset((0.0, -ROW_ICON_LIFT));
-    // The grid icon's contact shadow, scaled to a row's icon, so an icon reads
-    // the same lifted object in every view.
-    let (blur, drop, alpha) = ROW_ICON_SHADOW;
-    let mut layer = Paint::default();
-    layer.set_image_filter(otto_kit::skia::image_filters::drop_shadow(
-        (0.0, drop),
-        (blur, blur),
-        Color::from_argb(if cut { alpha / 2 } else { alpha }, 0, 0, 0),
-        None,
-        None,
-        None,
-    ));
-    canvas.save_layer(
-        &otto_kit::skia::canvas::SaveLayerRec::default()
-            .bounds(&box_rect.with_outset((6.0, 6.0)))
-            .paint(&layer),
+    let _ = column;
+    begin_icon_contact_shadow(
+        canvas,
+        box_rect,
+        cut,
+        // List and column rows use the same crisp, visible treatment.
+        (1.5, 0.9, 120),
     );
     if let Some(image) = thumb {
         draw_thumbnail(canvas, image, box_rect, cut);
@@ -8099,14 +8137,36 @@ pub(crate) fn draw_row_icon(
 /// name's capitals.
 const ROW_ICON_LIFT: f32 = 0.5;
 
-/// A list or column row icon's contact shadow: blur, drop and opacity.
-const ROW_ICON_SHADOW: (f32, f32, u8) = (1.2, 1.4, 115);
+/// A short, faint shadow grounds the artwork without a blurred halo.
+fn begin_icon_contact_shadow(
+    canvas: &Canvas,
+    rect: Rect,
+    cut: bool,
+    (drop, blur, alpha): (f32, f32, u8),
+) {
+    let mut paint = Paint::default();
+    paint.set_image_filter(otto_kit::skia::image_filters::drop_shadow(
+        (0.0, drop),
+        (blur, blur),
+        Color::from_argb(if cut { alpha / 2 } else { alpha }, 0, 0, 0),
+        None,
+        None,
+        None,
+    ));
+    canvas.save_layer(
+        &otto_kit::skia::canvas::SaveLayerRec::default()
+            .bounds(&rect.with_outset((drop + blur * 3.0, drop + blur * 3.0)))
+            .paint(&paint),
+    );
+}
 
 fn draw_icon_face(canvas: &Canvas, chain: &[String], box_rect: Rect, cut: bool) {
     let refs: Vec<&str> = chain.iter().map(String::as_str).collect();
-    if let Some(image) =
-        icons::cached_icon_chain_at(&refs, device_px(canvas, ICON_SIZE), icons::FULL_COLOUR_SIZE)
-    {
+    if let Some(image) = icons::cached_icon_chain_at(
+        &refs,
+        device_px(canvas, box_rect.width()),
+        icons::FULL_COLOUR_SIZE,
+    ) {
         let dst = box_rect;
         let mut paint = Paint::default();
         if cut {
@@ -8125,7 +8185,7 @@ const LINK_EMBLEM: &str = "emblem-symbolic-link";
 /// theme's [`LINK_EMBLEM`], so a link looks the way the rest of the desktop
 /// marks one. A theme without it gets [`draw_link_badge_card`] instead.
 ///
-/// Sized off the icon it sits on, so the 18pt list icon and a large desk icon
+/// Sized off the icon it sits on, so the 20pt list icon and a large desk icon
 /// carry the same mark at their own scale, but never so small it stops
 /// reading as one. A cut link is dimmed with its icon.
 pub(crate) fn draw_link_badge(canvas: &Canvas, icon: Rect, cut: bool) {
@@ -9487,9 +9547,9 @@ pub(crate) fn entry_icon_rect(rect: Rect, mode: ViewMode) -> Rect {
         ),
         ViewMode::Columns => Rect::from_xywh(
             rect.left + 14.0,
-            rect.center_y() - ICON_SIZE / 2.0,
-            ICON_SIZE,
-            ICON_SIZE,
+            rect.center_y() - MILLER_ICON_SIZE / 2.0,
+            MILLER_ICON_SIZE,
+            MILLER_ICON_SIZE,
         ),
     }
 }

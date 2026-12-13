@@ -1,6 +1,7 @@
 //! The app's lifecycle: startup, the update loop, configure, focus and accessibility.
 
 use super::*;
+use otto_kit::protocols::otto_surface_style_v1;
 
 /// The desk's layer-shell namespace: the name the compositor, and any rule a
 /// person writes for it, knows the desk's surface by.
@@ -28,6 +29,13 @@ impl FilesWindow {
         // of the three are translucent so the compositor's blur reads through
         // them. Anything painted here would sit between that blur and them.
         window.set_background(otto_kit::skia::Color::TRANSPARENT);
+        if let Some(style) = window.surface_style() {
+            style.set_masks_to_bounds(otto_surface_style_v1::ClipMode::Enabled);
+            style.set_clip_children(otto_surface_style_v1::ClipMode::Enabled);
+            if matches!(current_color_scheme(), ColorScheme::Dark) {
+                style.set_border(2.0, 1.0, 1.0, 1.0, 0x03 as f64 / 255.0);
+            }
+        }
 
         // Name the window after its desktop entry, so the dock and the app
         // switcher find `otto-files.desktop` — and its file-manager icon —
@@ -39,10 +47,6 @@ impl FilesWindow {
         if let Some(surface) = window.surface() {
             surface.xdg_window().set_app_id(app_id().to_string());
         }
-
-        // The window keeps the radius and re-sends it when the appearance or
-        // the tile decoration changes.
-        window.set_frame_corner_radius(view::CORNER);
 
         // Serving a portal request, this window is that application's file
         // dialog rather than a document window of ours.
@@ -60,6 +64,7 @@ impl FilesWindow {
         // Under a compositor that offers no blur at all (see
         // `otto_kit::backdrop`) the panels are filled in rather than left
         // translucent.
+        window.set_material(view::sidebar_material());
         let blur = otto_kit::backdrop::blur_available();
         window.set_background_blur(blur);
         self.state.browse().blur_available = blur;
@@ -75,7 +80,6 @@ impl FilesWindow {
         // doing it. The window stops following focus and waits to be told; see
         // `scene::FrostState`, which `on_update` drains.
         if let Some(scene) = scene.lock().unwrap().as_ref() {
-            window.set_fades_own_material(true);
             self.frost = Some(scene.frost_state());
         }
 
@@ -386,6 +390,28 @@ impl FilesWindow {
             self.follow_overflow_focus();
             self.follow_desk_edit();
         } else if let Some(window) = self.window.as_ref() {
+            // The portal/configured scheme may settle after the window is
+            // created. Keep the material in step with it so a dark desktop
+            // cannot retain the light sidebar fill from startup.
+            let dark = matches!(current_color_scheme(), ColorScheme::Dark);
+            if self.material_dark != Some(dark) {
+                window.set_material(view::sidebar_material());
+                if let Some(style) = window.surface_style() {
+                    if dark {
+                        style.set_border(2.0, 1.0, 1.0, 1.0, 0x03 as f64 / 255.0);
+                    } else {
+                        let edge = Theme::light_palette().hairline;
+                        style.set_border(
+                            2.0,
+                            edge.r() as f64 / 255.0,
+                            edge.g() as f64 / 255.0,
+                            edge.b() as f64 / 255.0,
+                            edge.a() as f64 / 255.0,
+                        );
+                    }
+                }
+                self.material_dark = Some(dark);
+            }
             let area = {
                 let browser = self.state.browse();
                 let top = view::header_h();

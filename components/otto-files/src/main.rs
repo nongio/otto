@@ -57,6 +57,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         return otto_files::app::run_picker().await;
     }
 
+    // `--file-manager` is how the bus activates us for
+    // `org.freedesktop.FileManager1`: no window, each call starts a Files.
+    if std::env::args().any(|a| a == "--file-manager") {
+        otto_files::file_manager_service::serve().await?;
+        return Ok(());
+    }
+
     // A launcher that brought us up with an activation token passes it on,
     // so the Files that ends up showing the window may come forward with it.
     let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();

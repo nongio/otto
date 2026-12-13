@@ -1250,6 +1250,9 @@ struct FilesWindow {
     /// The window's opaque region as last declared, so it is only sent again
     /// when the file area actually moves.
     opaque_region: Option<Rect>,
+    /// Whether the material was last applied for the dark color scheme.
+    /// `None` means the window has not synchronized its material yet.
+    material_dark: Option<bool>,
     /// The modifier state, as the compositor reports it in
     /// `wl_keyboard.modifiers` — not inferred from the text a chord produces
     /// (Ctrl+I is historically a TAB character and Ctrl+H a backspace, so
@@ -1582,6 +1585,7 @@ impl FilesWindow {
             state: Arc::new(Mutex::new(browser)),
             frost: None,
             opaque_region: None,
+            material_dark: None,
             modifiers: Arc::new(Mutex::new(Modifiers::default())),
             context_menu: None,
             dropdowns: None,

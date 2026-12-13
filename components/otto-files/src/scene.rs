@@ -256,9 +256,12 @@ impl Scene {
 
         // The sidebar is frost — see [`view::sidebar_material`] — and the
         // header beside it the nearly opaque panel material.
-        let sidebar = self
-            .sidebar
-            .set_background_color(fill(view::sidebar_material()), transition.clone());
+        let sidebar = self.sidebar.set_background_color(
+            PaintColor::Solid {
+                color: LayerColor::new_rgba255(0, 0, 0, 0),
+            },
+            transition.clone(),
+        );
         self.header
             .set_background_color(fill(view::panel_material()), transition.clone());
         // The action row is the same material as the header, and for the same
@@ -476,9 +479,9 @@ impl Row {
 
         let icon_box = Rect::from_xywh(
             14.0,
-            rect.center_y() - view::ICON_SIZE / 2.0,
-            view::ICON_SIZE,
-            view::ICON_SIZE,
+            rect.center_y() - view::MILLER_ICON_SIZE / 2.0,
+            view::MILLER_ICON_SIZE,
+            view::MILLER_ICON_SIZE,
         );
         // The same painter the list uses, so a file looks the same in every
         // view rather than only in the ones that draw themselves immediately.
@@ -489,13 +492,17 @@ impl Row {
             self.cut,
             self.link,
             self.thumb.as_ref(),
+            true,
         );
 
         if !self.renaming {
             Label::new(&self.name)
                 .with_style(styles::BODY_EMPHASIZED)
                 .with_color(self.text_color)
-                .centered_on(14.0 + view::ICON_SIZE + 8.0, rect.center_y())
+                .centered_on(
+                    14.0 + view::MILLER_ICON_SIZE + view::MILLER_ICON_GAP,
+                    rect.center_y(),
+                )
                 .render(canvas);
         }
 
@@ -539,7 +546,7 @@ fn build_rows(pane: &PaneData<'_>, range: (usize, usize), f: &Frame, depth: usiz
                 .cloned();
             let icon = entry.icon_chain();
 
-            let name_x = 14.0 + view::ICON_SIZE + 8.0;
+            let name_x = 14.0 + view::MILLER_ICON_SIZE + view::MILLER_ICON_GAP;
             let trailing = if entry.is_dir { 24.0 } else { 8.0 };
             let name = view::ellipsize(&font, &entry.name, width - trailing - name_x);
 
@@ -566,7 +573,7 @@ fn build_rows(pane: &PaneData<'_>, range: (usize, usize), f: &Frame, depth: usiz
                 selection_color: if active {
                     f.theme.material_selection_focused
                 } else {
-                    f.theme.fill_quaternary
+                    f.theme.fill_secondary
                 },
             }
         })
@@ -765,7 +772,7 @@ mod tests {
             None,
         );
         let mut px = [0u8; 4];
-        let x = (14.0 + view::ICON_SIZE / 2.0) as i32;
+        let x = (14.0 + view::MILLER_ICON_SIZE / 2.0) as i32;
         let y = (view::ROW_H / 2.0) as i32;
         assert!(surface.image_snapshot().read_pixels(
             &info,
