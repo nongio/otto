@@ -589,6 +589,42 @@ pub fn restart_pill(canvas: &Canvas, x: f32, cy: f32) {
     );
 }
 
+/// A warning pill: an amber triangle with a mark, then `text`, cropped by the
+/// caller to fit. Amber regardless of theme, like [`restart_pill`].
+pub fn warning_pill(canvas: &Canvas, x: f32, cy: f32, text: &str) {
+    let style = styles::CAPTION_2;
+    let amber = Color::from_argb(0xE0, 0xB2, 0x6A, 0x00);
+    let width = style.font().measure_str(text, None).0 + WARNING_ICON + 5.0 + 14.0;
+    let rect = Rect::from_xywh(x, cy - 9.0, width, 18.0);
+    canvas.draw_rrect(
+        RRect::new_rect_xy(rect, 9.0, 9.0),
+        &fill(Color::from_argb(0x24, 0xFF, 0x9F, 0x0A)),
+    );
+    let (ix, iy) = (x + 7.0, cy - WARNING_ICON / 2.0);
+    let s = WARNING_ICON;
+    let mut triangle = stroke(amber, 1.4);
+    triangle.set_stroke_join(otto_kit::skia::paint::Join::Round);
+    triangle.set_stroke_cap(otto_kit::skia::paint::Cap::Round);
+    let mut path = otto_kit::skia::PathBuilder::new();
+    path.move_to(Point::new(ix + s / 2.0, iy + 0.5));
+    path.line_to(Point::new(ix + s - 0.5, iy + s - 1.0));
+    path.line_to(Point::new(ix + 0.5, iy + s - 1.0));
+    path.close();
+    canvas.draw_path(&path.detach(), &triangle);
+    let mut mark = stroke(amber, 1.3);
+    mark.set_stroke_cap(otto_kit::skia::paint::Cap::Round);
+    canvas.draw_line(
+        Point::new(ix + s / 2.0, iy + s * 0.38),
+        Point::new(ix + s / 2.0, iy + s * 0.64),
+        &mark,
+    );
+    canvas.draw_circle(Point::new(ix + s / 2.0, iy + s * 0.8), 0.7, &fill(amber));
+    text_centered_y(canvas, text, x + 7.0 + s + 5.0, cy, style, amber);
+}
+
+/// The warning sign's size, in points.
+const WARNING_ICON: f32 = 11.0;
+
 /// Hairline between rows, inset from the leading edge like a grouped list.
 pub fn separator(canvas: &Canvas, x0: f32, x1: f32, y: f32, theme: &Theme) {
     canvas.draw_line(
