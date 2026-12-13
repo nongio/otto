@@ -3197,3 +3197,15 @@ greeter-power-hibernate-denied = Гибернация не разрешена
 greeter-power-hibernate-failed = Не удалось перейти в гибернацию
 lock-power-hibernate-denied = Гибернация не разрешена
 lock-power-hibernate-failed = Не удалось перейти в гибернацию: { $error }
+
+## Notification history and delivery
+islands-delivery-announce = Показывать
+islands-delivery-silent = Без звука
+islands-delivery-muted = Заблокировано
+islands-dnd-on = Не беспокоить: вкл.
+islands-dnd-off = Не беспокоить: выкл.
+islands-clear-all = Очистить список
+islands-show-all = Показать все
+islands-unread-count = Уведомления: { $count } · Показать все
+islands-history-empty = Нет непрочитанных уведомлений
+islands-dismiss = Закрыть { $title }

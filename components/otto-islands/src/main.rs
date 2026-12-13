@@ -7,6 +7,7 @@ mod dictation;
 mod dock_overlays;
 mod mpris;
 mod music;
+mod notification_center;
 mod notification_permission;
 mod notifications;
 mod renderer;
@@ -93,6 +94,7 @@ enum IslandMode {
 #[derive(Clone, PartialEq)]
 struct IslandContent {
     mode: IslandMode,
+    count: Option<usize>,
     /// For the music island: what the track looks like (title, artist,
     /// whether art is loaded, playing, the control being pressed).
     track: Option<(String, String, bool, bool, Option<music::MusicAction>)>,
@@ -106,15 +108,14 @@ struct IslandContent {
     h: f32,
 }
 
-/// An island is one notification. There is no separate group header and no
-/// separate card: the island *is* the notification, and expanding it grows
-/// this same bubble into the full title/body/actions layout. Notifications
-/// from the same app are grouped visually by overlapping their islands into
-/// a peek stack, not by collapsing them into one representative.
+/// One visible row slot: a recent app representative, history button, or
+/// independent activity. Unread notification entries live in shared state.
 struct Island {
     /// The notification this island represents.
     activity_id: u64,
-    /// Grouping key — same-app islands overlap into one stack.
+    notification_group: bool,
+    count: Option<usize>,
+    /// Application represented by this row slot.
     app_id: String,
     icon: String,
     surface: SubsurfaceSurface,
@@ -209,18 +210,15 @@ struct DialogPanel {
 
 struct IslandApp {
     state: SharedState,
+    center: notification_center::Center,
+    center_surface: Option<SubsurfaceSurface>,
     layer_surface: Option<LayerShellSurface>,
     islands: Vec<Island>,
     surfaces_ready: bool,
     /// Which island (by notification id) is currently focused (Compact/Expanded).
     focused_island: Option<u64>,
-    /// Which island the pointer is over — it grows to the peek size.
+    /// Hover freezes notification app slots without changing their size.
     hovered_island: Option<u64>,
-    /// Which group (by app_id) the pointer is over — that stack fans out.
-    hovered_app: Option<String>,
-    /// Last applied front-to-back order, so subsurfaces are only restacked
-    /// when the order actually changes.
-    last_stack_order: Option<Vec<u64>>,
     /// Width the last layout pass centered the island row within.
     last_content_width: f32,
     /// The island the last push radiated from — kept so the row cascades back
@@ -271,13 +269,13 @@ impl IslandApp {
     fn new(state: SharedState, music_monitor: MusicMonitor, dictation: DictationMonitor) -> Self {
         Self {
             state,
+            center: notification_center::Center::default(),
+            center_surface: None,
             layer_surface: None,
             islands: Vec::new(),
             surfaces_ready: false,
             focused_island: None,
             hovered_island: None,
-            hovered_app: None,
-            last_stack_order: None,
             last_content_width: LAYER_W as f32,
             last_active_island: None,
             pending_destroy: Vec::new(),
@@ -379,13 +377,34 @@ impl IslandApp {
         // running, whether or not the island for it is still on screen.
         self.dock_overlays.sync(&notifications);
 
-        // A quiet activity is reported to the dock and nowhere else, so as
-        // far as the row is concerned it is not there at all.
-        let notifications: Vec<Activity> = notifications
-            .into_iter()
-            .filter(|a| !a.quiet)
-            .collect::<Vec<_>>();
+        let counts = notification_center::counts(&notifications);
+        let frozen = (self.hovered_island.is_some() || self.center.panel.is_some()).then(|| {
+            self.islands
+                .iter()
+                .filter(|i| i.notification_group)
+                .map(|i| i.app_id.clone())
+                .collect::<Vec<_>>()
+        });
+        let state = self.state.lock().unwrap();
+        let notifications = notification_center::projection(
+            &notifications,
+            &state.notification_settings,
+            std::time::Instant::now(),
+            frozen.as_deref(),
+        );
+        drop(state);
 
+        // Keep the app's surface when its representative notification changes.
+        for island in self.islands.iter_mut().filter(|i| i.notification_group) {
+            if let Some(a) = notifications.iter().find(|a| {
+                a.source == activity::ActivitySource::Notification && a.app_id == island.app_id
+            }) {
+                if self.hovered_island == Some(island.activity_id) {
+                    self.hovered_island = Some(a.id);
+                }
+                island.activity_id = a.id;
+            }
+        }
         // Remove islands whose notification is gone.
         let mut removed_island = false;
         let mut i = 0;
@@ -396,8 +415,13 @@ impl IslandApp {
             {
                 i += 1;
             } else {
-                let island = self.islands.remove(i);
+                let mut island = self.islands.remove(i);
                 tracing::info!(app_id = %island.app_id, id = island.activity_id, "island removed");
+                if island.notification_group {
+                    island.surface.destroy();
+                    removed_island = true;
+                    continue;
+                }
                 renderer::animate_dismiss(&island.surface, 1.2);
                 if let Some(visualiser) = island.visualiser {
                     self.defer_destroy(visualiser.surface);
@@ -425,6 +449,8 @@ impl IslandApp {
             };
             self.islands.push(Island {
                 activity_id: activity.id,
+                notification_group: activity.source == activity::ActivitySource::Notification,
+                count: None,
                 app_id: activity.app_id.clone(),
                 icon: activity.icon.clone(),
                 surface,
@@ -433,7 +459,9 @@ impl IslandApp {
                 // A new notification announces itself Expanded for a few
                 // seconds, then settles back into its app's stack. Music and
                 // dictation are not news: they arrive as a pill.
-                peek_until: (!is_running)
+                peek_until: (!is_running
+                    && activity.source != activity::ActivitySource::Notification
+                    && activity.id != notification_center::HISTORY_ID)
                     .then(|| std::time::Instant::now() + Duration::from_secs(ARRIVAL_READ_SECS)),
                 last_layout: (0.0, 0.0, 0.0, 0.0),
                 last_content: None,
@@ -449,6 +477,13 @@ impl IslandApp {
         // Refresh cached per-notification data.
         for island in &mut self.islands {
             if let Some(a) = notifications.iter().find(|a| a.id == island.activity_id) {
+                island.count = if island.notification_group {
+                    counts.get(&island.app_id).copied()
+                } else if island.activity_id == notification_center::HISTORY_ID {
+                    Some(a.body.trim_start_matches('+').parse().unwrap_or(0))
+                } else {
+                    None
+                };
                 island.actions = a.actions.clone();
                 island.icon = a.icon.clone();
                 island.body = a.body.clone();
@@ -486,7 +521,7 @@ impl IslandApp {
         // open — so a burst of notifications doesn't blow the row up into a
         // wall of pills. A running task is no exception: shrunk to Mini its
         // ring still reads, so it takes its turn like everything else.
-        let compact_id = self.hovered_island.or(self.focused_island).or(arriving);
+        let compact_id = self.focused_island.or(arriving);
 
         // Music and dictation rest as a pill and only drop to a dot to make
         // room for another island that is open or being looked at.
@@ -496,7 +531,9 @@ impl IslandApp {
 
         for island in &mut self.islands {
             let id = Some(island.activity_id);
-            if island.mode == IslandMode::Expanded && island.opened_by_user {
+            if island.notification_group || island.activity_id == notification_center::HISTORY_ID {
+                island.mode = IslandMode::Mini;
+            } else if island.mode == IslandMode::Expanded && island.opened_by_user {
                 // User-opened: only user interaction (click / focus loss) closes it.
             } else if id == expand_id {
                 island.mode = IslandMode::Expanded;
@@ -514,36 +551,12 @@ impl IslandApp {
     // Layout: position all islands and their cards
     // -----------------------------------------------------------------------
 
-    /// Islands grouped by app, front-to-back within each group.
-    ///
-    /// Groups are ordered by their oldest notification so a group keeps its
-    /// place in the row as notifications come and go. Within a group it is
-    /// always newest-first: focusing or hovering an island grows it where it
-    /// stands rather than pulling it to the front, so the deck never
-    /// reshuffles under the pointer.
+    /// Each row slot stands alone; notifications have already been grouped.
     fn group_order(&self) -> Vec<Vec<usize>> {
-        // `self.islands` is already in arrival order, so nothing is sorted
-        // here: groups appear in the order their first notification did, and
-        // members in the order they arrived. Reversing a group's members just
-        // expresses the same row front-to-back, since the newest bubble is the
-        // rightmost one and sits on top.
-        let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
-        for (idx, island) in self.islands.iter().enumerate() {
-            match groups.iter_mut().find(|(app, _)| *app == island.app_id) {
-                Some((_, members)) => members.push(idx),
-                None => groups.push((island.app_id.clone(), vec![idx])),
-            }
-        }
-        groups
-            .into_iter()
-            .map(|(_, mut members)| {
-                members.reverse();
-                members
-            })
-            .collect()
+        (0..self.islands.len()).map(|idx| vec![idx]).collect()
     }
 
-    fn layout(&mut self, notifications: &[Activity], reposition_delay: bool) {
+    fn layout(&mut self, notifications: &[Activity], _reposition_delay: bool) {
         // A shrunk dialog takes a slot at the end of the row: a circle, or the
         // peek pill while hovered.
         let dialog_slot = self.dialog_shrunk_size().map(|(w, _)| w);
@@ -564,22 +577,12 @@ impl IslandApp {
 
         let groups = self.group_order();
 
-        // Measure every island, then lay each group out as an overlapped stack.
+        // Measure independent slots, then place them with a fixed gap.
         // (idx, offset within group, w, h)
         let mut placements: Vec<Vec<(usize, f32, f32, f32)>> = Vec::new();
         let mut group_widths: Vec<f32> = Vec::new();
 
         for members in &groups {
-            let app_id = &self.islands[members[0]].app_id;
-            let step = if self.hovered_app.as_deref() == Some(app_id.as_str()) {
-                renderer::FAN_STEP
-            } else {
-                renderer::PEEK_STEP
-            };
-
-            // Measure every member first, then place them: the front of the
-            // stack sits at the right-hand end of the group and the older
-            // bubbles peek out to its left, behind it.
             let mut sizes: Vec<(usize, f32, f32)> = Vec::new();
             for &idx in members {
                 let island = &self.islands[idx];
@@ -588,7 +591,9 @@ impl IslandApp {
                     _ if island.is_dictation() => {
                         DictationMonitor::mode_size(island.mode, &title_of(island), &island.body)
                     }
-                    IslandMode::Mini => (MINI_H, MINI_H),
+                    IslandMode::Mini => {
+                        (if island.count.is_some() { 64.0 } else { MINI_H }, MINI_H)
+                    }
                     IslandMode::Compact => (renderer::pill_width(&title_of(island)), COMPACT_H),
                     IslandMode::Expanded => {
                         let h = notifications
@@ -602,35 +607,13 @@ impl IslandApp {
                 sizes.push((idx, w, h));
             }
 
-            // Place every member in arrival order, left to right. Each bubble
-            // covers a fixed slice of the one before it, so the step comes
-            // from the bubble's own width: growing to compact — or opening
-            // fully — pushes the newer ones along instead of expanding
-            // underneath them, and nothing ever changes places.
-            let overlap = (MINI_H - step).max(0.0);
-            let n = sizes.len();
-            let mut placed: Vec<(usize, f32, f32, f32)> = Vec::new();
-            let mut group_w = 0.0_f32;
-            let mut x = 0.0_f32;
-
-            for (k, &(idx, w, h)) in sizes.iter().rev().enumerate() {
-                let expanded = self.islands[idx].mode == IslandMode::Expanded;
-                // An open notification is a panel, not a bubble in the deck:
-                // it stands clear of its neighbours instead of overlapping.
-                if expanded {
-                    x += GAP;
-                }
-                placed.push((idx, x, w, h));
-                group_w = group_w.max(x + w);
-
-                if expanded {
-                    x += w + GAP;
-                } else if n - 1 - k < renderer::MAX_STACK {
-                    // Anything deeper than MAX_STACK from the front piles up
-                    // in place, so a huge group can't stretch the row.
-                    x += (w - overlap).max(0.0);
-                }
+            let mut placed = Vec::new();
+            let mut group_w = 0.0;
+            for (idx, w, h) in sizes {
+                placed.push((idx, group_w, w, h));
+                group_w += w + GAP;
             }
+            group_w = (group_w - GAP).max(0.0);
 
             group_widths.push(group_w);
             placements.push(placed);
@@ -693,13 +676,13 @@ impl IslandApp {
             .unwrap_or(0);
 
         // Redraw buffers whose content changed, then animate to the new layout.
-        let layout_delay = if reposition_delay { 0.4 } else { 0.0 };
+        let layout_delay = 0.0;
         let music = self.music_renderer();
         for (idx, w, h, cx, cy) in targets {
             let cascade = row
                 .iter()
                 .position(|&i| i == idx)
-                .map(|p| p.abs_diff(source_pos) as f64 * CASCADE_STAGGER_SECS)
+                .map(|p| (p.abs_diff(source_pos) as f64 * CASCADE_STAGGER_SECS).min(0.105))
                 .unwrap_or(0.0);
             let activity = notifications
                 .iter()
@@ -720,8 +703,10 @@ impl IslandApp {
                         mr.pressed,
                     )
                 });
+            let count = self.islands[idx].count;
             let content = IslandContent {
                 mode,
+                count,
                 track,
                 icon: activity.icon.clone(),
                 title: activity.title.clone(),
@@ -754,6 +739,16 @@ impl IslandApp {
                     }),
                     IslandMode::Mini => draw_content(surface, w, h, |canvas| {
                         renderer::draw_mini(canvas, &activity.icon, activity.progress, w, h);
+                        if let Some(count) = count {
+                            notification_center::draw_count(
+                                canvas,
+                                count,
+                                activity.id == notification_center::HISTORY_ID
+                                    && activity.body.starts_with('+'),
+                                w,
+                                h,
+                            );
+                        }
                     }),
                     IslandMode::Compact => draw_content(surface, w, h, |canvas| {
                         renderer::draw_pill(
@@ -830,43 +825,8 @@ impl IslandApp {
             }
         }
 
-        // Z-order only — this never moves anything, it just decides what
-        // draws on top: an open notification, then the deck front-to-back.
-        let stacking: Vec<Vec<usize>> = groups
-            .iter()
-            .map(|members| {
-                let mut m = members.clone();
-                m.sort_by_key(|&i| self.islands[i].mode != IslandMode::Expanded);
-                m
-            })
-            .collect();
-        let restacked = self.restack(&stacking);
         let size_changed = self.update_layer_size();
-        self.update_input_region(size_changed || restacked);
-    }
-
-    /// Keep the front of each stack visually on top. Wayland subsurface
-    /// stacking is parent-relative: for this top-anchored layer surface
-    /// `place_above` pushes a surface *behind*, so walking each group
-    /// front-to-back and placing each one above its predecessor puts the
-    /// front island on top. Returns true when the order actually changed.
-    fn restack(&mut self, groups: &[Vec<usize>]) -> bool {
-        let order: Vec<u64> = groups
-            .iter()
-            .flat_map(|m| m.iter().map(|&i| self.islands[i].activity_id))
-            .collect();
-        if self.last_stack_order.as_ref() == Some(&order) {
-            return false;
-        }
-        for members in groups {
-            for pair in members.windows(2) {
-                let (front, behind) = (pair[0], pair[1]);
-                let front_surface = self.islands[front].surface.wl_surface().clone();
-                self.islands[behind].surface.place_above(&front_surface);
-            }
-        }
-        self.last_stack_order = Some(order);
-        true
+        self.update_input_region(size_changed);
     }
 
     // -----------------------------------------------------------------------
@@ -885,6 +845,9 @@ impl IslandApp {
         for island in &self.islands {
             let (_, h, _, cy) = island.last_layout;
             max_h = max_h.max(cy + h / 2.0 + 4.0);
+        }
+        if let Some(panel) = &self.center.panel {
+            max_h = max_h.max(DIALOG_TOP + panel.height() + 12.0);
         }
         if let Some(panel) = self.dialog.as_ref().filter(|p| !p.presence.collapsed()) {
             max_h = max_h.max(DIALOG_TOP + panel.layout_h + 12.0);
@@ -924,6 +887,15 @@ impl IslandApp {
                     h.ceil() as i32,
                 ));
             }
+        }
+
+        if let Some(panel) = &self.center.panel {
+            rects.push((
+                (self.layer_width() - notification_center::WIDTH) as i32 / 2,
+                DIALOG_TOP as i32,
+                notification_center::WIDTH as i32,
+                panel.height().ceil() as i32,
+            ));
         }
 
         // A dialog panel captures input over its own rect. A modal dialog
@@ -971,7 +943,7 @@ impl IslandApp {
 
     /// What is at (px, py): the island hit, and which of its inline action
     /// buttons if the hit landed on one. Islands are tested front-to-back
-    /// within each group so the top of an overlapped stack wins.
+    /// in row order; notification groups open history instead of inline actions.
     fn hit_test(&self, px: f32, py: f32) -> Option<(u64, Option<String>)> {
         for members in self.group_order() {
             for idx in members {
@@ -1019,6 +991,10 @@ impl IslandApp {
         if self.handle_dialog_click(px, py) {
             return;
         }
+        if let Some(hit) = self.center_hit(px, py) {
+            self.center_action(hit);
+            return;
+        }
         let Some((activity_id, action_id)) = self.hit_test(px, py) else {
             return;
         };
@@ -1031,6 +1007,14 @@ impl IslandApp {
         };
 
         self.last_interaction = std::time::Instant::now();
+        if self.islands[idx].notification_group || activity_id == notification_center::HISTORY_ID {
+            let app = self.islands[idx]
+                .notification_group
+                .then(|| self.islands[idx].app_id.clone());
+            self.open_center(app);
+            return;
+        }
+        self.close_center();
 
         // The card asking for a dictation model opens Settings where it
         // downloads.
@@ -1233,7 +1217,7 @@ impl IslandApp {
     /// elsewhere takes it away again, which shrinks the dialog.
     fn sync_dialog_keyboard(&mut self) {
         let modal = self.dialog.as_ref().is_some_and(|p| p.view.modal);
-        let pulse = self.dialog.is_some() && self.focus_pulse_until.is_some();
+        let pulse = self.focus_pulse_until.is_some();
         // A request to Ask being dictated has no field to take Escape.
         let exclusive = modal || pulse || self.dictation.wants_keyboard();
         if exclusive == self.keyboard_exclusive {
@@ -1930,6 +1914,15 @@ impl App for IslandApp {
         Ok(())
     }
 
+    fn on_theme_changed(&mut self, _ctx: &AppContext) {
+        for island in &mut self.islands {
+            island.last_content = None;
+            island.last_layout = (0.0, 0.0, 0.0, 0.0);
+        }
+        self.invalidate_center();
+        self.state.lock().unwrap().dirty = true;
+    }
+
     fn on_configure_layer(&mut self, _ctx: &AppContext, _w: i32, _h: i32, _serial: u32) {
         // Redraw on *every* configure, not just the first. The parent surface is
         // fully transparent, but its buffer is what bounds the input region: a
@@ -1961,6 +1954,24 @@ impl App for IslandApp {
         let mut tree = A11yTree::new(otto_kit::t!("a11y-notifications"));
 
         for island in &self.islands {
+            if island.notification_group || island.activity_id == notification_center::HISTORY_ID {
+                let (w, h, cx, cy) = island.last_layout;
+                tree.control(
+                    island_focus(island.activity_id),
+                    Rect::from_xywh(cx - w / 2.0, cy - h / 2.0, w, h),
+                    Role::Button,
+                    true,
+                    |node| {
+                        node.set_label(if island.notification_group {
+                            format!("{}: {}", island.app_id, island.count.unwrap_or(0))
+                        } else {
+                            otto_kit::t_owned!("a11y-notifications")
+                        });
+                        node.add_action(Action::Click);
+                    },
+                );
+                continue;
+            }
             let Some(activity) = state
                 .activities
                 .iter()
@@ -2025,6 +2036,45 @@ impl App for IslandApp {
             );
         }
 
+        if let Some(panel) = &self.center.panel {
+            if let Some(activity) = panel.entries.first().filter(|_| panel.until.is_some()) {
+                tree.group_with(
+                    otto_kit::focus::FocusId::new(format!("announcement-{}", activity.id)),
+                    Role::Alert,
+                    |node| {
+                        node.set_label(activity.title.clone());
+                        node.set_description(activity.body.clone());
+                        node.set_live(if activity.priority == Priority::Critical {
+                            otto_kit::accessibility::Live::Assertive
+                        } else {
+                            otto_kit::accessibility::Live::Polite
+                        });
+                    },
+                    |_| {},
+                );
+            }
+            for control in &panel.controls {
+                let mut rect = control.rect;
+                rect.offset((
+                    (self.layer_width() - notification_center::WIDTH) / 2.0,
+                    DIALOG_TOP,
+                ));
+                tree.control(
+                    notification_center::control_focus(&control.hit),
+                    rect,
+                    Role::Button,
+                    true,
+                    |node| {
+                        node.set_label(control.label.clone());
+                        node.add_action(Action::Click);
+                    },
+                );
+            }
+            if let Some(control) = panel.controls.get(panel.focus) {
+                tree.set_focus(notification_center::control_focus(&control.hit));
+            }
+        }
+
         // The island the user opened is the one being read; a fresh arrival
         // announces itself through the live region instead.
         if let Some(focused) = self.focused_island {
@@ -2045,6 +2095,30 @@ impl App for IslandApp {
             return;
         }
 
+        if let Some(hit) = self
+            .center
+            .panel
+            .as_ref()
+            .and_then(|p| {
+                p.controls.iter().find(|c| {
+                    otto_kit::accessibility::node_id(notification_center::control_focus(&c.hit))
+                        == request.target_node
+                })
+            })
+            .map(|c| c.hit.clone())
+        {
+            self.center_action(hit);
+            return;
+        }
+        if let Some(island) = self.islands.iter().find(|i| {
+            (i.notification_group || i.activity_id == notification_center::HISTORY_ID)
+                && otto_kit::accessibility::node_id(island_focus(i.activity_id))
+                    == request.target_node
+        }) {
+            let app = island.notification_group.then(|| island.app_id.clone());
+            self.open_center(app);
+            return;
+        }
         let Ok(state) = self.state.lock() else {
             return;
         };
@@ -2076,7 +2150,7 @@ impl App for IslandApp {
 
         // Focus timeout: shrink Compact → Mini after inactivity.
         // Pause the timer while the pointer is hovering over any island.
-        if self.hovered_app.is_some() {
+        if self.hovered_island.is_some() {
             self.last_interaction = std::time::Instant::now();
         }
         let elapsed = self.last_interaction.elapsed().as_secs_f64();
@@ -2145,8 +2219,9 @@ impl App for IslandApp {
             }
         }
 
+        let expired_notifications = self.state.lock().unwrap().check_expired_refocus();
+        self.update_center(now);
         let mut state = self.state.lock().unwrap();
-        state.check_expired_refocus();
 
         let dirty = state.dirty;
         if dirty {
@@ -2154,9 +2229,14 @@ impl App for IslandApp {
         }
         drop(state);
 
+        for id in expired_notifications {
+            emit_notification_closed(id, 1);
+        }
+
         if dirty {
             self.sync();
             self.sync_dialog();
+            self.render_center();
         }
     }
 
@@ -2166,6 +2246,7 @@ impl App for IslandApp {
     fn idle_timeout(&self) -> Option<Duration> {
         let now = std::time::Instant::now();
         let mut deadlines: Vec<std::time::Instant> = Vec::new();
+        deadlines.extend(self.center.deadline(now));
 
         for (_, queued_at) in &self.pending_destroy {
             deadlines.push(*queued_at + Duration::from_secs_f64(DESTROY_DELAY_SECS));
@@ -2217,7 +2298,16 @@ impl App for IslandApp {
                 return Some(Duration::ZERO);
             }
             for a in &state.activities {
-                if a.timeout_ms > 0 && !a.expired {
+                if a.source == activity::ActivitySource::Notification
+                    && self.hovered_island.is_none()
+                    && self.center.panel.is_none()
+                {
+                    let until = a.created_at + notification_center::RECENT;
+                    if until > now {
+                        deadlines.push(until);
+                    }
+                }
+                if a.timeout_ms > 0 && !a.expired && !a.live {
                     deadlines.push(a.created_at + Duration::from_millis(a.timeout_ms as u64));
                 }
             }
@@ -2245,6 +2335,13 @@ impl App for IslandApp {
                 28 | 96 => self.dictation.stop(),
                 _ => {}
             }
+            return;
+        }
+        if state == KeyState::Pressed
+            && self.center.panel.is_some()
+            && self.dialog.as_ref().is_none_or(|p| p.presence.collapsed())
+        {
+            self.center_key(key);
             return;
         }
         // A shrunk dialog answers nothing from the keyboard: the island layer
@@ -2307,6 +2404,7 @@ impl App for IslandApp {
         _ctx: &AppContext,
         _surface: &wayland_client::protocol::wl_surface::WlSurface,
     ) {
+        self.close_center();
         // Collapse an open notification on focus loss.
         let mut changed = false;
         for island in &mut self.islands {
@@ -2337,6 +2435,11 @@ impl App for IslandApp {
             match event.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
                     let (px, py) = event.position;
+                    let over_center = self.over_center(px as f32, py as f32);
+                    if self.center.hovered && !over_center {
+                        self.state.lock().unwrap().dirty = true;
+                    }
+                    self.center.hovered = over_center;
                     if self.over_open_dialog(px as f32, py as f32) {
                         if let Some(panel) = self.dialog.as_mut() {
                             panel.presence.pointer_over(std::time::Instant::now());
@@ -2353,31 +2456,25 @@ impl App for IslandApp {
                         over_circle || self.over_dialog_control(px as f32, py as f32);
                     let hit = self.hit_test(px as f32, py as f32);
                     let new_island = hit.as_ref().map(|(id, _)| *id);
-                    let new_app = new_island.and_then(|id| {
-                        self.islands
-                            .iter()
-                            .find(|i| i.activity_id == id)
-                            .map(|i| i.app_id.clone())
-                    });
-                    // The hovered island grows; its whole group fans out.
-                    if new_island != self.hovered_island || new_app != self.hovered_app {
+                    if new_island != self.hovered_island {
                         self.hovered_island = new_island;
-                        self.hovered_app = new_app;
-                        let mut state = self.state.lock().unwrap();
-                        state.dirty = true;
+                        self.state.lock().unwrap().dirty = true;
                     }
-                    if hit.is_some() || over_dialog_control {
+                    if hit.is_some()
+                        || over_dialog_control
+                        || self.center_hit(px as f32, py as f32).is_some()
+                    {
                         AppContext::set_cursor_shape(otto_kit::CursorShape::Pointer);
                     } else {
                         AppContext::set_cursor_shape(otto_kit::CursorShape::Default);
                     }
                 }
                 PointerEventKind::Leave { .. } => {
-                    if self.hovered_app.is_some()
-                        || self.hovered_island.is_some()
-                        || self.dialog_hovered
-                    {
-                        self.hovered_app = None;
+                    if self.center.hovered {
+                        self.state.lock().unwrap().dirty = true;
+                    }
+                    self.center.hovered = false;
+                    if self.hovered_island.is_some() || self.dialog_hovered {
                         self.hovered_island = None;
                         self.dialog_hovered = false;
                         let mut state = self.state.lock().unwrap();
@@ -2393,6 +2490,11 @@ impl App for IslandApp {
                     let (px, py) = event.position;
                     if self.over_open_dialog(px as f32, py as f32) {
                         self.scroll_dialog(vertical.absolute as f32);
+                    } else if self.over_center(px as f32, py as f32) {
+                        if let Some(panel) = &mut self.center.panel {
+                            panel.scroll += vertical.absolute as f32;
+                        }
+                        self.render_center();
                     }
                 }
                 _ => {}

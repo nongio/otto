@@ -1,7 +1,12 @@
 # Notification Daemon (Island Integration)
 
-**Status:** draft  
+**Status:** superseded design
 **Related specs:** dynamic-island
+
+The implemented daemon is part of `otto-islands`. Its current grouping,
+history, delivery, expiry and resource limits are specified in
+[notification-island](notification-island.md); that specification supersedes
+the per-notification-surface design recorded below.
 
 ## Summary
 

@@ -3122,3 +3122,15 @@ greeter-power-hibernate-denied = Hibernação não permitida
 greeter-power-hibernate-failed = Não foi possível hibernar
 lock-power-hibernate-denied = Hibernação não permitida
 lock-power-hibernate-failed = Não foi possível hibernar: { $error }
+
+## Notification history and delivery
+islands-delivery-announce = Anunciar
+islands-delivery-silent = Silencioso
+islands-delivery-muted = Bloqueado
+islands-dnd-on = Não perturbe: sim
+islands-dnd-off = Não perturbe: não
+islands-clear-all = Limpar lista
+islands-show-all = Mostrar todas
+islands-unread-count = { $count } notificações · Ver todas
+islands-history-empty = Nenhuma notificação não lida
+islands-dismiss = Dispensar { $title }

@@ -3255,3 +3255,15 @@ audio-virtual-recording-mix = Recording mix
 audio-virtual-recording-mix-add = Mix for Recording
 audio-virtual-hears-none = Hears nothing yet. Apps show up here while they play.
 audio-engine-low-latency = Low Latency
+
+## Notification history and delivery
+islands-delivery-announce = Announce
+islands-delivery-silent = Silent
+islands-delivery-muted = Muted
+islands-dnd-on = Do Not Disturb: on
+islands-dnd-off = Do Not Disturb: off
+islands-clear-all = Clear shown
+islands-show-all = Show all
+islands-unread-count = { $count } notifications · View all
+islands-history-empty = No unread notifications
+islands-dismiss = Dismiss { $title }

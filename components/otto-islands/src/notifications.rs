@@ -120,6 +120,11 @@ impl NotificationDaemon {
         }
 
         let mut state = self.state.lock().unwrap();
+        if state.notification_settings.delivery(&app_id)
+            == crate::notification_center::Delivery::Muted
+        {
+            return Ok(notification_permission::dropped_id());
+        }
         let (activity_id, notification_id) = state.create_notification(
             app_id,
             replaces_id,

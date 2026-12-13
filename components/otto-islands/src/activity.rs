@@ -75,8 +75,6 @@ pub struct Activity {
     pub category: Option<String>,
     pub image_path: Option<String>,
     pub transient: bool,
-    // Set by callers but not yet read by the renderer/state update loop.
-    #[allow(dead_code)]
     pub resident: bool,
     pub notification_id: Option<u32>,
     pub source: ActivitySource,

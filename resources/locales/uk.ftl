@@ -3192,3 +3192,15 @@ greeter-power-hibernate-denied = Гібернацію не дозволено
 greeter-power-hibernate-failed = Не вдалося перейти в гібернацію
 lock-power-hibernate-denied = Гібернацію не дозволено
 lock-power-hibernate-failed = Не вдалося перейти в гібернацію: { $error }
+
+## Notification history and delivery
+islands-delivery-announce = Показувати
+islands-delivery-silent = Без звуку
+islands-delivery-muted = Заблоковано
+islands-dnd-on = Не турбувати: увімк.
+islands-dnd-off = Не турбувати: вимк.
+islands-clear-all = Очистити список
+islands-show-all = Показати всі
+islands-unread-count = Сповіщення: { $count } · Показати всі
+islands-history-empty = Немає непрочитаних сповіщень
+islands-dismiss = Закрити { $title }

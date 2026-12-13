@@ -30,16 +30,6 @@ const ACTION_ROW_GAP: f32 = 8.0;
 /// rounded pill/circle it grew out of.
 pub const CARD_RADIUS: f32 = 12.0;
 
-/// Horizontal offset between stacked islands of the same app at rest — small,
-/// so they read as one deck with only a sliver of each one behind showing.
-pub const PEEK_STEP: f32 = 8.0;
-/// Offset between stacked islands when the group is hovered — fanned out far
-/// enough that each one can be aimed at and clicked individually.
-pub const FAN_STEP: f32 = 20.0;
-/// Islands past this depth in a group pile up at the same offset, so a huge
-/// group can't grow the row without bound.
-pub const MAX_STACK: usize = 5;
-
 /// Thickness of the ring a live activity wears around its icon.
 const RING_STROKE: f32 = 2.5;
 /// How much of the ring the icon inside it takes up. The icon is the smaller
@@ -565,7 +555,7 @@ pub fn card_action_rects(
     action_button_rects(actions, text_x, max_w, action_row_y(body, has_progress, w))
 }
 
-fn truncate_text(text: &str, font: &otto_kit::skia::Font, max_width: f32) -> String {
+pub(crate) fn truncate_text(text: &str, font: &otto_kit::skia::Font, max_width: f32) -> String {
     let (width, _) = font.measure_str(text, None);
     if width <= max_width {
         return text.to_string();

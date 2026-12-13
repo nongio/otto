@@ -3055,3 +3055,15 @@ greeter-power-hibernate-denied = ハイバネートは許可されていませ�
 greeter-power-hibernate-failed = ハイバネートできませんでした
 lock-power-hibernate-denied = ハイバネートは許可されていません
 lock-power-hibernate-failed = ハイバネートできませんでした: { $error }
+
+## Notification history and delivery
+islands-delivery-announce = 通知を表示
+islands-delivery-silent = サイレント
+islands-delivery-muted = ブロック
+islands-dnd-on = 通知を制限：オン
+islands-dnd-off = 通知を制限：オフ
+islands-clear-all = 一覧を消去
+islands-show-all = すべて表示
+islands-unread-count = { $count } 件の通知 · すべて表示
+islands-history-empty = 未読の通知はありません
+islands-dismiss = 「{ $title }」を閉じる

@@ -3096,3 +3096,15 @@ greeter-power-hibernate-denied = Tiefschlaf nicht erlaubt
 greeter-power-hibernate-failed = Tiefschlaf nicht möglich
 lock-power-hibernate-denied = Tiefschlaf nicht erlaubt
 lock-power-hibernate-failed = Tiefschlaf nicht möglich: { $error }
+
+## Notification history and delivery
+islands-delivery-announce = Ankündigen
+islands-delivery-silent = Lautlos
+islands-delivery-muted = Blockiert
+islands-dnd-on = Nicht stören: an
+islands-dnd-off = Nicht stören: aus
+islands-clear-all = Liste leeren
+islands-show-all = Alle anzeigen
+islands-unread-count = { $count } Mitteilungen · Alle ansehen
+islands-history-empty = Keine ungelesenen Mitteilungen
+islands-dismiss = { $title } verwerfen

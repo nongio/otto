@@ -3058,3 +3058,15 @@ greeter-power-hibernate-denied = 不允许休眠
 greeter-power-hibernate-failed = 无法休眠
 lock-power-hibernate-denied = 不允许休眠
 lock-power-hibernate-failed = 无法休眠：{ $error }
+
+## Notification history and delivery
+islands-delivery-announce = 显示通知
+islands-delivery-silent = 静默
+islands-delivery-muted = 已屏蔽
+islands-dnd-on = 勿扰模式：开
+islands-dnd-off = 勿扰模式：关
+islands-clear-all = 清空列表
+islands-show-all = 显示全部
+islands-unread-count = { $count } 条通知 · 查看全部
+islands-history-empty = 没有未读通知
+islands-dismiss = 关闭 { $title }
