@@ -31,14 +31,16 @@ pub const WINDOW_H: f32 = 640.0;
 /// Below this the sidebar and a content column stop both fitting.
 pub const MIN_W: f32 = 560.0;
 pub const MIN_H: f32 = 360.0;
-pub const CORNER: f32 = 12.0;
 
-/// [`CORNER`], or square on a desktop configured without rounded corners —
+/// The kit's floating window radius, or square on a desktop configured without rounded corners —
 /// and whatever the tile decoration leaves a tile while the window is tiled:
 /// a smaller radius under *minimal*, square under the others, the same
 /// answer every other window on the desktop gives.
 pub fn corner() -> f32 {
-    WindowDecoration::corner_radius_for(decoration_variant(), CORNER)
+    WindowDecoration::corner_radius_for(
+        decoration_variant(),
+        WindowDecoration::FLOATING_CORNER_RADIUS,
+    )
 }
 /// The window's own titlebar, while it floats.
 pub const TITLEBAR_H: f32 = WindowDecoration::SIDEBAR_HEIGHT;

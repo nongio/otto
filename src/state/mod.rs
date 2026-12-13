@@ -2748,7 +2748,7 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             } else {
                 otto_kit::components::titlebar::WindowDecoration::corner_radius_for(
                     window.decoration_variant(),
-                    12.0,
+                    otto_kit::components::titlebar::WindowDecoration::FLOATING_CORNER_RADIUS,
                 )
             },
             controls_hovered: window_view.decoration_state().controls_hovered,

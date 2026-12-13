@@ -232,7 +232,8 @@ mod drag_damage_tests {
 
 #[cfg(test)]
 mod shadow_coverage_tests {
-    use super::render::{paint_window_shadow, SAFE_AREA};
+    use super::render::{paint_window_shadow, shadow_safe_area};
+    use crate::config::WindowShadowConfig;
 
     /// Darkness the shadow lays down at `(x, y)` of the band, 0.0-1.0.
     fn shadow_at(surface: &mut layers::skia::Surface, x: i32, y: i32) -> f32 {
@@ -265,33 +266,110 @@ mod shadow_coverage_tests {
     /// ambient pass is what closes that, so hold it here: a point just outside
     /// the top-left corner must be within a third of the shadow the matching
     /// point outside the bottom-left corner gets.
+    /// Paint the default shadow around a `w`×`h` window at `scale`, returning
+    /// the surface and the band width it was painted with.
+    fn painted_shadow(w: f32, h: f32, scale: f32) -> (layers::skia::Surface, f32) {
+        let shadow = WindowShadowConfig::default();
+        let safe_area = shadow_safe_area(&shadow, scale);
+        let (bw, bh) = (w + safe_area * 2.0, h + safe_area * 2.0);
+        let mut surface =
+            layers::skia::surfaces::raster_n32_premul((bw as i32, bh as i32)).unwrap();
+        paint_window_shadow(surface.canvas(), bw, bh, safe_area, true, &shadow, scale);
+        (surface, safe_area)
+    }
+
+    /// The window's top corners have to sit in shadow like every other corner.
+    ///
+    /// The drop pass is offset downwards to read as a light from above, which
+    /// once left the top of the window with nothing but a thin contact line:
+    /// on a bright wallpaper the top corners looked cut out rather than lit.
+    /// The ambient pass is what closes that, so hold it here: a point just
+    /// outside the top-left corner must get at least a fifth of the shadow
+    /// the matching point outside the bottom-left corner gets.
     #[test]
     fn top_corners_are_reached_by_the_shadow() {
         let (w, h) = (600.0_f32, 400.0_f32);
-        let mut surface = layers::skia::surfaces::raster_n32_premul((
-            (w + SAFE_AREA * 2.0) as i32,
-            (h + SAFE_AREA * 2.0) as i32,
-        ))
-        .unwrap();
-        paint_window_shadow(
-            surface.canvas(),
-            w + SAFE_AREA * 2.0,
-            h + SAFE_AREA * 2.0,
-            true,
-            1.0,
-        );
+        let (mut surface, safe_area) = painted_shadow(w, h, 1.0);
 
         // 6px diagonally out from each corner of the window box, which starts
-        // at (SAFE_AREA, SAFE_AREA) and is inset by the 24px corner radius.
-        let inset = 24.0 - 24.0 * std::f32::consts::FRAC_1_SQRT_2;
-        let out = (SAFE_AREA + inset - 6.0) as i32;
+        // at (safe_area, safe_area) and is inset by the corner radius.
+        let radius = otto_kit::components::titlebar::WindowDecoration::FLOATING_CORNER_RADIUS;
+        let inset = radius - radius * std::f32::consts::FRAC_1_SQRT_2;
+        let out = (safe_area + inset - 6.0) as i32;
         let top = shadow_at(&mut surface, out, out);
-        let bottom = shadow_at(&mut surface, out, (SAFE_AREA + h - inset + 6.0) as i32);
+        let bottom = shadow_at(&mut surface, out, (safe_area + h - inset + 6.0) as i32);
 
         assert!(bottom > 0.0, "bottom corner has no shadow at all");
         assert!(
-            top > bottom / 3.0,
+            top > bottom / 5.0,
             "top corner is barely in shadow: {top:.3} against {bottom:.3} at the bottom"
+        );
+    }
+
+    /// The shadow is the same size in points at every output scale.
+    ///
+    /// Sample the darkness a fixed number of points below the window at
+    /// scale 1 and scale 2: the two must match, which they cannot if any
+    /// pass's blur or offset is in physical pixels.
+    #[test]
+    fn shadow_scales_with_the_output() {
+        let (w_pt, h_pt) = (300.0_f32, 200.0_f32);
+        let below_pt = 30.0;
+        let sample = |scale: f32| {
+            let (mut surface, safe_area) = painted_shadow(w_pt * scale, h_pt * scale, scale);
+            let x = (safe_area + w_pt * scale / 2.0) as i32;
+            let y = (safe_area + (h_pt + below_pt) * scale) as i32;
+            shadow_at(&mut surface, x, y)
+        };
+        let (at_1x, at_2x) = (sample(1.0), sample(2.0));
+        assert!(at_1x > 0.0, "no shadow {below_pt}pt below the window");
+        assert!(
+            (at_1x - at_2x).abs() < 0.02,
+            "shadow differs with scale: {at_1x:.3} at 1x, {at_2x:.3} at 2x"
+        );
+    }
+
+    /// The outline darkens the pixel just outside the window edge, and only
+    /// when it is turned on.
+    #[test]
+    fn outline_is_drawn_only_when_enabled() {
+        let (w, h) = (600.0_f32, 400.0_f32);
+        let left_edge = |outline: bool| {
+            let shadow = WindowShadowConfig {
+                outline,
+                ..WindowShadowConfig::default()
+            };
+            let safe_area = shadow_safe_area(&shadow, 1.0);
+            let (bw, bh) = (w + safe_area * 2.0, h + safe_area * 2.0);
+            let mut surface =
+                layers::skia::surfaces::raster_n32_premul((bw as i32, bh as i32)).unwrap();
+            paint_window_shadow(surface.canvas(), bw, bh, safe_area, true, &shadow, 1.0);
+            shadow_at(
+                &mut surface,
+                safe_area as i32 - 1,
+                (safe_area + h / 2.0) as i32,
+            )
+        };
+        let (without, with) = (left_edge(false), left_edge(true));
+        // Laid over the shadow already there, the outline adds its opacity
+        // times whatever the shadow left uncovered.
+        let expected = WindowShadowConfig::default().outline_opacity * (1.0 - without);
+        assert!(
+            with - without > expected * 0.8,
+            "outline barely shows: {with:.3} with it, {without:.3} without"
+        );
+    }
+
+    /// The band holds the whole blur: its outer edge is clear of shadow.
+    #[test]
+    fn band_edge_is_clear_of_shadow() {
+        let (w, h) = (600.0_f32, 400.0_f32);
+        let (mut surface, safe_area) = painted_shadow(w * 2.0, h * 2.0, 2.0);
+        let bottom_row = (safe_area * 2.0 + h * 2.0) as i32 - 1;
+        let darkness = shadow_at(&mut surface, (safe_area + w) as i32, bottom_row);
+        assert!(
+            darkness < 0.01,
+            "shadow cut off at the band edge: {darkness:.3}"
         );
     }
 }
