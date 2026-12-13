@@ -1218,8 +1218,8 @@ impl Default for WindowShadowConfig {
             ambient_opacity: 0.18,
             inactive_ambient_opacity: 0.07,
             outline: true,
-            outline_opacity: 0.02,
-            inactive_outline_opacity: 0.01,
+            outline_opacity: 0.1,
+            inactive_outline_opacity: 0.05,
         }
     }
 }
