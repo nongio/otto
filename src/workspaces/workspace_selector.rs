@@ -39,6 +39,8 @@ use super::workspace::WorkspaceView;
 
 pub const WORKSPACE_SELECTOR_PREVIEW_WIDTH: f32 = 300.0;
 const WORKSPACE_SELECTOR_GAP: f32 = 50.0;
+/// Room above (30) and below (20) the previews inside the strip.
+const STRIP_VERTICAL_PADDING: f32 = 50.0;
 /// Two clicks closer together than this on the same label open the rename
 /// editor.
 const DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(400);
@@ -144,6 +146,12 @@ impl PreviewGeometry {
     fn label(&self) -> PhysicalSize {
         PhysicalSize::new(self.preview.w, self.label_height)
     }
+}
+
+/// The strip's height, labels included, on an output whose workspaces are
+/// `workspace_size` big at `ui_scale`.
+pub(crate) fn strip_height_px(workspace_size: PhysicalSize, ui_scale: f32) -> f32 {
+    PreviewGeometry::new(workspace_size, ui_scale).item_height() + STRIP_VERTICAL_PADDING
 }
 
 /// A press on a workspace preview that may become a reorder drag.
@@ -1634,7 +1642,9 @@ fn render_workspace_selector_view(
                     .size((
                         layers::types::Size {
                             width: layers::taffy::style::Dimension::Percent(1.0),
-                            height: layers::taffy::style::Dimension::Length(max_item_height + 50.0),
+                            height: layers::taffy::style::Dimension::Length(
+                                max_item_height + STRIP_VERTICAL_PADDING,
+                            ),
                         },
                         None,
                     ))
