@@ -32,6 +32,7 @@ use layers::prelude::*;
 use layers::types::{Color as LayerColor, Point as LayerPoint, Size as LayerSize};
 use otto_kit::components::text_input::TextInput;
 use otto_kit::skia::{Canvas, Color, Color4f, Font, FontStyle, Paint, Rect};
+use otto_kit::theme::Theme;
 use otto_kit::typography::{get_font_with_fallback, styles};
 
 use otto_agents_kit::item::Item;
@@ -176,6 +177,8 @@ pub struct Palette {
     /// make typing feel slow. Behind a cell because painting a band only
     /// borrows the palette.
     icons: RowIcons,
+    /// What a held key does, in a pill at the field's right end.
+    field_hint: Option<String>,
     dark: bool,
 }
 
@@ -227,6 +230,7 @@ impl Palette {
             centered: false,
             moved: (0.0, 0.0),
             icons: RowIcons::default(),
+            field_hint: None,
             dark,
         };
         palette.style();
@@ -279,6 +283,14 @@ impl Palette {
     /// coordinates.
     pub fn highlight_rect(index: usize) -> Rect {
         row_highlight_rect(index, CARD_W)
+    }
+
+    fn theme(&self) -> Theme {
+        if self.dark {
+            Theme::dark()
+        } else {
+            Theme::light()
+        }
     }
 
     fn subtitle_color(&self) -> Color {
@@ -398,9 +410,19 @@ impl Palette {
     /// when there is nothing to say, and the card is the field alone.
     pub fn update(&mut self, input: &TextInput, count: usize, empty_message: Option<&str>) {
         let field = input.clone();
+        let hint = self.field_hint.clone().map(|words| FieldHint {
+            words,
+            font: self.font(FIELD_HINT_SIZE, FontStyle::normal()),
+            text: self.subtitle_color(),
+            fill: self.theme().fill_secondary,
+        });
         self.field
             .set_draw_content(move |canvas: &Canvas, width: f32, height: f32| {
-                field.render_at(canvas, width, height);
+                // The words stop short of the hint rather than run under it.
+                let reserved = hint
+                    .as_ref()
+                    .map_or(0.0, |hint| hint.paint(canvas, width, height));
+                field.render_at(canvas, width - reserved, height);
                 Rect::from_wh(width, height)
             });
 
@@ -437,6 +459,13 @@ impl Palette {
         self.list_h = count.min(MAX_ROWS) as f32 * ROW_H;
         self.pane_h = self.list_h;
         self.apply_card_height(transition);
+    }
+
+    /// Show `hint` in a pill at the field's right end, or nothing with
+    /// `None`: what a key does while its modifier is held. Takes effect with
+    /// the next [`Palette::update`].
+    pub fn set_field_hint(&mut self, hint: Option<String>) {
+        self.field_hint = hint;
     }
 
     /// Make room above the field for an ask log `length` points long: all of
@@ -531,6 +560,50 @@ fn draw_message(
             &paint,
         );
         Rect::from_wh(width, height)
+    }
+}
+
+/// Size of the field hint's words, in points: a row badge's, a touch larger
+/// beside the field's bigger type.
+const FIELD_HINT_SIZE: f32 = 12.0;
+/// Room either side of the field hint's words, and the pill's height.
+const FIELD_HINT_PAD_X: f32 = 8.0;
+const FIELD_HINT_H: f32 = 20.0;
+/// Room between the pill and the field's right edge, matching the field's
+/// own inset on the left.
+const FIELD_HINT_INSET: f32 = 20.0;
+
+/// A pill at the field's right end saying what a held key does.
+struct FieldHint {
+    words: String,
+    font: Font,
+    text: Color,
+    fill: Color,
+}
+
+impl FieldHint {
+    /// Paint the pill at the right end of a field `width` by `height`.
+    /// Returns how much of the field's width it takes; the field's own
+    /// padding then keeps its words clear of the pill.
+    fn paint(&self, canvas: &Canvas, width: f32, height: f32) -> f32 {
+        let mut text = Paint::new(Color4f::from(self.text), None);
+        text.set_anti_alias(true);
+        let pill_w = self.font.measure_str(&self.words, Some(&text)).0 + 2.0 * FIELD_HINT_PAD_X;
+        let left = width - FIELD_HINT_INSET - pill_w;
+        let pill = Rect::from_xywh(left, (height - FIELD_HINT_H) / 2.0, pill_w, FIELD_HINT_H);
+        let mut fill = Paint::new(Color4f::from(self.fill), None);
+        fill.set_anti_alias(true);
+        canvas.draw_round_rect(pill, FIELD_HINT_H / 2.0, FIELD_HINT_H / 2.0, &fill);
+        canvas.draw_str(
+            &self.words,
+            (
+                left + FIELD_HINT_PAD_X,
+                height / 2.0 + FIELD_HINT_SIZE * 0.35,
+            ),
+            &self.font,
+            &text,
+        );
+        FIELD_HINT_INSET + pill_w
     }
 }
 

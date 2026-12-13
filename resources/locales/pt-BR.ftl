@@ -1490,7 +1490,12 @@ launcher-agents-working = Trabalhando
 launcher-agents-needs-input = Aguardando resposta
 launcher-agents-error = Falhou
 launcher-agents-none = Nenhuma sessão de agente ainda
+agents-group-needs-input = Aguardando resposta
+agents-group-working = Em andamento
+agents-group-done = Concluído
+agents-group-idle = Ocioso
 canvas-sessions-heading = Agentes
+canvas-delete-hint = ⌫ Excluir
 stash-drop-invite = Solte arquivos aqui para a coleta
 # Ask mode: the files that go with a request, under it in the log, or above
 # the field before it is sent. { $files } is their names, comma-separated.
@@ -1522,6 +1527,8 @@ launcher-ask-waiting = Aguardando uma resposta abaixo
 # mode. Keep the hint's brackets: they hold it apart from the mode.
 launcher-ask-agent = @{ $agent }
 launcher-ask-mode-hint = (Shift+Tab para alternar)
+launcher-terminal-hint-herdr = ⌘O Abrir no herdr
+launcher-terminal-hint = ⌘O Abrir no terminal
 # Ask mode: a tool call the agent made, in the log. { $tool } is the command or
 # file, as the agent names it.
 launcher-ask-step-running = ▸ { $tool }

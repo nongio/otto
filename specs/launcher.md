@@ -81,10 +81,15 @@ A session the service keeps but nothing runs (`_meta.otto.running` is
 `false`, such as a herdr session whose agent quit) has a ring of that faint
 colour instead of a dot; opening it starts the agent again.
 The colours come from the theme, so the dot follows the user's accent and the
-colour scheme. The rows are grouped by herdr's states: the ones waiting for
-an answer first, then working, then idle (a done session is idle with its
-green dot), and last the ones nothing runs. Within a group they keep the
-service's order, the latest first.
+colour scheme. The rows are grouped by herdr's states, each group under a
+small header row: Needs input (waiting for an answer), Working, Done
+(finished and not looked at yet: idle without `IsRead`) and Idle, which ends
+with the ones nothing runs. Within a group they keep the service's order,
+the latest first. A group with no sessions has no header, so a narrowed list
+keeps only the headers of groups with a match. The headers are drawn by
+otto-kit's item list (`Item::heading`) and are not rows to pick: the arrows
+and the pointer pass over them, and the first session of a group scrolls into
+view with its header.
 
 **Sessions from the phone, and from Studio.** A session written to from a
 chat app, through `otto-agents acp --remote`, carries a pill at the end of its
@@ -106,6 +111,18 @@ field: from a request being written or a conversation it shows the list, and
 from the list it starts a fresh request, whatever is typed. Neither key is
 taken while a request is still on its way to the service, which leaving would
 lose.
+
+**Into its terminal.** Ctrl+O or Cmd+O takes the session being followed, or
+the one highlighted in the list, up in its terminal: herdr-app when the
+service runs the session in herdr, otherwise the terminal command it
+publishes. While Cmd is held on its own (Ctrl or Logo, as
+`otto_kit::cmd_held` counts it, with neither Alt nor Shift) and the key would
+do something, the card says so: in the list the highlighted session wears
+"⌘O Open in herdr" (or "⌘O Open in terminal") in place of its pill, and in a
+conversation the same words sit in a pill at the right end of the field,
+typed text or not; the field's words stop short of the pill rather than run
+under it. Letting go of Cmd takes it away. Nothing is said for a session with no terminal, nor while the
+card is out of sight for `--terminal`.
 
 **Drafts.** What is typed and not sent is kept when the launcher closes or
 leaves a session, under the session it was for, and is back in the field the
@@ -200,8 +217,11 @@ conversation rather than on the text waiting in the field. It does nothing
 with `--session`, which opens an existing conversation instead.
 
 `--terminal`, with `--session`, takes that session up in its terminal as soon
-as the service says which, as Ctrl+O does, and the launcher goes. The side
-canvas uses it for its own Ctrl+O.
+as the service says which, as Ctrl+O does, and the launcher goes. The card
+stays out of sight meanwhile, and keys are ignored, so nothing flashes on the
+way to the terminal; when the session has no terminal, or the service has not
+said within two seconds, the conversation shows instead. The side canvas uses
+it for its own Cmd+O and Cmd+click.
 
 **A request of attachments alone.** Enter with nothing typed sends a request
 when at least one attachment is not struck out: the attachments can be the

@@ -51,9 +51,12 @@ is left. By hand:
    your default agent. `Down` lists the others and `Return` takes the
    highlighted one. `Ctrl+L` switches between your sessions and a fresh
    request, and `Ctrl+O` continues the session in a terminal (in herdr, it
-   shows the session's tab).
+   shows the session's tab). Hold `Cmd` to see where it would go: the
+   request field, or the highlighted session in the list, says
+   "⌘O Open in herdr" or "⌘O Open in terminal", and says nothing when the
+   session has no terminal.
    `otto-launcher --agents` opens straight on the list of sessions you have
-   going.
+   going, grouped under Needs input, Working, Done and Idle.
 
    ![The Ask field listing four configured agents, the highlight moving down them, and the field changing to the one picked](images/ask-agents.gif)
 

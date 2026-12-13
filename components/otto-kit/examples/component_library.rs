@@ -676,6 +676,7 @@ fn launcher_items() -> Vec<Item> {
         checked: None,
         search_terms: Vec::new(),
         pill: None,
+        heading: false,
         origin: Origin { source, index: 0 },
     };
     vec![

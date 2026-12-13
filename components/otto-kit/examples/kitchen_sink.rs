@@ -418,6 +418,7 @@ fn palette_items(commands: &[PaletteCommand]) -> Vec<Item> {
             checked: None,
             search_terms: vec![command.detail.to_lowercase()],
             pill: None,
+            heading: false,
             origin: Origin { source: 0, index },
         })
         .collect()

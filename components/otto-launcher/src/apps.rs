@@ -120,6 +120,7 @@ impl Source for Apps {
                     .chain(binary_name(&entry.exec))
                     .collect(),
                 pill: None,
+                heading: false,
                 origin: Origin {
                     source: self.index,
                     index,

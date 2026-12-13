@@ -168,6 +168,7 @@ impl Source for Windows {
                     checked: None,
                     search_terms: vec![toplevel.app_id.clone()],
                     pill: None,
+                    heading: false,
                     origin: Origin {
                         source: self.index,
                         index,

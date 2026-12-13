@@ -27,7 +27,7 @@ use otto_kit::skia::Rect;
 use otto_kit::surfaces::StyleFrame;
 use otto_kit::surfaces::{LayerShellSurface, SubsurfaceSurface};
 use otto_kit::CursorShape;
-use otto_kit::{App, AppContext, AppRunner, ObjectId};
+use otto_kit::{cmd_held, App, AppContext, AppRunner, Modifiers, ObjectId};
 use otto_peek::thumbcache::Size;
 use otto_peek::thumbnailer::Thumbnailer;
 use smithay_client_toolkit::compositor::Region;
@@ -42,7 +42,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
 
 use otto_agents_kit::chat::{Ask, Terminal};
 use otto_agents_kit::dictation::{DictationKey, FieldDictation, Vocabulary};
-use otto_agents_kit::item::{rank, Item, Origin};
+use otto_agents_kit::item::{self, rank, Item, Origin};
 use otto_agents_kit::keys::{self, FieldEdit};
 use otto_agents_kit::log::{AttachmentHit, ChatView, Key as ChatKey, Keyed, Pressed, Released};
 use otto_agents_kit::rows::{field_style, HIGHLIGHT_RADIUS, ROW_H};
@@ -92,6 +92,10 @@ const CLOSE: Duration = Duration::from_millis(120);
 const HAND_OFF_GRACE: Duration = Duration::from_secs(3);
 /// How long the card stays to say the session is going to its terminal.
 const HANDOVER_LINGER: Duration = Duration::from_millis(1400);
+/// How long `--terminal` keeps the card out of sight while the service says
+/// how to open the session. Past this, or when there is no terminal to open
+/// it in, the conversation shows instead.
+const TERMINAL_WAIT: Duration = Duration::from_secs(2);
 
 /// The point of the card its transforms are taken about: the top centre.
 const CARD_ANCHOR: (f64, f64) = (0.5, 0.0);
@@ -136,6 +140,10 @@ struct Launcher {
     list: Option<ScrollPane>,
     /// Moves whenever the rows would paint differently.
     list_revision: u64,
+    /// The row wearing what Cmd+O does, and the words, as last painted.
+    list_hint: Option<(usize, String)>,
+    /// Cmd is held on its own, and the card says what Cmd+O does.
+    command_held: bool,
     /// The list still has a scroll or a highlight slide in hand.
     list_busy: bool,
     /// The selection is the pointer's: it follows the row under the pointer
@@ -213,6 +221,9 @@ struct Launcher {
     /// `--terminal`: the session opened with `--session` goes to its
     /// terminal as soon as the service says which, as Ctrl+O takes it.
     terminal_on_start: bool,
+    /// Until when the card stays out of sight for `--terminal`: going
+    /// straight to the terminal, it never shows.
+    terminal_wait_until: Option<Instant>,
     /// The session to highlight once the list of sessions arrives.
     return_to: Option<String>,
     /// Down has listed the agents under the field, to send the first request
@@ -351,6 +362,8 @@ impl Launcher {
             selected: 0,
             list: None,
             list_revision: 0,
+            list_hint: None,
+            command_held: false,
             list_busy: false,
             follow_pointer: false,
             dragging: None,
@@ -380,6 +393,7 @@ impl Launcher {
             opened_session: None,
             send_on_start: false,
             terminal_on_start: false,
+            terminal_wait_until: None,
             return_to: None,
             choosing_agent: false,
             picked_agent: None,
@@ -514,6 +528,10 @@ impl Launcher {
                 self.asked = asked;
             }
             self.selected = self.selected.min(self.rows.len().saturating_sub(1));
+            // Never on a group's header: the session nearest it instead.
+            if let Some(nearest) = item::nearest(&self.rows, self.selected) {
+                self.selected = nearest;
+            }
             if returned {
                 self.scroll_to_selection();
             }
@@ -578,7 +596,15 @@ impl Launcher {
         if count == 0 {
             return;
         }
-        self.selected = keys::wrap(self.selected, delta, count);
+        self.selected = if self.choosing_agent {
+            keys::wrap(self.selected, delta, count)
+        } else {
+            // The sessions' group headers are passed over.
+            match item::step(&self.rows, self.selected, delta) {
+                Some(next) => next,
+                None => return,
+            }
+        };
         // The field names whoever is highlighted while the agents are listed.
         self.refresh_composer_placeholder();
         // The keyboard has the selection now, wherever the pointer is.
@@ -588,21 +614,28 @@ impl Launcher {
     }
 
     fn scroll_to_selection(&mut self) {
+        // The first session of a group brings its header with it.
+        let above = self
+            .selected
+            .checked_sub(1)
+            .filter(|&above| self.row(above).is_some_and(|row| row.heading));
         if let Some(list) = self.list.as_mut() {
-            let top = self.selected as f32 * ROW_H;
-            list.reveal(top, top + ROW_H);
+            let top = above.unwrap_or(self.selected) as f32 * ROW_H;
+            list.reveal(top, (self.selected + 1) as f32 * ROW_H);
         }
     }
 
     /// Which result the point `(x, y)` on the card is over, through the list's
-    /// scroll.
+    /// scroll. A group's header is not one.
     fn list_row_at(&self, x: f32, y: f32) -> Option<usize> {
         let list = self.list.as_ref()?;
         let point = otto_kit::skia::Point::new(x, y);
         if !list.contains(point) {
             return None;
         }
-        RowLayout::new(ROW_H, self.row_count()).index_at(list.parent_to_content(point).y)
+        RowLayout::new(ROW_H, self.row_count())
+            .index_at(list.parent_to_content(point).y)
+            .filter(|&index| self.row(index).is_some_and(|row| !row.heading))
     }
 
     /// Bring the list pane in line with the rows, the selection and the card.
@@ -615,7 +648,10 @@ impl Launcher {
         if self.follow_pointer {
             let rows = RowLayout::new(ROW_H, self.row_count());
             let hovered = self.list.as_ref().and_then(ScrollPane::hovered);
-            if let Some(row) = hovered.and_then(|point| rows.index_at(point.y)) {
+            let row = hovered
+                .and_then(|point| rows.index_at(point.y))
+                .filter(|&index| self.row(index).is_some_and(|row| !row.heading));
+            if let Some(row) = row {
                 if self.selected != row {
                     self.selected = row;
                     // The pointer moves the highlight as the arrows do, so
@@ -624,6 +660,28 @@ impl Launcher {
                 }
             }
         }
+        // While Cmd is held the highlighted session wears what Cmd+O does in
+        // place of its pill.
+        let hint = self
+            .picking
+            .then(|| self.terminal_hint())
+            .flatten()
+            .filter(|_| {
+                self.selected_origin()
+                    .is_some_and(|origin| origin.source == ASK_ROWS)
+            })
+            .map(|words| (self.selected, words));
+        if hint != self.list_hint {
+            self.list_hint = hint;
+            self.list_revision = self.list_revision.wrapping_add(1);
+        }
+        let hinted = self.list_hint.as_ref().and_then(|(index, words)| {
+            let item = Item {
+                pill: Some(words.clone()),
+                ..self.rows.get(*index)?.clone()
+            };
+            Some((*index, item))
+        });
         let (Some(list), Some(palette)) = (self.list.as_mut(), self.palette.as_ref()) else {
             return;
         };
@@ -640,7 +698,15 @@ impl Launcher {
             palette.highlight_color(),
             HIGHLIGHT_RADIUS,
         );
-        let items: Vec<&Item> = self.rows.iter().collect();
+        let items: Vec<&Item> = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| match &hinted {
+                Some((at, hint)) if *at == index => hint,
+                _ => row,
+            })
+            .collect();
         let content = Rows {
             palette,
             items: &items,
@@ -945,6 +1011,15 @@ impl Launcher {
             .flatten()
     }
 
+    /// What the card says Cmd+O does while Cmd is held, when it would do
+    /// anything: not while the card is out of sight for `--terminal`.
+    fn terminal_hint(&self) -> Option<String> {
+        if !self.command_held || self.terminal_wait_until.is_some() {
+            return None;
+        }
+        terminal_hint(self.command_held, self.selected_terminal().as_ref())
+    }
+
     /// Take the session up in a terminal, in the agent's own interface, and
     /// go: the terminal has the keyboard now. The session being followed, or
     /// the one highlighted in the list. Says whether there was a terminal to
@@ -984,9 +1059,9 @@ impl Launcher {
                 if let Some(ask) = self.ask.as_mut() {
                     ask.release(index);
                 }
-                // From the conversation the log says so first; the list just
-                // goes.
-                if index.is_none() && self.ask_running() {
+                // From the conversation the log says so first; the list, and
+                // a card that never showed, just go.
+                if index.is_none() && self.ask_running() && self.terminal_wait_until.is_none() {
                     self.linger_until = Some(Instant::now() + HANDOVER_LINGER);
                     self.dirty = true;
                 } else {
@@ -1352,10 +1427,14 @@ impl Launcher {
         } else {
             0.0
         };
+        // The list says what Cmd+O does on its own rows; a conversation says
+        // it in the field.
+        let hint = (!self.picking).then(|| self.terminal_hint()).flatten();
         let Some(palette) = self.palette.as_mut() else {
             return;
         };
         palette.set_log(log);
+        palette.set_field_hint(hint);
         palette.update(&self.input, count, empty_message);
 
         let size = palette.card_size();
@@ -1921,6 +2000,7 @@ impl App for Launcher {
         if state != wl_keyboard::KeyState::Pressed
             || self.closing_at.is_some()
             || self.linger_until.is_some()
+            || self.terminal_wait_until.is_some()
         {
             return;
         }
@@ -1995,8 +2075,13 @@ impl App for Launcher {
             return;
         }
 
-        // Ctrl+O takes the session up in a terminal.
-        if control == Some('o') && self.open_in_terminal() {
+        // Ctrl+O or Cmd+O takes the session up in a terminal.
+        let terminal_key = control == Some('o')
+            || (modifiers.logo
+                && !modifiers.ctrl
+                && !modifiers.alt
+                && matches!(event.keysym, Keysym::o | Keysym::O));
+        if terminal_key && self.open_in_terminal() {
             return;
         }
 
@@ -2137,6 +2222,15 @@ impl App for Launcher {
             FieldEdit::Commit => self.activate(),
             FieldEdit::Cancel => self.close(),
             FieldEdit::None => {}
+        }
+    }
+
+    fn on_modifiers(&mut self, _ctx: &AppContext, modifiers: Modifiers) {
+        let held = cmd_held(modifiers) && !modifiers.alt && !modifiers.shift;
+        if held != self.command_held {
+            // The list and the field pick the hint up as they sync.
+            self.command_held = held;
+            self.dirty = true;
         }
     }
 
@@ -2376,10 +2470,15 @@ impl App for Launcher {
         let below_field = palette.field_top() + FIELD_H;
         let list = Rect::from_xywh(card_x, card_y + below_field, card_w, card_h - below_field);
 
-        let rows: Vec<(usize, String, Option<String>)> = shown
+        let rows: Vec<(usize, String, Option<String>, bool)> = shown
             .filter_map(|index| {
                 let item = self.row(index)?;
-                Some((index, item.title.clone(), item.subtitle.clone()))
+                Some((
+                    index,
+                    item.title.clone(),
+                    item.subtitle.clone(),
+                    item.heading,
+                ))
             })
             .collect();
         let selected = self.selected;
@@ -2390,13 +2489,19 @@ impl App for Launcher {
             Role::ListBox,
             otto_kit::t!("a11y-results"),
             |tree| {
-                for (index, title, subtitle) in rows {
+                for (index, title, subtitle, heading) in rows {
                     let bounds = Rect::from_xywh(
                         card_x,
                         card_y + viewport.top + index as f32 * ROW_H - offset,
                         card_w,
                         ROW_H,
                     );
+                    if heading {
+                        tree.control(row_focus(index), bounds, Role::Heading, false, |node| {
+                            node.set_label(title);
+                        });
+                        continue;
+                    }
                     tree.control(
                         row_focus(index),
                         bounds,
@@ -2432,9 +2537,11 @@ impl App for Launcher {
         if !matches!(request.action, Action::Click) {
             return;
         }
-        let target = (0..self.row_count()).find(|index| {
-            otto_kit::accessibility::node_id(row_focus(*index)) == request.target_node
-        });
+        let target = (0..self.row_count())
+            .find(|index| {
+                otto_kit::accessibility::node_id(row_focus(*index)) == request.target_node
+            })
+            .filter(|&index| self.row(index).is_some_and(|row| !row.heading));
         let Some(index) = target else { return };
 
         self.selected = index;
@@ -2448,6 +2555,15 @@ impl App for Launcher {
         {
             self.linger_until = None;
             self.close();
+        }
+        // No terminal in time: the conversation shows after all.
+        if self
+            .terminal_wait_until
+            .is_some_and(|until| Instant::now() >= until)
+        {
+            self.terminal_on_start = false;
+            self.terminal_wait_until = None;
+            self.dirty = true;
         }
         // The card has gone; nothing is left to do but stop.
         if let Some(at) = self.closing_at {
@@ -2496,6 +2612,12 @@ impl App for Launcher {
         {
             self.terminal_on_start = false;
             self.open_in_terminal();
+            // Still here: the terminal did not open, and the conversation
+            // shows instead.
+            if self.closing_at.is_none() && self.linger_until.is_none() {
+                self.terminal_wait_until = None;
+                self.dirty = true;
+            }
         }
         self.follow_draft();
         self.refresh_card_tint();
@@ -2528,7 +2650,9 @@ impl App for Launcher {
             // The first frame is on the card, so it has something to arrive
             // with.
             let first = !self.opened;
-            self.open();
+            if self.terminal_wait_until.is_none() {
+                self.open();
+            }
             self.sync_list();
             self.sync_log();
             if first {
@@ -2668,8 +2792,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     launcher.show_stashed();
     launcher.send_on_start = send && session.is_none();
     launcher.terminal_on_start = terminal && session.is_some();
+    launcher.terminal_wait_until = launcher
+        .terminal_on_start
+        .then(|| Instant::now() + TERMINAL_WAIT);
     AppRunner::new(launcher).run()?;
     Ok(())
+}
+
+/// What Cmd+O does, said while Cmd is held: open the session in herdr when it
+/// lives in a herdr window, or in a terminal. `None` when Cmd is not held or
+/// there is no terminal to open it in, and Cmd+O would do nothing.
+fn terminal_hint(command_held: bool, terminal: Option<&Terminal>) -> Option<String> {
+    let terminal = terminal.filter(|_| command_held)?;
+    Some(if terminal.window.is_some() {
+        otto_kit::t_owned!("launcher-terminal-hint-herdr")
+    } else {
+        otto_kit::t_owned!("launcher-terminal-hint")
+    })
 }
 
 /// The mode an alias starts in: `otto-ask` is a symlink to the launcher,
@@ -2691,5 +2830,41 @@ mod program_name_tests {
         assert!(scope_for_program("/usr/bin/otto-ask") == Some(Scope::Ask));
         assert!(scope_for_program("otto-agents").is_none());
         assert!(scope_for_program("/usr/bin/otto-launcher").is_none());
+    }
+}
+
+#[cfg(test)]
+mod terminal_hint_tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn terminal(window: Option<&str>) -> Terminal {
+        Terminal {
+            command: vec!["claude".into(), "--resume".into()],
+            cwd: PathBuf::from("/"),
+            session: Some("abc".into()),
+            title: String::new(),
+            window: window.map(str::to_owned),
+        }
+    }
+
+    /// The hint shows only while Cmd is held and Cmd+O has a terminal to
+    /// open.
+    #[test]
+    fn the_hint_needs_cmd_and_a_terminal() {
+        let plain = terminal(None);
+        assert!(terminal_hint(false, Some(&plain)).is_none());
+        assert!(terminal_hint(true, None).is_none());
+        assert!(terminal_hint(true, Some(&plain)).is_some());
+    }
+
+    /// A session in a herdr window says herdr; any other terminal says so.
+    #[test]
+    fn the_hint_names_where_the_session_opens() {
+        let herdr = terminal_hint(true, Some(&terminal(Some("herdr-app")))).expect("a hint");
+        let plain = terminal_hint(true, Some(&terminal(None))).expect("a hint");
+        assert!(herdr.contains("herdr"), "{herdr}");
+        assert!(!plain.contains("herdr"), "{plain}");
     }
 }

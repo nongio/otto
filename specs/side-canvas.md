@@ -326,14 +326,18 @@ are read the next time the column is laid out.
 ## Agents panel (`otto-canvas`)
 
 - `otto-canvas` places one item: a heading ("Agents"), a prompt field ("Ask
-  an agent…"), a hairline, and the agent sessions otto-agents has, one row per session, most recently
-  changed first.
+  an agent…"), a hairline, and the agent sessions otto-agents has, one row per session, grouped
+  as in the launcher's list under Needs input, Working, Done and Idle headers,
+  most recently changed first within a group. The headers are not picked:
+  the highlight, the arrows, Cmd+Backspace, Cmd+O and Cmd+click only ever
+  land on a session.
   The rows are the launcher's agents-mode rows (`otto-launcher --agents`):
   title (or "Untitled session"), `@agent · status · folder`, and the activity
   dot.
 - The item wears the frosted popup material with the desktop corner radius
   and hairline border, drawn by the compositor through `otto-surface-style`.
-- Its content height is the heading, the field and one row per session,
+- Its content height is the heading, the field and one row per session and
+  per group header,
   sent with `set_content_height`. It is drawn at the smaller of that and its
   `max_height` (480 pt below version 5); past that the rows scroll (wheel,
   touchpad with momentum, scrollbar drag). The surface is resized whenever
@@ -361,6 +365,15 @@ are read the next time the column is laid out.
     typed: open the highlighted session.
   - Right with nothing typed: open the highlighted session.
   - Ctrl+L or Cmd+L: send what is typed, or open an empty request.
+  - Cmd+Backspace or Cmd+Delete with the field empty: remove the
+    highlighted session for good (`disposeSession`), as the launcher's list
+    does. Cmd counts as `logo` or `ctrl` (`otto_kit::cmd_held`), since
+    `altwin:ctrl_win` turns it into Ctrl; with text typed the keys delete a
+    word instead. The session leaves the list at once and the row that takes
+    its place is highlighted.
+  - While Cmd is held on its own with the field empty and the item has the
+    keyboard, the highlighted row shows "⌫ Delete" in place of
+    its pill.
   - Escape: clear the field; with the field empty, `dismiss`.
   - Everything else edits the field as the launcher's does: the shared
     otto-kit field keys, plus Ctrl+U (clear), Ctrl+A (select all),
@@ -372,7 +385,7 @@ are read the next time the column is laid out.
   `otto-preview --session <session URI> <file>` instead: the file, with the
   conversation beside it.
 - Ctrl+O or Cmd+O runs `otto-launcher --session <session URI> --terminal`
-  for the highlighted session, which opens it in its terminal (herdr-app
+  for the highlighted session (Cmd+click, for the row clicked), which opens it in its terminal (herdr-app
   under herdr) as the launcher's Ctrl+O does, then sends `dismiss`.
 - Sending a request (Enter or Ctrl+L with text typed) runs
   `otto-launcher --ask --send -- <text>`, so the launcher opens with the

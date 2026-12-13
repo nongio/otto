@@ -1517,7 +1517,12 @@ launcher-agents-working = Працює
 launcher-agents-needs-input = Чекає на відповідь
 launcher-agents-error = Помилка
 launcher-agents-none = Сеансів агентів ще немає
+agents-group-needs-input = Чекає відповіді
+agents-group-working = У роботі
+agents-group-done = Готово
+agents-group-idle = Простоює
 canvas-sessions-heading = Агенти
+canvas-delete-hint = ⌫ Видалити
 stash-drop-invite = Перетягніть файли сюди, щоб додати до добірки
 # Ask mode: the files that go with a request, under it in the log, or above
 # the field before it is sent. { $files } is their names, comma-separated.
@@ -1549,6 +1554,8 @@ launcher-ask-waiting = Чекає на відповідь нижче
 # mode. Keep the hint's brackets: they hold it apart from the mode.
 launcher-ask-agent = @{ $agent }
 launcher-ask-mode-hint = (Shift+Tab — перемикання)
+launcher-terminal-hint-herdr = ⌘O Відкрити в herdr
+launcher-terminal-hint = ⌘O Відкрити в терміналі
 # Ask mode: a tool call the agent made, in the log. { $tool } is the command or
 # file, as the agent names it.
 launcher-ask-step-running = ▸ { $tool }

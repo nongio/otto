@@ -11,9 +11,12 @@
 //! It asks for the keyboard as the canvas is shown, so typing goes straight
 //! into the prompt; on a compositor that cannot give it that, a click does.
 //! Enter with something typed asks it; with nothing typed (or Right) it opens
-//! the highlighted session. The arrows, Tab, Ctrl+N/P and the page keys walk
-//! the rows, as in the launcher's list. Escape clears the prompt, and with
-//! nothing in it slides the canvas away.
+//! the highlighted session. Cmd+O or Cmd+click opens a session in its
+//! terminal instead. The arrows, Tab, Ctrl+N/P and the page keys walk
+//! the rows, as in the launcher's list. With the prompt empty, Cmd+Backspace
+//! or Cmd+Delete removes the highlighted session for good, and while Cmd is
+//! held the highlighted row says so. Escape
+//! clears the prompt, and with nothing in it slides the canvas away.
 //!
 //! Opening a session runs `otto-launcher --session <URI>`, asking runs
 //! `otto-launcher --ask --send -- <request>`, and either sends the canvas
@@ -35,7 +38,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use otto_agents_kit::item::Item;
+use otto_agents_kit::item::{self, Item};
 use otto_agents_kit::keys::{self, FieldEdit};
 use otto_agents_kit::opener::Opener;
 use otto_agents_kit::rows::{
@@ -51,7 +54,7 @@ use otto_kit::skia::{Color4f, Contains, FontStyle, Point};
 use otto_kit::surfaces::{
     apply_hairline_border, CanvasItemEvent, CanvasItemSurface, CanvasKeyboardInteractivity,
 };
-use otto_kit::CursorShape;
+use otto_kit::{cmd_held, CursorShape};
 use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind};
 use wayland_client::protocol::wl_keyboard;
@@ -158,6 +161,8 @@ struct Sessions {
     last_tick: Instant,
     icons: RowIcons,
     scroll: ScrollView,
+    /// Cmd is held on its own.
+    command_held: bool,
     /// Whether the item needs drawing again.
     dirty: bool,
 }
@@ -183,6 +188,7 @@ impl Sessions {
             last_tick: Instant::now(),
             icons: RowIcons::default(),
             scroll: ScrollView::new(Rect::from_wh(0.0, 0.0)),
+            command_held: false,
             dirty: false,
         }
     }
@@ -253,7 +259,8 @@ impl Sessions {
         self.resources.get(row.origin.index).map(String::as_str)
     }
 
-    /// The row under `(x, y)`, in the item's coordinates.
+    /// The session row under `(x, y)`, in the item's coordinates. A group's
+    /// header is not one.
     fn row_at(&self, x: f32, y: f32) -> Option<usize> {
         if self.content() != Content::Rows
             || !self.scroll.state.viewport().contains(Point::new(x, y))
@@ -262,7 +269,9 @@ impl Sessions {
         }
         let (_, content_y) = self.scroll.viewport_to_content(x, y);
         let index = (content_y / ROW_H).floor();
-        (index >= 0.0 && (index as usize) < self.rows.len()).then_some(index as usize)
+        let index = (index >= 0.0).then_some(index as usize)?;
+        self.rows.get(index).filter(|row| !row.heading)?;
+        Some(index)
     }
 
     fn select(&mut self, index: Option<usize>) {
@@ -275,17 +284,21 @@ impl Sessions {
 
     /// Keep a row highlighted whenever there are rows, as the launcher does,
     /// so Enter always has something to open: the highlighted session if it
-    /// is still listed, the first row otherwise.
+    /// is still listed, the first session otherwise.
     fn keep_selection(&mut self) {
         if self.selected_index().is_none() {
-            self.select((!self.rows.is_empty()).then_some(0));
+            self.select(item::nearest(&self.rows, 0));
         }
     }
 
     /// Scroll just far enough to show row `index` whole.
     fn reveal(&mut self, index: usize) {
-        let top = index as f32 * ROW_H;
-        let bottom = top + ROW_H;
+        // The first session of a group brings its header with it.
+        let above = index
+            .checked_sub(1)
+            .filter(|&above| self.rows.get(above).is_some_and(|row| row.heading));
+        let top = above.unwrap_or(index) as f32 * ROW_H;
+        let bottom = (index + 1) as f32 * ROW_H;
         let height = self.scroll.state.viewport_length();
         let offset = self.scroll.offset();
         if top < offset {
@@ -402,6 +415,16 @@ impl Sessions {
             return;
         }
         self.status = status;
+        self.list_rows();
+        self.keep_selection();
+        self.dirty = true;
+    }
+
+    /// Build the rows from what the feed has.
+    fn list_rows(&mut self) {
+        let Some(feed) = self.feed.as_ref() else {
+            return;
+        };
         self.rows = feed.items(0, "");
         self.resources = feed
             .sessions()
@@ -413,8 +436,37 @@ impl Sessions {
             .iter()
             .map(|session| Opener::from_meta(session.meta.as_ref()))
             .collect();
-        self.keep_selection();
+    }
+
+    /// Remove the session in row `index` for good. The session that takes its
+    /// place is highlighted, or the one before when none follows.
+    fn delete(&mut self, index: usize) {
+        let Some(origin) = self.rows.get(index).map(|row| row.origin.index) else {
+            return;
+        };
+        let Some(feed) = self.feed.as_mut() else {
+            return;
+        };
+        if !feed.delete(origin) {
+            return;
+        }
+        self.list_rows();
+        self.select(item::nearest(&self.rows, index));
+        if let Some(index) = self.selected_index() {
+            self.reveal(index);
+        }
         self.dirty = true;
+    }
+
+    /// Whether the highlighted row shows what Backspace does: while Cmd is
+    /// held with the prompt empty, and the item has the keyboard.
+    fn delete_hint(&self) -> bool {
+        self.command_held
+            && self.input.value().is_empty()
+            && self
+                .item
+                .as_ref()
+                .is_some_and(CanvasItemSurface::has_keyboard)
     }
 
     /// Size the item for its content, and draw it.
@@ -446,8 +498,22 @@ impl Sessions {
 
         let dark = dark();
         let theme = AppContext::current_theme();
-        let rows: Vec<&Item> = self.rows.iter().collect();
         let selected = self.selected_index();
+        // While Cmd is held the highlighted row wears the hint in place of
+        // its pill.
+        let hinted = selected.filter(|_| self.delete_hint()).map(|index| Item {
+            pill: Some(otto_kit::t_owned!("canvas-delete-hint")),
+            ..self.rows[index].clone()
+        });
+        let rows: Vec<&Item> = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| match &hinted {
+                Some(hint) if Some(index) == selected => hint,
+                _ => row,
+            })
+            .collect();
         let scroll = &self.scroll;
         let icons = &self.icons;
         let input = &self.input;
@@ -595,7 +661,13 @@ impl Sessions {
                 }
                 let released = self.row_at(x, y);
                 if let Some(index) = self.pressed.take().filter(|&index| Some(index) == released) {
-                    self.open(index);
+                    // Cmd+click opens it in its terminal, as Cmd+O does.
+                    let modifiers = AppContext::current_modifiers();
+                    if cmd_held(modifiers) && !modifiers.alt && !modifiers.shift {
+                        self.open_in_terminal(index);
+                    } else {
+                        self.open(index);
+                    }
                 }
             }
             PointerEventKind::Axis { vertical, .. } => {
@@ -634,6 +706,22 @@ impl Sessions {
         if ask_key {
             let request = self.input.value().to_string();
             self.ask(&request);
+            return;
+        }
+
+        // With the prompt empty, Cmd+Backspace or Cmd+Delete removes the
+        // highlighted session for good, as in the launcher's list. With
+        // something typed it takes back a word: Cmd reaches the panel as
+        // Ctrl where the session remaps it, so the two cannot be told apart.
+        let delete_key = matches!(event.keysym, Keysym::BackSpace | Keysym::Delete)
+            && cmd_held(modifiers)
+            && !modifiers.alt
+            && !modifiers.shift
+            && self.input.value().is_empty();
+        if delete_key {
+            if let Some(index) = self.selected_index() {
+                self.delete(index);
+            }
             return;
         }
 
@@ -686,13 +774,11 @@ impl Sessions {
         }
 
         if let Some(delta) = keys::list_step(event.keysym, control, shift) {
-            if !self.rows.is_empty() {
-                let current = self.selected_index().unwrap_or(0);
-                let next = if self.selected_index().is_some() {
-                    keys::wrap(current, delta, self.rows.len())
-                } else {
-                    0
-                };
+            let next = match self.selected_index() {
+                Some(current) => item::step(&self.rows, current, delta),
+                None => item::nearest(&self.rows, 0),
+            };
+            if let Some(next) = next {
                 self.select(Some(next));
                 self.reveal(next);
                 self.dirty = true;
@@ -779,6 +865,14 @@ impl App for Sessions {
         self.apply_material();
         self.input.style = canvas_field_style(dark());
         self.dirty = true;
+    }
+
+    fn on_modifiers(&mut self, _ctx: &AppContext, modifiers: Modifiers) {
+        let held = cmd_held(modifiers) && !modifiers.alt && !modifiers.shift;
+        if held != self.command_held {
+            self.command_held = held;
+            self.dirty = true;
+        }
     }
 
     fn on_pointer_event(&mut self, _ctx: &AppContext, events: &[PointerEvent]) {

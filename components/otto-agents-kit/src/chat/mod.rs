@@ -1199,6 +1199,7 @@ impl Ask {
                 checked: None,
                 search_terms: Vec::new(),
                 pill: None,
+                heading: false,
                 origin: Origin { source, index },
             })
             .collect()
@@ -1297,6 +1298,7 @@ impl Ask {
                 checked: None,
                 search_terms: Vec::new(),
                 pill: None,
+                heading: false,
                 origin: Origin { source, index },
             })
             .collect()
@@ -1371,6 +1373,7 @@ impl Ask {
                     checked: request.row_checked(row, current),
                     search_terms: Vec::new(),
                     pill: None,
+                    heading: false,
                     origin: Origin { source, index },
                 }
             })
@@ -3740,10 +3743,17 @@ mod tests {
                 otto_kit::t_owned!("launcher-agents-idle")
             )
         );
-        let rows = ask.session_rows(0, "build");
+        // The sessions come under their group's header.
+        let sessions = |query: &str| -> Vec<Item> {
+            ask.session_rows(0, query)
+                .into_iter()
+                .filter(|row| !row.heading)
+                .collect()
+        };
+        let rows = sessions("build");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].title, "Fix the build");
-        assert_eq!(ask.session_rows(0, "").len(), 2);
+        assert_eq!(sessions("").len(), 2);
 
         assert!(ask.resume_at(1));
         assert!(ask.running());

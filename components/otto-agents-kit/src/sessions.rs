@@ -23,7 +23,8 @@ use ahp_types::{PROTOCOL_VERSION, ROOT_RESOURCE_URI};
 use otto_agents_client::default_url;
 use otto_agents_client::uri::to_path as path_from_uri;
 use serde_json::json;
-use tokio::sync::oneshot;
+use serde_json::Value;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::item::{Activity, Item, Origin};
 use crate::link::{reach, Link, Reporter};
@@ -65,13 +66,15 @@ pub async fn list_sessions(client: &Client) -> Result<Vec<SessionSummary>, BoxEr
 }
 
 /// The sessions whose titles, or the word in their pill, contain `query`, as
-/// rows from `source`, grouped by what they are doing, as herdr reports it:
-/// waiting for an answer, working, idle (done ones among them, told apart by
-/// their dot), then the ones nothing runs. Within a group they keep the
-/// service's order, the latest first.
+/// rows from `source`, grouped by what they are doing, as herdr reports it,
+/// each group under a header row ([`Item::heading`]): Needs input, Working,
+/// Done (finished and not yet looked at), then Idle, which ends with the ones
+/// nothing runs. A group with no rows has no header. Within a group they
+/// keep the service's order, the latest first.
 ///
-/// Each row's [`Origin::index`] is the session's place in `sessions`, so a row
-/// picked from a narrowed list still names the right session. `agents` names
+/// Each session row's [`Origin::index`] is the session's place in
+/// `sessions`, so a row picked from a narrowed list still names the right
+/// session; a header's is [`Origin::HEADING`], which names none. `agents` names
 /// the agent behind each session; one it does not know is named by its id.
 pub fn session_items(
     sessions: &[SessionSummary],
@@ -111,22 +114,69 @@ pub fn session_items(
             checked: None,
             search_terms: Vec::new(),
             pill: session_pill(session),
+            heading: false,
             origin: Origin { source, index },
         })
         .collect::<Vec<_>>();
     rows.sort_by_key(|row| activity_rank(row.activity));
-    rows
+    let mut grouped = Vec::with_capacity(rows.len() + Group::ALL.len());
+    let mut current = None;
+    for row in rows {
+        let group = Group::of(row.activity);
+        if current != Some(group) {
+            grouped.push(Item::heading(group.title(), source));
+            current = Some(group);
+        }
+        grouped.push(row);
+    }
+    grouped
 }
 
-/// A row's group in the session list, herdr's states: the sessions that
-/// need the person first, then the ones at work, then the idle ones, read or
-/// not, and last the ones nothing runs.
+/// A group in the session list, herdr's states, in the order they are
+/// listed: the sessions that need the person first, then the ones at work,
+/// the finished ones nobody has looked at, and the idle ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Group {
+    NeedsInput,
+    Working,
+    Done,
+    Idle,
+}
+
+impl Group {
+    const ALL: [Self; 4] = [Self::NeedsInput, Self::Working, Self::Done, Self::Idle];
+
+    /// The group of a session doing `activity`. The ones nothing runs are
+    /// idle too.
+    fn of(activity: Option<Activity>) -> Self {
+        match activity {
+            Some(Activity::Waiting) => Self::NeedsInput,
+            Some(Activity::Working) => Self::Working,
+            Some(Activity::Done) => Self::Done,
+            Some(Activity::Idle | Activity::Dormant) | None => Self::Idle,
+        }
+    }
+
+    /// The group's header.
+    fn title(self) -> String {
+        match self {
+            Self::NeedsInput => otto_kit::t_owned!("agents-group-needs-input"),
+            Self::Working => otto_kit::t_owned!("agents-group-working"),
+            Self::Done => otto_kit::t_owned!("agents-group-done"),
+            Self::Idle => otto_kit::t_owned!("agents-group-idle"),
+        }
+    }
+}
+
+/// Where a row goes in the session list: its group, and within Idle the
+/// ones nothing runs after the rest.
 fn activity_rank(activity: Option<Activity>) -> u8 {
     match activity {
         Some(Activity::Waiting) => 0,
         Some(Activity::Working) => 1,
-        Some(Activity::Done | Activity::Idle) | None => 2,
-        Some(Activity::Dormant) => 3,
+        Some(Activity::Done) => 2,
+        Some(Activity::Idle) | None => 3,
+        Some(Activity::Dormant) => 4,
     }
 }
 
@@ -260,6 +310,8 @@ pub struct SessionFeed {
     agents: Vec<AgentInfo>,
     sessions: Vec<SessionSummary>,
     status: FeedStatus,
+    /// The sessions to remove, by URI, for the thread to ask the service.
+    deletes: mpsc::UnboundedSender<String>,
     /// Dropped with the feed, which is what tells the thread to hang up.
     _stop: oneshot::Sender<()>,
 }
@@ -280,9 +332,10 @@ impl SessionFeed {
     /// which only happens when it is out of descriptors or memory.
     pub fn connect(url: String, name: &str) -> Self {
         let (stop, stopped) = oneshot::channel();
+        let (deletes, deleted) = mpsc::unbounded_channel();
         let name = name.to_owned();
         let link = Link::start("session-feed", Update::Unreachable, |reporter| async move {
-            feed(&url, &name, stopped, &reporter).await;
+            feed(&url, &name, stopped, deleted, &reporter).await;
         });
 
         Self {
@@ -290,6 +343,7 @@ impl SessionFeed {
             agents: Vec::new(),
             sessions: Vec::new(),
             status: FeedStatus::Connecting,
+            deletes,
             _stop: stop,
         }
     }
@@ -330,6 +384,21 @@ impl SessionFeed {
         &self.sessions
     }
 
+    /// Remove the session at `index` in [`SessionFeed::sessions`] for good.
+    ///
+    /// It leaves the list at once; the service's list replaces it once the
+    /// service has removed it. Returns whether there was such a session.
+    pub fn delete(&mut self, index: usize) -> bool {
+        if index >= self.sessions.len() {
+            return false;
+        }
+        let session = self.sessions.remove(index);
+        // A closed channel means the thread has gone, and with it the
+        // connection: there is nobody to ask.
+        let _ = self.deletes.send(session.resource);
+        true
+    }
+
     /// The sessions whose titles contain `query` as rows from `source`, as
     /// agents mode lists them. Each row's [`Origin::index`] is the session's
     /// place in [`SessionFeed::sessions`].
@@ -344,6 +413,7 @@ async fn feed(
     url: &str,
     name: &str,
     mut stopped: oneshot::Receiver<()>,
+    mut deletes: mpsc::UnboundedReceiver<String>,
     reporter: &Reporter<Update>,
 ) {
     let client = match reach(url, name).await {
@@ -379,6 +449,18 @@ async fn feed(
         };
         tokio::select! {
             _ = &mut stopped => break,
+            Some(session) = deletes.recv() => {
+                let disposed: Result<Value, _> = client
+                    .request("disposeSession", json!({ "channel": session }))
+                    .await;
+                if let Err(err) = disposed {
+                    tracing::warn!(%err, %session, "could not remove the session");
+                }
+                // The catalogue announces the removal too, but a feed without
+                // it would otherwise keep showing a session it no longer has,
+                // or hide one the service would not remove.
+                relist(&client, reporter).await;
+            }
             event = event => match event {
                 Some(
                     SubscriptionEvent::SessionAdded(_)
@@ -410,6 +492,11 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    /// The session rows of `rows`, without the group headers.
+    fn sessions_only(rows: Vec<Item>) -> Vec<Item> {
+        rows.into_iter().filter(|row| !row.heading).collect()
+    }
 
     fn summary(id: &str, title: &str, provider: &str) -> SessionSummary {
         serde_json::from_value(json!({
@@ -453,10 +540,10 @@ mod tests {
         let local = summary("c", "Fix the build", "claude");
         let sessions = [studio, phone, local];
 
-        let rows = session_items(&sessions, &[], 0, "");
+        let rows = sessions_only(session_items(&sessions, &[], 0, ""));
         let pills: Vec<_> = rows.iter().map(|row| row.pill.as_deref()).collect();
         assert_eq!(pills, [Some("Studio"), Some("Telegram"), None]);
-        let rows = session_items(&sessions, &[], 0, "studio");
+        let rows = sessions_only(session_items(&sessions, &[], 0, "studio"));
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].title, "Brighter sky");
     }
@@ -479,20 +566,63 @@ mod tests {
             with_status("working too", SessionStatus::InProgress.bits()),
         ];
         let rows = session_items(&sessions, &[], 0, "");
-        let titles: Vec<_> = rows.iter().map(|row| row.title.as_str()).collect();
+        let titles: Vec<_> = rows
+            .iter()
+            .map(|row| match row.heading {
+                true => format!("# {}", row.title),
+                false => row.title.clone(),
+            })
+            .collect();
         assert_eq!(
             titles,
             [
+                "# Needs input",
                 "waiting",
+                "# Working",
                 "working",
                 "working too",
-                "idle",
+                "# Done",
                 "done",
+                "# Idle",
+                "idle",
                 "dormant"
             ]
         );
-        // Each row still names its session's place in the service's list.
-        assert_eq!(rows[0].origin.index, 4);
+        // Each session row still names its session's place in the service's
+        // list; a header names none.
+        assert_eq!(rows[0].origin.index, Origin::HEADING);
+        assert_eq!(rows[1].origin.index, 4);
+        assert_eq!(rows[6].origin.index, 3);
+    }
+
+    #[test]
+    fn a_group_with_no_rows_has_no_header() {
+        let with_status = |id: &str, status: u32| {
+            let mut session = summary(id, id, "claude");
+            session.status = status;
+            session
+        };
+        let sessions = [
+            with_status("fix the build", SessionStatus::InProgress.bits()),
+            with_status("idle", (SessionStatus::Idle | SessionStatus::IsRead).bits()),
+            with_status(
+                "build docs",
+                (SessionStatus::Idle | SessionStatus::IsRead).bits(),
+            ),
+        ];
+        let headers = |rows: &[Item]| -> Vec<String> {
+            rows.iter()
+                .filter(|row| row.heading)
+                .map(|row| row.title.clone())
+                .collect()
+        };
+        let rows = session_items(&sessions, &[], 0, "");
+        assert_eq!(headers(&rows), ["Working", "Idle"]);
+        // Narrowed, only the groups with a match keep their header.
+        let rows = session_items(&sessions, &[], 0, "fix");
+        assert_eq!(headers(&rows), ["Working"]);
+        assert_eq!(rows.len(), 2);
+        assert!(session_items(&sessions, &[], 0, "nothing").is_empty());
     }
 
     #[test]
@@ -502,7 +632,7 @@ mod tests {
             summary("b", "", "claude"),
             summary("c", "Tidy the docs", "codex"),
         ];
-        let rows = session_items(&sessions, &[], 3, "docs");
+        let rows = sessions_only(session_items(&sessions, &[], 3, "docs"));
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].title, "Tidy the docs");
         assert_eq!(
@@ -513,7 +643,7 @@ mod tests {
             }
         );
 
-        let rows = session_items(&sessions, &[], 0, "");
+        let rows = sessions_only(session_items(&sessions, &[], 0, ""));
         assert_eq!(rows.len(), 3);
         assert_eq!(
             rows[1].title,
@@ -533,6 +663,19 @@ mod tests {
         assert_eq!(feed.status(), FeedStatus::Connecting);
         assert!(pump_until(&mut feed, |feed| feed.status() == FeedStatus::Unreachable));
         assert!(feed.sessions().is_empty());
+    }
+
+    #[test]
+    fn a_deleted_session_leaves_the_list_at_once() {
+        let mut feed = SessionFeed::connect("ws://127.0.0.1:9".into(), "test");
+        feed.sessions = vec![summary("a", "First", "pi"), summary("b", "Second", "pi")];
+        assert!(!feed.delete(2));
+        assert!(feed.delete(0));
+        let titles: Vec<_> = sessions_only(feed.items(0, ""))
+            .into_iter()
+            .map(|row| row.title)
+            .collect();
+        assert_eq!(titles, ["Second"]);
     }
 
     /// Against a live service: `otto-agents serve --echo`, with

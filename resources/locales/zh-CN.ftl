@@ -1455,7 +1455,12 @@ launcher-agents-working = 工作中
 launcher-agents-needs-input = 等待回答
 launcher-agents-error = 失败
 launcher-agents-none = 尚无智能体会话
+agents-group-needs-input = 需要输入
+agents-group-working = 进行中
+agents-group-done = 已完成
+agents-group-idle = 空闲
 canvas-sessions-heading = 智能体
+canvas-delete-hint = ⌫ 删除
 stash-drop-invite = 将文件拖放到此处以添加到收集
 # Ask mode: the files that go with a request, under it in the log, or above
 # the field before it is sent. { $files } is their names, comma-separated.
@@ -1487,6 +1492,8 @@ launcher-ask-waiting = 正在等待在下方作答
 # mode. Keep the hint's brackets: they hold it apart from the mode.
 launcher-ask-agent = @{ $agent }
 launcher-ask-mode-hint = (Shift+Tab 切换)
+launcher-terminal-hint-herdr = ⌘O 在 herdr 中打开
+launcher-terminal-hint = ⌘O 在终端中打开
 # Ask mode: a tool call the agent made, in the log. { $tool } is the command or
 # file, as the agent names it.
 launcher-ask-step-running = ▸ { $tool }

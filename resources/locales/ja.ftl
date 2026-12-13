@@ -1453,7 +1453,12 @@ launcher-agents-working = 作業中
 launcher-agents-needs-input = 回答待ち
 launcher-agents-error = 失敗
 launcher-agents-none = エージェントセッションはまだありません
+agents-group-needs-input = 入力待ち
+agents-group-working = 作業中
+agents-group-done = 完了
+agents-group-idle = アイドル
 canvas-sessions-heading = エージェント
+canvas-delete-hint = ⌫ 削除
 stash-drop-invite = ここにファイルをドロップして収集に追加
 # Ask mode: the files that go with a request, under it in the log, or above
 # the field before it is sent. { $files } is their names, comma-separated.
@@ -1485,6 +1490,8 @@ launcher-ask-waiting = 下での回答を待っています
 # mode. Keep the hint's brackets: they hold it apart from the mode.
 launcher-ask-agent = @{ $agent }
 launcher-ask-mode-hint = (Shift+Tab で切り替え)
+launcher-terminal-hint-herdr = ⌘O herdr で開く
+launcher-terminal-hint = ⌘O ターミナルで開く
 # Ask mode: a tool call the agent made, in the log. { $tool } is the command or
 # file, as the agent names it.
 launcher-ask-step-running = ▸ { $tool }

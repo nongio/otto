@@ -1876,8 +1876,20 @@ launcher-agents-working = Working
 launcher-agents-needs-input = Waiting for an answer
 launcher-agents-error = Failed
 launcher-agents-none = No agent sessions yet
+# Headers over the groups of agent sessions, in the launcher's list and the
+# side canvas's Agents panel: the ones waiting for an answer, the ones at
+# work, the finished ones not yet looked at, and the rest. Short: each is a
+# small label over its rows.
+agents-group-needs-input = Needs input
+agents-group-working = Working
+agents-group-done = Done
+agents-group-idle = Idle
 # The heading of the panel in the side canvas that lists the agent sessions.
 canvas-sessions-heading = Agents
+# Side canvas, Agents panel: on the highlighted session while Cmd is held,
+# saying that Cmd+Backspace removes it. Short: it sits in a pill on the row,
+# and ⌫ is the Backspace key.
+canvas-delete-hint = ⌫ Delete
 # The card in the side canvas that takes files dragged there, while a
 # drag goes on and nothing is stashed yet.
 stash-drop-invite = Drop files here to stash them
@@ -1913,6 +1925,13 @@ launcher-ask-waiting = Waiting for an answer below
 # mode. Keep the hint's brackets: they hold it apart from the mode.
 launcher-ask-agent = @{ $agent }
 launcher-ask-mode-hint = (Shift+Tab to switch)
+# Launcher, Ask: while Cmd is held, what Cmd+O does to the session being
+# followed or the one highlighted in the list. Shown in a pill at the end of
+# the request field and on the highlighted row, so keep it short. ⌘ is the Cmd key. The
+# first is for a session that runs in herdr (a terminal app, its name stays
+# as is), the second for one that opens in a plain terminal.
+launcher-terminal-hint-herdr = ⌘O Open in herdr
+launcher-terminal-hint = ⌘O Open in terminal
 # Ask mode: a tool call the agent made, in the log. { $tool } is the command or
 # file, as the agent names it.
 launcher-ask-step-running = ▸ { $tool }

@@ -143,6 +143,7 @@ fn item(title: String, subtitle: Option<String>, search_terms: Vec<String>) -> I
         checked: None,
         search_terms,
         pill: None,
+        heading: false,
         origin: Origin {
             source: 0,
             index: 0,

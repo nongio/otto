@@ -124,6 +124,10 @@ pub fn paint_item_rows_styled(
     let layout = RowLayout::new(ROW_H, items.len());
     for index in layout.visible(band) {
         let item = items[index];
+        if item.heading {
+            paint_heading(canvas, layout.rect(index, width), &item.title, dark);
+            continue;
+        }
         let selected = style.selection.is_some() && style.selected == Some(index);
         let (title_color, subtitle_color) = match (selected, style.on_selection) {
             (true, Some(on)) => (on, on.with_a(200)),
@@ -315,6 +319,26 @@ struct RowFonts {
     title: Font,
     subtitle: Font,
     badge: Font,
+}
+
+/// Size of a section header's words, in points.
+const HEADING_SIZE: f32 = 11.5;
+/// How far a section header's baseline sits above its row's bottom: low in
+/// the row, so it reads with the rows under it rather than the ones above.
+const HEADING_BASELINE: f32 = 10.0;
+
+/// A section header in `row`: its title, small and dim, where the rows'
+/// activity dots start.
+fn paint_heading(canvas: &Canvas, row: Rect, title: &str, dark: bool) {
+    let font = get_font_with_fallback(styles::BODY.family, FontStyle::bold(), HEADING_SIZE);
+    let mut paint = Paint::new(Color4f::from(row_subtitle_color(dark)), None);
+    paint.set_anti_alias(true);
+    canvas.draw_str(
+        title,
+        (row.left + ROW_INSET + 8.0, row.bottom - HEADING_BASELINE),
+        &font,
+        &paint,
+    );
 }
 
 /// A row's text: the badge at its end, then the title — with the characters

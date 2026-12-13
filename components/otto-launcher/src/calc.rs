@@ -53,6 +53,7 @@ impl Source for Calculator {
             checked: None,
             search_terms: Vec::new(),
             pill: None,
+            heading: false,
             origin: Origin {
                 source: self.index,
                 index: 0,

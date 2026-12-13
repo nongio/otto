@@ -13,8 +13,9 @@ agent sessions the agent service has, the same list the launcher shows with
 
 ## Agents
 
-Each row is a session: its title, the agent it belongs to, what it is doing
-and the folder it works in. The dot on the left is in your accent colour
+The sessions are grouped under Needs input, Working, Done and Idle, latest
+first in each. Each row is a session: its title, the agent it belongs to,
+what it is doing and the folder it works in. The dot on the left is in your accent colour
 while the agent works, yellow when it is waiting for an answer, green when it
 has finished and you haven't looked yet, and grey when it is idle. A grey ring is a session whose agent has quit, in herdr; opening
 it starts the agent again.
@@ -34,7 +35,8 @@ slides away. The other keys are the launcher's:
 | Enter | Send what you typed as a new request. With nothing typed, open the highlighted session |
 | Right, with nothing typed | Open the highlighted session |
 | Ctrl+L | Send what you typed; with nothing typed, open an empty request |
-| Ctrl+O or Cmd+O | Open the highlighted session in its terminal |
+| Ctrl+O or Cmd+O | Open the highlighted session in its terminal. Cmd+click a session does the same |
+| Cmd+Backspace, with nothing typed | Delete the highlighted session. Hold Cmd and the highlighted row says so |
 | Escape | Clear what you typed; with nothing typed, close the canvas |
 
 The list is fetched each time the canvas opens and follows the agent service
