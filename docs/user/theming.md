@@ -109,6 +109,8 @@ from the window edge. Distances are in points, so the shadow looks the same at
 any display scale. The outline keeps window edges readable on a dark
 wallpaper or over a dark window; some apps (GNOME's own, for one) draw an
 outline of their own, so turn it off with `outline = false` if it doubles up.
+In the light scheme the outline is drawn at three quarters of these values,
+since a dark line stands out more against light windows.
 For a lighter, tighter shadow, try `blur = 15.0`, `offset_y = 20.0` and
 `opacity = 0.35`. Bigger shadows cost a little more to draw, since Otto
 repaints the area they cover. Changes take effect on a restart.

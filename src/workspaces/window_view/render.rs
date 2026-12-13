@@ -249,6 +249,9 @@ pub(crate) fn paint_window_shadow(
 }
 
 #[profiling::function]
+/// How much of the configured outline opacity the light scheme draws.
+const LIGHT_OUTLINE_FACTOR: f32 = 0.75;
+
 pub fn view_window_shadow(
     state: &WindowViewBaseModel,
     _view: &View<WindowViewBaseModel>,
@@ -256,8 +259,19 @@ pub fn view_window_shadow(
     let w = state.w;
     let h = state.h;
     let is_active = state.active;
-    let (draw_scale, shadow) =
-        Config::with(|config| (config.screen_scale as f32, config.window_shadow.clone()));
+    let (draw_scale, mut shadow, light) = Config::with(|config| {
+        (
+            config.screen_scale as f32,
+            config.window_shadow.clone(),
+            matches!(config.theme_scheme, crate::theme::ThemeScheme::Light),
+        )
+    });
+    // A dark line reads stronger against light windows, so the light scheme
+    // draws the outline a little fainter than configured.
+    if light {
+        shadow.outline_opacity *= LIGHT_OUTLINE_FACTOR;
+        shadow.inactive_outline_opacity *= LIGHT_OUTLINE_FACTOR;
+    }
     let safe_area = shadow_safe_area(&shadow, draw_scale);
     let draw_shadow = move |canvas: &layers::skia::Canvas, w: f32, h: f32| {
         paint_window_shadow(canvas, w, h, safe_area, is_active, &shadow, draw_scale);
