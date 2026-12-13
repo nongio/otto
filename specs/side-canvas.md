@@ -207,8 +207,8 @@ one swipe away and out of the way the rest of the time.
 - While exposé is up and the canvas has at least one item, the canvas shows
   as a column at the right edge of the output it is on, or the one it would
   open on (under the pointer, else the primary output). Its right edge, width
-  and bottom are an open canvas's; its top is `margin` points below where
-  the workspace selector strip ends (or the desktop top, if that is lower),
+  and bottom are an open canvas's; its top is `margin` + 20 points below where
+  the workspace selector strip ends, clear of its labels (or the desktop top, if that is lower),
   so the column is shorter than on the desktop. It is never scaled.
 - The items share that shorter height (see Sharing the height). They are
   told it once, when exposé starts opening (the gesture's first frame, or
