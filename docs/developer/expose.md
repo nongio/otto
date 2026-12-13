@@ -201,7 +201,11 @@ snapping on release.
   the previews still fire as the dragged window crosses them, and without the
   gate they reveal the workspace close button and clear the drop-target
   darkening on the way out. Only `set_drop_hover` drives the previews' look
-  until the flag is lifted. Every way out of the gesture has to lift it, so
+  until the flag is lifted. The darkening is a black layer over the thumbnail
+  (`workspace_selector_desktop_dim_{i}`) faded in and out, not a colour filter:
+  lay-rs applies a layer's colour filter only when the layer is image-cached,
+  and the thumbnail's cache sits on the wrapper above its mirrors (and is off
+  for the workspace on screen). Every way out of the gesture has to lift it, so
   they all go through `clear_window_selector_drag`, which drops the carried
   window and the gate together. Clearing `expose_dragged_window` by hand
   instead leaves the gate stuck on, and no preview offers its close button

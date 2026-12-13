@@ -448,6 +448,17 @@ impl WorkspaceSelectorView {
                 .collect();
             *drop_targets_clone.write().unwrap() = targets;
 
+            // A close button sits over its own preview, in the strip's plane.
+            // A frosted layer in a plane otherwise blurs only the planes below
+            // it (the desktop behind the strip), and over the thumbnail it
+            // reads as a flat translucent disc. The builder has no setter.
+            for w in state.workspaces.iter() {
+                let key = format!("workspace_selector_desktop_remove_{}", w.index);
+                if let Some(button) = view.layer_by_key(&key) {
+                    button.set_blur_include_content(true);
+                }
+            }
+
             // This hook is the single owner of every item's width: the render
             // function never declares it, so a re-render can't cut an enter or
             // leave animation short, and an item that never gets removed can't
@@ -1213,25 +1224,29 @@ fn workspace_index_of_key(key: &str) -> Option<usize> {
         .and_then(|index| index.parse::<usize>().ok())
 }
 
-/// The darkening applied to a workspace preview while it is pressed or is the
-/// drop target.
-fn press_darken_filter() -> Option<layers::skia::ColorFilter> {
-    let darken_color = layers::skia::Color::from_argb(100, 100, 100, 100);
-    let add = layers::skia::Color::from_argb(0, 0, 0, 0);
-    layers::skia::color_filters::lighting(darken_color, add)
+/// How dark a workspace preview gets while it is pressed or is the drop
+/// target of a dragged window: the opacity of the black over it.
+const PREVIEW_DIM_ALPHA: f32 = 0.6;
+
+/// Key of the layer that darkens a workspace preview.
+fn preview_dim_key(workspace_index: usize) -> String {
+    format!("workspace_selector_desktop_dim_{}", workspace_index)
 }
 
-/// Drop the darkening from both mirrors of a preview (windows and wallpaper).
-fn clear_preview_filter(
-    content_mirror: &Layer,
+/// Darken a workspace preview, or lift the darkening.
+///
+/// A layer over the thumbnail rather than a colour filter on its mirrors: a
+/// lay-rs colour filter only applies to an image-cached layer, and the
+/// thumbnail's cache sits on the wrapper above the mirrors (and is off for
+/// the workspace on screen).
+fn set_preview_dimmed(
     view: &View<WorkspaceSelectorViewState>,
     workspace_index: usize,
+    dimmed: bool,
 ) {
-    content_mirror.set_color_filter(None);
-    if let Some(bg) = view
-        .layer_by_key(format!("workspace_selector_desktop_bg_mirror_{}", workspace_index).as_str())
-    {
-        bg.set_color_filter(None);
+    if let Some(dim) = view.layer_by_key(preview_dim_key(workspace_index).as_str()) {
+        let opacity = if dimmed { 1.0_f32 } else { 0.0 };
+        dim.set_opacity(opacity, Transition::ease_out_quad(0.15));
     }
 }
 
@@ -1263,10 +1278,6 @@ fn render_workspace_selector_view(
 
             if current {
                 border_width = 8.0;
-            }
-            let mut color_filter = None;
-            if is_drop_hover {
-                color_filter = press_darken_filter();
             }
             let geom = PreviewGeometry::new(w.workspace_size, state.scale);
 
@@ -1415,7 +1426,6 @@ fn render_workspace_selector_view(
                                     .scale(Point::new(geom.ratio, geom.ratio))
                                     .replicate_node(w.background_node.filter(|_| mirrors_live))
                                     .picture_cached(true)
-                                    .color_filter(color_filter.clone())
                                     .border_corner_radius(BorderRadius::new_single(
                                         otto_kit::corners::radius(20.0 / geom.ratio),
                                     ))
@@ -1438,29 +1448,16 @@ fn render_workspace_selector_view(
                                     .scale(Point::new(geom.ratio, geom.ratio))
                                     .replicate_node(w.workspace_node.filter(|_| mirrors_live))
                                     .picture_cached(true)
-                                    .color_filter(color_filter)
                                     .border_corner_radius(BorderRadius::new_single(
                                         otto_kit::corners::radius(20.0 / geom.ratio),
                                     ))
                                     .clip_children(true)
                                     .clip_content(true)
                                     .pointer_events(true)
-                                    // The wallpaper is mirrored in a sibling layer, so darken
-                                    // both on press — otherwise only the windows dim.
                                     .on_pointer_press({
                                         let view_ref = view.clone();
-                                        move |layer: &Layer, _x, _y| {
-                                            let filter = press_darken_filter();
-                                            layer.set_color_filter(filter.clone());
-                                            if let Some(bg) = view_ref.layer_by_key(
-                                                format!(
-                                                    "workspace_selector_desktop_bg_mirror_{}",
-                                                    workspace_index
-                                                )
-                                                .as_str(),
-                                            ) {
-                                                bg.set_color_filter(filter);
-                                            }
+                                        move |_layer: &Layer, _x, _y| {
+                                            set_preview_dimmed(&view_ref, workspace_index, true);
                                         }
                                     })
                                     // The darkening also marks the drop target of an
@@ -1469,20 +1466,20 @@ fn render_workspace_selector_view(
                                     // the preview, so leave it alone for the drag.
                                     .on_pointer_release({
                                         let view_ref = view.clone();
-                                        move |layer: &Layer, _x, _y| {
+                                        move |_layer: &Layer, _x, _y| {
                                             if view_ref.get_state().window_drag {
                                                 return;
                                             }
-                                            clear_preview_filter(layer, &view_ref, workspace_index);
+                                            set_preview_dimmed(&view_ref, workspace_index, false);
                                         }
                                     })
                                     .on_pointer_out({
                                         let view_ref = view.clone();
-                                        move |layer: &Layer, _x, _y| {
+                                        move |_layer: &Layer, _x, _y| {
                                             if view_ref.get_state().window_drag {
                                                 return;
                                             }
-                                            clear_preview_filter(layer, &view_ref, workspace_index);
+                                            set_preview_dimmed(&view_ref, workspace_index, false);
                                         }
                                     })
                                     .build()
@@ -1491,6 +1488,26 @@ fn render_workspace_selector_view(
                             ])
                             .build()
                             .unwrap(),
+                        ),
+                        Some(
+                            LayerTreeBuilder::with_key(preview_dim_key(workspace_index))
+                                .layout_style(taffy::Style {
+                                    position: taffy::Position::Absolute,
+                                    ..Default::default()
+                                })
+                                .position(Point::new(0.0, 0.0))
+                                .size((geometry::layer_size(geom.preview), None))
+                                .background_color(Color::new_rgba(0.0, 0.0, 0.0, PREVIEW_DIM_ALPHA))
+                                .border_corner_radius(BorderRadius::new_single(
+                                    otto_kit::corners::radius(20.0),
+                                ))
+                                .opacity((
+                                    if is_drop_hover { 1.0 } else { 0.0 },
+                                    Some(Transition::ease_out_quad(0.15)),
+                                ))
+                                .pointer_events(false)
+                                .build()
+                                .unwrap(),
                         ),
                         Some(
                             LayerTreeBuilder::with_key(format!(
@@ -1539,8 +1556,10 @@ fn render_workspace_selector_view(
                                 },
                                 None,
                             ))
+                            // The strip's own material: a thicker one all but
+                            // hides the frost.
                             .background_color(crate::theme::chrome_material(
-                                theme_colors().material_ultrathick,
+                                theme_colors().material_medium,
                             ))
                             .blend_mode(crate::theme::chrome_blend_mode())
                             .border_corner_radius(BorderRadius::new_single(25.0))
