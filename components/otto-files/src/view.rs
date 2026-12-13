@@ -1900,7 +1900,7 @@ pub fn photos_rename_rect(
 }
 
 /// The distance from one sidebar place to the next.
-pub const PLACE_STEP: f32 = 34.0;
+pub const PLACE_STEP: f32 = 36.0;
 
 pub fn place_rect(index: usize) -> Rect {
     const FIRST_Y: f32 = 78.0;
@@ -6101,10 +6101,17 @@ pub fn place_ghost_rect(drag: PlaceDragFrame, count: usize) -> Rect {
 /// A place's icon and label, in `rect`.
 fn draw_place_content(canvas: &Canvas, theme: &Theme, place: &Place, rect: Rect, selected: bool) {
     // Quiet navigation leaves the file selection as the primary emphasis.
-    let tone = if selected {
+    let icon_tone = if selected {
         theme.accent
-    } else {
+    } else if theme.is_dark() {
         theme.text_secondary
+    } else {
+        Color::from_argb(0x78, 0, 0, 0)
+    };
+    let text_tone = if selected {
+        theme.text_primary
+    } else {
+        icon_tone
     };
     if let Some(image) = icons::cached_glyph_chain(
         &[place.icon.as_str(), "folder"],
@@ -6123,7 +6130,7 @@ fn draw_place_content(canvas: &Canvas, theme: &Theme, place: &Place, rect: Rect,
         // once, keeping its alpha, the way a symbolic icon is drawn.
         let mut paint = Paint::default();
         paint.set_color_filter(otto_kit::skia::color_filters::blend(
-            tone,
+            icon_tone,
             otto_kit::skia::BlendMode::SrcIn,
         ));
         icons::draw_icon(canvas, &image, dst, &paint);
@@ -6131,7 +6138,7 @@ fn draw_place_content(canvas: &Canvas, theme: &Theme, place: &Place, rect: Rect,
 
     Label::new(&place.label)
         .with_style(SIDEBAR_LABEL_STYLE)
-        .with_color(theme.text_primary)
+        .with_color(text_tone)
         .centered_on(rect.left + 40.0, rect.center_y())
         .render(canvas);
 }
