@@ -49,7 +49,6 @@ pub struct ThemeColors {
     pub text_tertiary: Color,
     pub material_medium: Color,
     pub material_thin: Color,
-    pub material_ultrathick: Color,
     pub material_tooltip: Color,
     pub shadow: Color,
     /// The line that closes the edge of a floating surface — the dock bar, a
@@ -71,7 +70,6 @@ impl ThemeColors {
             text_tertiary: layers_color(kit.text_tertiary),
             material_medium: layers_color(kit.material_medium),
             material_thin: layers_color(kit.material_thin),
-            material_ultrathick: layers_color(kit.material_ultrathick),
             material_tooltip: layers_color(kit.material_tooltip),
             shadow: layers_color(kit.shadow),
             hairline: layers_color(kit.hairline),
