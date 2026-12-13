@@ -104,6 +104,11 @@ const PEEK_TURN_DURATION: f32 = 0.3;
 /// larger shadow is cut at this distance.
 const SHADOW_BLEED_PX: f64 = 108.0;
 
+/// Extra room, in points, the column leaves under exposé's workspace
+/// selector strip beyond the canvas margin: the workspace labels hang below
+/// the strip's nominal height.
+const EXPOSE_SELECTOR_CLEARANCE: f64 = 20.0;
+
 /// One client surface in the column.
 struct CanvasItem {
     resource: OttoCanvasItemV1,
@@ -1578,10 +1583,11 @@ impl<B: Backend> Otto<B> {
         let bottom = f64::from(usable.loc.y - output_geo.loc.y + usable.size.h) - margin;
         let top_px = (top * scale).round();
         let bottom_px = (bottom * scale).round();
-        // In exposé the column starts a margin below where the workspace
-        // selector strip ends, and keeps its bottom.
+        // In exposé the column starts clear of the workspace selector strip,
+        // its labels included, and keeps its bottom.
         let selector_bottom_px = f64::from(self.workspaces.expose_selector_bottom_px());
-        let expose_top_px = top_px.max((selector_bottom_px + margin * scale).round());
+        let expose_top_px =
+            top_px.max((selector_bottom_px + (margin + EXPOSE_SELECTOR_CLEARANCE) * scale).round());
         let bleed_px = SHADOW_BLEED_PX;
         Some(ColumnGeometry {
             scale,
