@@ -93,21 +93,20 @@ install_redhat() {
 
 install_arch() {
     echo "Installing dependencies for Arch based system..."
-    sudo pacman -S \
+    sudo pacman -S --needed \
         wayland \
         libxkbcommon \
         systemd \
         libinput \
         mesa \
-        libseat \
+        libglvnd \
+        seatd \
         dbus \
         libdisplay-info \
         pipewire \
-        freetype \
+        freetype2 \
         fontconfig \
         inter-font \
-        mesa-libEGL \
-        mesa-libGL \
         at-spi2-core
 }
 
