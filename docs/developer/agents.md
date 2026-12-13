@@ -142,7 +142,8 @@ in herdr; `plugins status` and `doctor` report it)
 (`components/otto-agents/assets/`), which sends the same report: `working`,
 `blocked`, and `done` when a turn ends. Every OpenCode in a herdr terminal shows
 its status, including one started by hand. It stays quiet in herdr-app panes,
-where herdr's own plugin reports.
+where herdr's own plugin reports. On the first prompt of a session it also
+labels the terminal `otto.opencode_session=<id>`, in herdr-app panes too.
 
 For Codex, the same report is a hook script,
 `~/.codex/otto-program-status.sh` (`$CODEX_HOME` when set; `codex_status.rs`),
@@ -231,7 +232,11 @@ Codex started by hand (`codex` in front, or `node …/codex`), once it has a
 rollout and when a Codex agent is configured to take it up as: its thread,
 from the rollout it holds open (or the `otto.codex_thread` label the hook
 set), is the session's id. herdr's listing names such a terminal by its shell
-or Node, so the backend asks for the whole terminal to tell. A stored session
+or Node, so the backend asks for the whole terminal to tell. An OpenCode
+started by hand (`opencode` in front) is taken up when an OpenCode agent is
+configured: its id is the `otto.opencode_session` label Otto's plugin sets on
+the first prompt, else the latest top-level session of its folder with the
+title in the terminal's (`OC | <title>`). A stored session
 herdr no longer has is hidden, not deleted.
 
 A finished terminal is a dormant session: its summary carries
@@ -271,7 +276,8 @@ it.
 - **Conversation.** It comes from the agent's transcript: Claude's
   `~/.claude/projects/<cwd>/<uuid>.jsonl`, pi's JSONL under
   `~/.pi/agent/sessions`, OpenCode's SQLite database (read with the `sqlite3`
-  CLI), Codex's rollout. pi's, OpenCode's and Codex's are turned into Claude's
+  CLI: `session_message` and `session_part` from OpenCode 2, else the
+  `message` and `part` tables of earlier versions), Codex's rollout. pi's, OpenCode's and Codex's are turned into Claude's
   shape, and a session taken up again loads its history from it
   (`SessionEvent::HistoryLoaded`). From a rollout (`codex::as_claude`) only
   the `item_completed` events count: a `UserMessage` is a prompt, an

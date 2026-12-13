@@ -264,7 +264,10 @@ impl HerdrBackend {
         self.agents
             .iter()
             .filter(|agent| {
-                matches!(agent.harness, Harness::Claude | Harness::Codex) && agent.profile.is_none()
+                matches!(
+                    agent.harness,
+                    Harness::Claude | Harness::Codex | Harness::OpenCode
+                ) && agent.profile.is_none()
             })
             .map(|agent| Adoptable {
                 harness: agent.harness,
@@ -1111,8 +1114,9 @@ async fn follow_sessions(
             "title" => {
                 let Some(session) = sessions.get(address) else {
                     // Codex names its thread after the first prompt, once
-                    // its rollout is there: a cue to take it up.
-                    if codex_in_front(&item) {
+                    // its rollout is there, and opencode its session: a cue
+                    // to take it up.
+                    if codex_in_front(&item) || opencode_in_front(&item) {
                         consider(&item, sessions, changes, adopt_as, started).await;
                     }
                     continue;
@@ -1212,6 +1216,21 @@ async fn consider(
                 let _ = herdr_core::label(address, labels).await;
                 tracing::info!(%address, %session, "a Codex started in herdr");
                 harness = Some(Harness::Codex.label().to_owned());
+                (session, provider, cwd)
+            } else if let Some((session, cwd)) = opencode_in(item).await {
+                // Taken up only as an opencode agent, as Codex is.
+                let Some(provider) = adopted_agent(adopt_as, Harness::OpenCode, &cwd) else {
+                    return;
+                };
+                let labels = [
+                    ("otto", "agent"),
+                    ("otto.session", session.as_str()),
+                    ("otto.agent", provider.as_str()),
+                    ("otto.harness", Harness::OpenCode.label()),
+                ];
+                let _ = herdr_core::label(address, labels).await;
+                tracing::info!(%address, %session, "an opencode started in herdr");
+                harness = Some(Harness::OpenCode.label().to_owned());
                 (session, provider, cwd)
             } else {
                 return;
@@ -1416,6 +1435,66 @@ async fn claude_in(item: &Value) -> Option<(String, PathBuf)> {
     Some((session, cwd))
 }
 
+/// The label Otto's opencode plugin puts on its herdr terminal: the id of
+/// the session opencode shows.
+const OPENCODE_LABEL: &str = "otto.opencode_session";
+
+/// Whether opencode is the program in front in a terminal.
+fn opencode_in_front(item: &Value) -> bool {
+    item.pointer("/foreground/name").and_then(Value::as_str) == Some("opencode")
+        || item.get("agent").and_then(Value::as_str) == Some("opencode")
+}
+
+/// The session of the opencode in front in a terminal, and its folder: the
+/// one its plugin labelled the terminal with, else the latest top-level
+/// session of the folder with the title opencode shows. `None` until it has
+/// one of those, as before its first prompt.
+async fn opencode_in(item: &Value) -> Option<(String, PathBuf)> {
+    if !opencode_in_front(item) {
+        return None;
+    }
+    let cwd = item
+        .pointer("/foreground/cwd")
+        .or_else(|| item.get("cwd"))
+        .and_then(Value::as_str)
+        .map(PathBuf::from)?;
+    let labelled = item
+        .pointer(&format!("/labels/{OPENCODE_LABEL}"))
+        .and_then(Value::as_str)
+        .filter(|session| is_opencode_id(session));
+    if let Some(session) = labelled {
+        return Some((session.to_owned(), cwd));
+    }
+    let title = item
+        .get("title")
+        .and_then(Value::as_str)?
+        .trim()
+        .strip_prefix("OC |")?
+        .trim();
+    let session = opencode_titled(&cwd, title).await?;
+    Some((session, cwd))
+}
+
+/// The latest top-level opencode session in `cwd` titled `title`.
+async fn opencode_titled(cwd: &Path, title: &str) -> Option<String> {
+    if title.is_empty() {
+        return None;
+    }
+    let quote = |text: &str| format!("'{}'", text.replace('\'', "''"));
+    let cwd = quote(&cwd.to_string_lossy());
+    let title = quote(title);
+    let rows = opencode_query(&format!(
+        "select id from {OPENCODE_SESSIONS} where directory = {cwd} and title = {title} \
+         and parent_id is null order by time_updated desc limit 1"
+    ))
+    .await;
+    rows.first()?
+        .get("id")?
+        .as_str()
+        .filter(|id| is_opencode_id(id))
+        .map(str::to_owned)
+}
+
 /// The agent of `harness` a session in `cwd` started by hand is taken up as:
 /// the one whose folder holds `cwd` most closely, else the first. `None` when
 /// no agent runs that harness.
@@ -1458,7 +1537,10 @@ fn holds_agent(item: &Value) -> bool {
         }
     }
     runs_agent_itself(item)
-        || item.pointer("/foreground/name").and_then(Value::as_str) == Some("claude")
+        || matches!(
+            item.pointer("/foreground/name").and_then(Value::as_str),
+            Some("claude" | "opencode")
+        )
         || codex_in_front(item)
 }
 
@@ -1500,6 +1582,7 @@ async fn let_go(terminal: &str) {
         "otto.agent",
         "otto.harness",
         codex::THREAD_LABEL,
+        OPENCODE_LABEL,
     ]
     .map(|key| (key, ""));
     let _ = herdr_core::label(terminal, labels).await;
@@ -1852,18 +1935,18 @@ async fn opencode_new(session: &str, cwd: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The session's messages and their parts, oldest first, as
-/// `{message, message_data, part, part_data}` rows; the data is opencode's
-/// JSON text. Read with `sqlite3`: `opencode export` takes seconds.
-async fn opencode_rows(session: &str) -> Vec<Value> {
-    let Some(db) = opencode_db().filter(|_| is_opencode_id(session)) else {
+/// opencode's sessions: `session_v2` from opencode 2, else the `session`
+/// table of earlier versions, which 2 leaves behind unused.
+const OPENCODE_SESSIONS: &str = "(select id, directory, title, parent_id, time_updated from session_v2 \
+     union all select id, directory, title, parent_id, time_updated from session \
+     where not exists (select 1 from sqlite_master where name = 'session_v2'))";
+
+/// Rows of `query` on opencode's database, read with `sqlite3`: `opencode
+/// export` takes seconds. Empty when the database or `sqlite3` is missing.
+async fn opencode_query(query: &str) -> Vec<Value> {
+    let Some(db) = opencode_db() else {
         return Vec::new();
     };
-    let query = format!(
-        "select m.id as message, m.data as message_data, p.id as part, p.data as part_data \
-         from message m left join part p on p.message_id = m.id \
-         where m.session_id = '{session}' order by m.time_created, m.id, p.id"
-    );
     let Ok(output) = Command::new("sqlite3")
         .arg("-readonly")
         .arg("-json")
@@ -1876,6 +1959,106 @@ async fn opencode_rows(session: &str) -> Vec<Value> {
         return Vec::new();
     };
     serde_json::from_slice(&output.stdout).unwrap_or_default()
+}
+
+/// The session's messages and their parts, oldest first, as
+/// `{message, message_data, part, part_data}` rows in the shape of opencode
+/// before 2; the data is opencode's JSON text.
+async fn opencode_rows(session: &str) -> Vec<Value> {
+    if !is_opencode_id(session) {
+        return Vec::new();
+    }
+    let rows = opencode_query(&format!(
+        "select m.id as message, m.type as type, m.data as message_data, \
+         p.ordinal as part, p.data as part_data \
+         from session_message m left join session_part p on p.message_id = m.id \
+         where m.session_id = '{session}' order by m.seq, p.ordinal"
+    ))
+    .await;
+    if !rows.is_empty() {
+        return opencode_v2_rows(&rows);
+    }
+    opencode_query(&format!(
+        "select m.id as message, m.data as message_data, p.id as part, p.data as part_data \
+         from message m left join part p on p.message_id = m.id \
+         where m.session_id = '{session}' order by m.time_created, m.id, p.id"
+    ))
+    .await
+}
+
+/// opencode 2's rows in the shape of earlier versions, which
+/// [`opencode_as_claude`] reads. A message's kind is its `type` (only `user`
+/// and `assistant` are said in the chat), a prompt's text is in the message,
+/// a tool part's call and tool are `id` and `name`, and a part is written
+/// once settled, so a text is taken once its message is complete.
+fn opencode_v2_rows(rows: &[Value]) -> Vec<Value> {
+    let data = |row: &Value, key: &str| -> Value {
+        row.get(key)
+            .and_then(Value::as_str)
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or(Value::Null)
+    };
+    let mut out = Vec::new();
+    let mut prompted = HashSet::new();
+    for row in rows {
+        let Some(id) = row.get("message").and_then(Value::as_str) else {
+            continue;
+        };
+        let role = row.get("type").and_then(Value::as_str).unwrap_or_default();
+        let message = data(row, "message_data");
+        let mut legacy = json!({ "role": role, "time": message.get("time") });
+        if let Some(finish) = message.get("finish") {
+            legacy["finish"] = finish.clone();
+        }
+        if let Some(error) = message.get("error") {
+            legacy["error"] = json!({
+                "name": error.get("type"),
+                "data": { "message": error.get("message") },
+            });
+        }
+        let complete = message.pointer("/time/completed").is_some();
+        let part_id = |part: &Value| format!("{id}:{part}");
+        match role {
+            "user" => {
+                if !prompted.insert(id.to_owned()) {
+                    continue;
+                }
+                let text = message.get("text").cloned().unwrap_or(Value::Null);
+                out.push(json!({
+                    "message": id,
+                    "message_data": legacy.to_string(),
+                    "part": format!("{id}:text"),
+                    "part_data": json!({ "type": "text", "text": text }).to_string(),
+                }));
+            }
+            "assistant" => {
+                let part = data(row, "part_data");
+                let ordinal = row.get("part").cloned().unwrap_or(Value::Null);
+                let converted = match part.get("type").and_then(Value::as_str) {
+                    Some("text") if complete => json!({
+                        "type": "text",
+                        "text": part.get("text"),
+                        "time": { "end": message.pointer("/time/completed") },
+                    }),
+                    Some("tool") => json!({
+                        "type": "tool",
+                        "tool": part.get("name"),
+                        "callID": part.get("id"),
+                        "state": part.get("state"),
+                    }),
+                    _ => Value::Null,
+                };
+                out.push(json!({
+                    "message": id,
+                    "message_data": legacy.to_string(),
+                    "part": (!converted.is_null()).then(|| part_id(&ordinal)),
+                    "part_data": (!converted.is_null()).then(|| converted.to_string()),
+                }));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// opencode's rows as Claude's transcript. Its messages are rewritten as
@@ -3758,6 +3941,64 @@ mod tests {
         assert!(is_opencode_id(&id));
         assert!(!is_opencode_id("ses_x' or 1=1 --"));
         assert!(!is_opencode_id("44522e32-3005-4ee1-a108-3757ae35bed2"));
+    }
+
+    #[test]
+    fn an_opencode_2_turn_reads_as_claude() {
+        let row = |message: &str, kind: &str, data: Value, part: Option<(u32, Value)>| {
+            json!({
+                "message": message,
+                "type": kind,
+                "message_data": data.to_string(),
+                "part": part.as_ref().map(|(ordinal, _)| ordinal),
+                "part_data": part.map(|(_, data)| data.to_string()),
+            })
+        };
+        let tool = json!({
+            "type": "tool", "id": "c1", "name": "shell",
+            "state": { "status": "completed", "input": { "command": "ls" } },
+        });
+        let rows = [
+            row("m1", "user", json!({ "text": "List the files" }), None),
+            row(
+                "m2",
+                "assistant",
+                json!({ "time": { "completed": 2 }, "finish": "tool-calls" }),
+                Some((0, json!({ "type": "reasoning", "text": "look" }))),
+            ),
+            row(
+                "m2",
+                "assistant",
+                json!({ "time": { "completed": 2 }, "finish": "tool-calls" }),
+                Some((1, tool)),
+            ),
+            row("m3", "idle", json!({ "outcome": "succeeded" }), None),
+            row(
+                "m4",
+                "assistant",
+                json!({ "time": { "completed": 3 }, "finish": "stop" }),
+                Some((0, json!({ "type": "text", "text": "Three files." }))),
+            ),
+        ];
+        let claude = opencode_as_claude(&opencode_v2_rows(&rows));
+        let lines: Vec<&str> = claude.lines().collect();
+        assert_eq!(lines.len(), 5, "{claude}");
+        assert_eq!(prompt_of(lines[0]).as_deref(), Some("List the files"));
+        assert_eq!(tool_calls(lines[1]).len(), 1);
+        assert_eq!(
+            assistant_text(lines[3]),
+            vec!["Three files.\n\n".to_owned()]
+        );
+        assert!(ends_turn(lines[4]));
+
+        // A text still being written waits for its message to complete.
+        let writing = [row(
+            "m5",
+            "assistant",
+            json!({ "time": { "created": 4 } }),
+            Some((0, json!({ "type": "text", "text": "Thre" }))),
+        )];
+        assert_eq!(opencode_as_claude(&opencode_v2_rows(&writing)), "");
     }
 
     #[test]

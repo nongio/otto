@@ -1065,6 +1065,32 @@ impl<BackendData: Backend> WlrLayerShellHandler for Otto<BackendData> {
             self.refresh_modal_overlay();
         }
 
+        if held_focus {
+            self.after_client_teardown(surface.wl_surface(), move |state| {
+                state.refocus_after_layer_destroyed(taken_from)
+            });
+        }
+
+        // Also unmap from Smithay's layer map
+        if let Some((mut map, layer)) = self.workspaces.outputs().find_map(|o| {
+            let map = layer_map_for_output(o);
+            let layer = map
+                .layers()
+                .find(|&layer| layer.layer_surface() == &surface)
+                .cloned();
+            layer.map(|layer| (map, layer))
+        }) {
+            map.unmap_layer(&layer);
+        }
+    }
+}
+
+impl<BackendData: Backend> Otto<BackendData> {
+    /// Give the keyboard back after a layer surface that held it is destroyed.
+    fn refocus_after_layer_destroyed(
+        &mut self,
+        taken_from: Option<crate::shell::layer::FocusTakenFrom>,
+    ) {
         // Back to the layer surface it was taken from — Peek opened from the
         // desk goes back to the desk — unless a window has been focused since,
         // in which case the window is what the user chose last.
@@ -1074,7 +1100,7 @@ impl<BackendData: Backend> WlrLayerShellHandler for Otto<BackendData> {
             .filter(|layer| layer.can_receive_keyboard_focus())
             .map(|layer| layer.layer_surface().clone());
 
-        if let Some(layer) = back_to_layer.filter(|_| held_focus) {
+        if let Some(layer) = back_to_layer {
             if let Some(keyboard) = self.seat.get_keyboard() {
                 let serial = smithay::utils::SERIAL_COUNTER.next_serial();
                 keyboard.set_focus(
@@ -1083,7 +1109,7 @@ impl<BackendData: Backend> WlrLayerShellHandler for Otto<BackendData> {
                     serial,
                 );
             }
-        } else if held_focus {
+        } else {
             // Back to the window that had the keyboard most recently, which is
             // the one the user chose if the layer surface was choosing one —
             // the launcher activates a window and *then* takes the focus back
@@ -1106,18 +1132,6 @@ impl<BackendData: Backend> WlrLayerShellHandler for Otto<BackendData> {
                     self.focus_top_window_or_clear(index);
                 }
             }
-        }
-
-        // Also unmap from Smithay's layer map
-        if let Some((mut map, layer)) = self.workspaces.outputs().find_map(|o| {
-            let map = layer_map_for_output(o);
-            let layer = map
-                .layers()
-                .find(|&layer| layer.layer_surface() == &surface)
-                .cloned();
-            layer.map(|layer| (map, layer))
-        }) {
-            map.unmap_layer(&layer);
         }
     }
 }

@@ -81,7 +81,10 @@ A session the service keeps but nothing runs (`_meta.otto.running` is
 `false`, such as a herdr session whose agent quit) has a ring of that faint
 colour instead of a dot; opening it starts the agent again.
 The colours come from the theme, so the dot follows the user's accent and the
-colour scheme.
+colour scheme. The rows are grouped by herdr's states: the ones waiting for
+an answer first, then working, then idle (a done session is idle with its
+green dot), and last the ones nothing runs. Within a group they keep the
+service's order, the latest first.
 
 **Sessions from the phone, and from Studio.** A session written to from a
 chat app, through `otto-agents acp --remote`, carries a pill at the end of its

@@ -206,7 +206,9 @@ write in the terminal shows up in Ask. Work in whichever is closer.
   after the agent's `space` in `agents.toml`, or after the folder.
 - **Claude Code you start yourself is picked up.** Run `claude` in a herdr
   tab and the session appears in Ask, like one started from Otto. So does
-  `codex`, once you've sent it the first prompt, when you have a Codex agent.
+  `codex`, once you've sent it the first prompt, when you have a Codex agent,
+  and `opencode`, once its session has a title, when you have an OpenCode
+  agent.
 - **Removing a session in Ask** ends its agent and closes its terminal. A
   Claude Code you started by hand in a shell is only let go: the shell stays.
 - **Questions and permission requests** from Claude Code come to Otto, as

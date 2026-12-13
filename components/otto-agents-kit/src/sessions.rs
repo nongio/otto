@@ -65,7 +65,10 @@ pub async fn list_sessions(client: &Client) -> Result<Vec<SessionSummary>, BoxEr
 }
 
 /// The sessions whose titles, or the word in their pill, contain `query`, as
-/// rows from `source`.
+/// rows from `source`, grouped by what they are doing, as herdr reports it:
+/// waiting for an answer, working, idle (done ones among them, told apart by
+/// their dot), then the ones nothing runs. Within a group they keep the
+/// service's order, the latest first.
 ///
 /// Each row's [`Origin::index`] is the session's place in `sessions`, so a row
 /// picked from a narrowed list still names the right session. `agents` names
@@ -84,7 +87,7 @@ pub fn session_items(
             .find(|agent| agent.provider == provider)
             .map(|agent| agent.display_name.as_str())
     };
-    sessions
+    let mut rows = sessions
         .iter()
         .enumerate()
         .filter(|(_, session)| {
@@ -110,7 +113,21 @@ pub fn session_items(
             pill: session_pill(session),
             origin: Origin { source, index },
         })
-        .collect()
+        .collect::<Vec<_>>();
+    rows.sort_by_key(|row| activity_rank(row.activity));
+    rows
+}
+
+/// A row's group in the session list, herdr's states: the sessions that
+/// need the person first, then the ones at work, then the idle ones, read or
+/// not, and last the ones nothing runs.
+fn activity_rank(activity: Option<Activity>) -> u8 {
+    match activity {
+        Some(Activity::Waiting) => 0,
+        Some(Activity::Working) => 1,
+        Some(Activity::Done | Activity::Idle) | None => 2,
+        Some(Activity::Dormant) => 3,
+    }
 }
 
 /// The word in a session's pill, which tells where it is had: "Studio" for
@@ -442,6 +459,40 @@ mod tests {
         let rows = session_items(&sessions, &[], 0, "studio");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].title, "Brighter sky");
+    }
+
+    #[test]
+    fn rows_are_grouped_by_what_their_session_is_doing() {
+        let with_status = |id: &str, status: u32| {
+            let mut session = summary(id, id, "claude");
+            session.status = status;
+            session
+        };
+        let mut dormant = with_status("dormant", SessionStatus::IsRead.bits());
+        dormant.meta = json!({ "otto": { "running": false } }).as_object().cloned();
+        let sessions = [
+            with_status("idle", (SessionStatus::Idle | SessionStatus::IsRead).bits()),
+            dormant,
+            with_status("working", SessionStatus::InProgress.bits()),
+            with_status("done", SessionStatus::Idle.bits()),
+            with_status("waiting", SessionStatus::InputNeeded.bits()),
+            with_status("working too", SessionStatus::InProgress.bits()),
+        ];
+        let rows = session_items(&sessions, &[], 0, "");
+        let titles: Vec<_> = rows.iter().map(|row| row.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "waiting",
+                "working",
+                "working too",
+                "idle",
+                "done",
+                "dormant"
+            ]
+        );
+        // Each row still names its session's place in the service's list.
+        assert_eq!(rows[0].origin.index, 4);
     }
 
     #[test]

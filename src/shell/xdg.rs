@@ -376,7 +376,9 @@ impl<BackendData: Backend> XdgShellHandler for Otto<BackendData> {
         }
 
         if was_focused {
-            self.focus_next_window_after_close();
+            self.after_client_teardown(toplevel.wl_surface(), |state| {
+                state.focus_next_window_after_close()
+            });
         }
     }
 
@@ -449,7 +451,9 @@ impl<BackendData: Backend> XdgShellHandler for Otto<BackendData> {
         // restore pointer focus to the surface now under the cursor.  Without
         // this the parent window becomes unresponsive to mouse input after the
         // popup is dismissed (e.g. GTK4/Ghostty context menus, fcitx5 popups).
-        self.dismiss_all_popups();
+        self.after_client_teardown(popup_surface.wl_surface(), |state| {
+            state.dismiss_all_popups()
+        });
     }
     fn reposition_request(
         &mut self,
