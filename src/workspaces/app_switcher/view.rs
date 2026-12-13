@@ -302,9 +302,9 @@ impl AppSwitcherView {
                     // Nothing left to switch to — the last app quit while the
                     // panel was up. The model change above already plays the
                     // panel's spring resize (the quit app's slot collapsing);
-                    // let that settle, then take the panel away — its layout
-                    // has no zero-app case and would otherwise sit on the
-                    // desktop as a sliver until the modifier is released.
+                    // let that settle, then take the panel away rather than
+                    // keep an empty switcher active until the modifier is
+                    // released.
                     if empty && this.active.load(Ordering::Relaxed) {
                         tokio::time::sleep(Duration::from_millis(450)).await;
                         if this.active.load(Ordering::Relaxed) {
