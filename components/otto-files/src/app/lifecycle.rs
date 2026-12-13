@@ -30,12 +30,8 @@ impl FilesWindow {
         // them. Anything painted here would sit between that blur and them.
         window.set_background(otto_kit::skia::Color::TRANSPARENT);
         if let Some(style) = window.surface_style() {
-            style.set_masks_to_bounds(
-                otto_surface_style_v1::ClipMode::Enabled,
-            );
-            style.set_clip_children(
-                otto_surface_style_v1::ClipMode::Enabled,
-            );
+            style.set_masks_to_bounds(otto_surface_style_v1::ClipMode::Enabled);
+            style.set_clip_children(otto_surface_style_v1::ClipMode::Enabled);
             if matches!(current_color_scheme(), ColorScheme::Dark) {
                 style.set_border(2.0, 1.0, 1.0, 1.0, 0x03 as f64 / 255.0);
             }

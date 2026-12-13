@@ -3937,7 +3937,10 @@ pub fn path_crumb_at(
 pub fn path_bar_trail_right(bar: Rect, note: Option<&str>) -> f32 {
     match note {
         Some(note) => {
-            let width = styles::SUBHEADLINE_EMPHASIZED.font().measure_str(note, None).0;
+            let width = styles::SUBHEADLINE_EMPHASIZED
+                .font()
+                .measure_str(note, None)
+                .0;
             bar.right - PATH_BAR_PAD - width - PATH_BAR_PAD
         }
         None => bar.right,
@@ -3969,7 +3972,10 @@ fn draw_path_bar(canvas: &Canvas, f: &Frame) {
     // The selection count, at the trailing end, in the trail's quieter tone:
     // a fact about the listing, not a step through it.
     if let Some(note) = f.path_bar_note.as_deref() {
-        let width = styles::SUBHEADLINE_EMPHASIZED.font().measure_str(note, None).0;
+        let width = styles::SUBHEADLINE_EMPHASIZED
+            .font()
+            .measure_str(note, None)
+            .0;
         Label::new(note)
             .with_style(styles::SUBHEADLINE_EMPHASIZED)
             .with_color(theme.text_secondary)
