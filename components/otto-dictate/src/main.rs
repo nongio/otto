@@ -1,9 +1,10 @@
 //! otto-dictate: dictation as a Wayland input method (proof of concept).
 //!
 //! Run it once; it binds `zwp_input_method_v2` and waits. `otto-dictate
-//! toggle` starts listening in the focused text field, and stops it again.
-//! `otto-dictate ask` starts listening for a request to Ask, and stops it
-//! again: the island shows what was said and then starts an Ask session.
+//! toggle` starts listening in the focused text field, and stops it again;
+//! with no field that takes text focused it listens for a request to Ask
+//! instead. `otto-dictate ask` always listens for a request to Ask: the
+//! island shows what was said and then starts an Ask session.
 //!
 //! While you speak, a balloon under the caret shows bars moving with your
 //! voice and the words heard so far: the words otto-stt's model committed
@@ -95,10 +96,23 @@ const KEY_KP_ENTER: u32 = 96;
 /// itself starts with them.
 const MODIFIER_KEYS: [u32; 9] = [29, 97, 42, 54, 56, 100, 125, 126, 58];
 
+/// Where a toggle's words go: into the focused field when otto-dictate holds
+/// the seat's input method and a text field has it active (the app enabled
+/// text input on it), else to Ask. A field that takes no text never
+/// activates the input method, so it counts as no field.
+fn route(holds_input_method: bool, field_active: bool) -> Target {
+    if holds_input_method && field_active {
+        Target::Field
+    } else {
+        Target::Ask
+    }
+}
+
 /// What `otto-dictate` is asked over its socket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Request {
-    /// Start or stop dictating into the focused field.
+    /// Start or stop dictating: into the focused field when there is one
+    /// that takes text, else a request to Ask.
     Toggle,
     /// Start or stop dictating a request to Ask.
     Ask,
@@ -406,15 +420,18 @@ struct State {
 }
 
 impl State {
+    /// Start or stop dictating, wherever the words can go: see [`route`].
     fn toggle(&mut self) {
         if self.listening.is_some() {
             self.stop();
-        } else if self.input_method.is_none() {
-            tracing::warn!("another input method holds the seat; nothing to dictate into");
-        } else if self.field.active {
-            self.start();
-        } else {
-            tracing::warn!("no text field is focused; nothing to dictate into");
+            return;
+        }
+        match route(self.input_method.is_some(), self.field.active) {
+            Target::Field => self.start(),
+            Target::Ask => {
+                tracing::info!("no text field takes the words; dictating a request to Ask");
+                self.listen_for_ask();
+            }
         }
     }
 
@@ -425,6 +442,10 @@ impl State {
             self.stop();
             return;
         }
+        self.listen_for_ask();
+    }
+
+    fn listen_for_ask(&mut self) {
         self.listen(App::Id(ASK_APP.to_owned()), true, Target::Ask);
     }
 
@@ -878,6 +899,18 @@ mod tests {
         assert_eq!(Request::parse("toggle"), Some(Request::Toggle));
         assert_eq!(Request::parse("ask"), Some(Request::Ask));
         assert_eq!(Request::parse("stop"), None);
+    }
+
+    #[test]
+    fn a_toggle_types_into_a_focused_field_and_asks_otherwise() {
+        assert_eq!(route(true, true), Target::Field);
+        assert_eq!(route(true, false), Target::Ask, "no field focused");
+        assert_eq!(
+            route(false, true),
+            Target::Ask,
+            "another input method holds the seat"
+        );
+        assert_eq!(route(false, false), Target::Ask);
     }
 
     #[test]

@@ -2952,15 +2952,25 @@ impl Settings {
                     styles::BODY,
                     self.theme.text_primary,
                 );
-                let detail = Self::crop(detail, styles::SUBHEADLINE, detail_room);
-                widgets::text_centered_y(
-                    canvas,
-                    &detail,
-                    label_x,
-                    cy + 9.0,
-                    styles::SUBHEADLINE,
-                    widgets::with_alpha_scaled(self.theme.text_primary, 0.72),
-                );
+                if row.warning {
+                    // The pill's icon and padding come out of the room.
+                    let detail = Self::crop(
+                        detail,
+                        styles::CAPTION_2,
+                        detail_room - widgets::WARNING_PILL_EXTRA,
+                    );
+                    widgets::warning_pill(canvas, label_x, cy + 9.0, &detail);
+                } else {
+                    let detail = Self::crop(detail, styles::SUBHEADLINE, detail_room);
+                    widgets::text_centered_y(
+                        canvas,
+                        &detail,
+                        label_x,
+                        cy + 9.0,
+                        styles::SUBHEADLINE,
+                        widgets::with_alpha_scaled(self.theme.text_primary, 0.72),
+                    );
+                }
             }
             None => widgets::text_centered_y(
                 canvas,

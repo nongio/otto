@@ -260,6 +260,7 @@ For reference, this is what `/etc/otto/config.toml` binds:
 "Ctrl+Alt+Shift+r"          = { run = { cmd = "otto-stash", args = ["add-region"] } }
 "Ctrl+Alt+Shift+g"          = { run = { cmd = "otto-stash", args = ["send"] } }
 "Ctrl+Alt+Shift+c"          = { run = { cmd = "otto-stash", args = ["cancel"] } }
+"Ctrl+Alt+m"                = { run = { cmd = "otto-dictate", args = ["toggle"] } }
 
 "Ctrl+1"                    = { builtin = "Workspace", index = 0 }
 "Ctrl+2"                    = { builtin = "Workspace", index = 1 }
@@ -293,6 +294,11 @@ Quitting the session is not in the table: `Logo+Q` and `Ctrl+Alt+Backspace`
 are always on (see above). Note that `Ctrl+Q` quits the *highlighted app in the
 switcher*, which is easy to hit by accident; rebinding it is a reasonable first
 customization.
+
+`Ctrl+Alt+m` dictates into the focused text field, or, with none focused, a
+request to Ask. `otto-dictate ask` always dictates to Ask; it has no default
+key, so bind it yourself if you want one. Caps Lock can be the dictation key
+too: see [Caps Lock for dictation](input.md#caps-lock-for-dictation).
 
 ## Shortcuts and applications
 

@@ -29,7 +29,8 @@ offers the same in any field that supports input methods.
 - Cloud recognition services.
 - Settings for dictation in the compositor's `config.toml` or on
   `org.otto.Settings`. Dictation has a file of its own (see
-  [Settings](#settings)).
+  [Settings](#settings)). The one exception is the Caps Lock key, which the
+  compositor takes (see [Caps Lock](#caps-lock)).
 - Voice commands. What is said is text, never an instruction to the app.
 - Shipping speech models in the packages. They are downloaded on request
   from the Settings app (see [Models](#models)).
@@ -232,16 +233,25 @@ It runs for the whole session as the seat's input method, started from
 `[[exec_once]]` like the top bar; Settings switches that entry from the
 Dictation pane or the Start at login list.
 
-- `otto-dictate toggle` starts dictating into the focused text field, and
-  stops it again. The shipped configuration binds it to Ctrl+Alt+m.
+- `otto-dictate toggle` starts dictating, and stops it again. The shipped
+  configuration binds it to Ctrl+Alt+m. Where the words go is decided when
+  it starts:
+  - into the focused text field, when otto-dictate holds the seat's input
+    method and the field has it active (its app enabled text input on it);
+  - otherwise, with no text field focused or another input method holding
+    the seat, to Ask, exactly as `otto-dictate ask`.
+
+  otto-dictate decides, not the compositor: it is the one that knows whether
+  its input method is active, from the protocol's `activate` and
+  `deactivate`.
 - The toggle travels over `otto-dictate.sock` in the user's runtime directory
   (`$XDG_RUNTIME_DIR`, else `/run/user/<uid>`). There is no `/tmp` fallback:
   without a runtime directory otto-dictate exits with an error. Each
   connection gets one second to send one line (`toggle`); a client that stays
   silent is dropped instead of blocking the next.
-- With no text field focused, toggle does nothing.
-- `otto-dictate ask` dictates a request to Ask, and stops it again; the
-  shipped configuration binds it to Ctrl+Alt+Shift+m. It needs no field and
+- `otto-dictate ask` dictates a request to Ask, and stops it again, whatever
+  is focused. Nothing binds it by default; it stays for people who bound it
+  themselves. A request to Ask needs no field and
   needs no keys of its own: the island shows the words, and when the dictation
   stops it shows what was said for two seconds, then starts an Ask session
   with it (`otto-launcher --ask --send`). Meanwhile the island holds the
@@ -268,6 +278,8 @@ Dictation pane or the Start at login list.
     not stop it.
 - When the field loses focus while listening, the dictation is dropped and
   nothing is typed.
+- Caps Lock is ignored while listening, as a lock key; with Caps Lock as the
+  dictation key, the compositor takes it first (see below).
 - The seat has one input method, and one set up for typing keeps it:
   otto-dictate doesn't take the seat when `GTK_IM_MODULE`, `QT_IM_MODULE`,
   `XMODIFIERS`, `SDL_IM_MODULE` or `INPUT_METHOD` names IBus, fcitx or
@@ -286,6 +298,48 @@ Dictation pane or the Start at login list.
     what is left in the balloon and whatever the final text adds after the
     committed words, rather than the final text whole.
   - When the dictation fails, the committed words still go into the field.
+
+### Caps Lock
+
+Caps Lock can be the dictation key: `caps_lock_dictation` under `[input]` in
+the compositor's configuration (`input.caps_lock_dictation` on
+`org.otto.Settings`, the Dictation pane's **Dictate with Caps Lock**). Off by
+default.
+
+- A Caps Lock press runs `otto-dictate toggle`, as Ctrl+Alt+m does: the
+  first press starts dictating (into the focused field, or to Ask with none),
+  the next stops it. The release does nothing.
+- The compositor drops the key before xkb sees it, so it never locks
+  capitals and no client is sent it. (Smithay updates the xkb state before
+  its input filter runs, so the key is matched by its code ahead of
+  `KeyboardHandle::input`.) Capitals left locked from before the option was
+  turned on are unlocked at the first press, or when it is turned on.
+- The Caps Lock light shows dictation: on while otto-stt listens (its
+  `State` is `listening`), off otherwise, on every keyboard, including ones
+  plugged in later. It follows otto-stt, not the key, so it goes out however
+  the dictation ends: a pause, the five-minute limit, the island's cancel,
+  the top bar's Stop Dictation, or otto-stt leaving the bus. The Num Lock and
+  Scroll Lock lights are left as they are.
+- The compositor follows otto-stt's properties on a thread of its own (the
+  same watch as the island's) and never blocks its loop on the bus. Only
+  the udev backend does: nested in another compositor, the host owns the
+  lights.
+- Keyboard options win. The key is the dictation key only while the active
+  layout still makes it Caps Lock; with `caps:escape`, `ctrl:nocaps`,
+  `grp:caps_toggle` and the like it does what the option says and its light
+  is the keyboard's own. The Settings switch says so in its detail.
+- On the lock screen Caps Lock is ordinary Caps Lock: it locks capitals and
+  its light shows them, from the moment the lock starts. The unlock makes it
+  the dictation key again: capitals locked on the lock screen are unlocked
+  and the light shows dictation. A press and its release are always handled
+  the same way: the release of a press taken before the lock is taken on the
+  lock screen, and a press made on the lock screen and released after the
+  unlock is left to xkb (the next press unlocks capitals). A greeter
+  (`--login`) never takes the key.
+- With the option off Caps Lock behaves exactly as before, and its light
+  shows capitals again at once.
+- Only keyboards the compositor reads take part; a virtual keyboard's Caps
+  Lock locks capitals as usual.
 
 ## Constraints & Edge Cases
 
@@ -342,6 +396,7 @@ Dictation pane or the Start at login list.
 - Without a language in `dictation.toml`, should it follow Otto's own
   `locales` setting rather than the locale variables?
 - Should the standalone input method and in-app dictation share one
-  shortcut?
+  shortcut? Ctrl+Alt+m and Caps Lock already cover the launcher, but there
+  Ctrl+D dictates through the launcher's own field.
 - Should Backspace in the launcher drop the last phrase, as otto-dictate does,
   rather than cancel the whole dictation?

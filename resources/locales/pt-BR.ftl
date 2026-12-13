@@ -1360,6 +1360,8 @@ schema-input-show-layout-in-bar-label = Mostrar layout na barra
 schema-input-show-layout-in-bar-description = Mostra o layout de teclado ativo no otto-bar quando há mais de um.
 schema-input-press-and-hold-accents-label = Acentos ao manter pressionado
 schema-input-press-and-hold-accents-description = Manter pressionada uma letra como e ou n mostra suas formas acentuadas no cursor de texto em vez de repeti-la.
+schema-input-caps-lock-dictation-label = Ditar com Caps Lock
+schema-input-caps-lock-dictation-description = O Caps Lock inicia e para o ditado em vez de travar as maiúsculas, e a luz dele fica acesa enquanto o ditado escuta.
 schema-input-tap-enabled-label = Tocar para clicar
 schema-input-tap-enabled-description = Tratar um toque no trackpad como um clique.
 schema-input-tap-drag-enabled-label = Tocar e arrastar
@@ -2244,7 +2246,7 @@ settings-users-password-missing = Digite uma senha para a conta
 ## Ajustes › Ditado
 
 settings-pane-dictation = Ditado
-settings-dictation-intro = A fala é digitada em um campo de texto e reconhecida neste computador. Ctrl+D dita no lançador, e Ctrl+Alt+M em outros apps.
+settings-dictation-intro = A fala é digitada em um campo de texto e reconhecida neste computador. Ctrl+D dita no lançador, e Ctrl+Alt+M em outros apps. Sem um campo de texto em foco, as palavras vão para o Ask.
 settings-dictation-model = Modelo
 settings-dictation-model-missing = { $name } ainda não foi baixado ({ $size }). Baixe-o para começar a ditar.
 settings-dictation-models = Modelos
@@ -2267,6 +2269,9 @@ settings-dictation-language-auto = Automático
 settings-dictation-language-detail = O idioma falado. Modelos que entendem vários idiomas o detectam no Automático.
 settings-dictation-sounds = Sons
 settings-dictation-sounds-detail = Um som quando o microfone abre e outro quando fecha
+settings-dictation-caps-lock = Ditar com Caps Lock
+settings-dictation-caps-lock-detail = O Caps Lock inicia e para o ditado em vez de travar as maiúsculas. A luz dele fica acesa enquanto o ditado escuta
+settings-dictation-caps-lock-remapped = Suas opções de teclado já dão outra função ao Caps Lock, então ele continua com ela
 settings-dictation-autostart = Iniciar o ditado ao entrar
 settings-dictation-autostart-detail = Inicia o otto-dictate com a sessão, como a barra superior. Vale a partir do próximo login
 

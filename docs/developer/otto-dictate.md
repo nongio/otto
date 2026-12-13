@@ -5,7 +5,7 @@
 
 otto-dictate dictates into any text field. It runs for the whole session as
 the seat's Wayland input method and waits. `otto-dictate toggle` starts
-listening in the focused field: a balloon under the caret shows an equaliser
+listening in the focused field (or, with none, for a request to Ask): a balloon under the caret shows an equaliser
 and the words heard so far, and when listening stops the whole text goes into
 the field as one commit. It lives in `components/otto-dictate/` and sits in
 the `app` layer of `architecture.toml`. Speech is recognised by
@@ -42,8 +42,13 @@ user's runtime directory and writes one line. A thread accepts connections
 and gives each a second to send it. There is no fallback outside the runtime
 directory.
 
-**Listening.** A toggle with a text field active (the input method has seen
-`activate`) starts a dictation:
+**Where the words go.** A toggle decides when it starts: with otto-dictate
+holding the input method and a text field active (the input method has seen
+`activate`), it dictates into the field; otherwise (nothing focused takes
+text, or another input method has the seat) it dictates a request to Ask,
+as `otto-dictate ask` does. `route` in `src/main.rs` is that decision.
+
+**Listening.** A toggle with a text field active starts a dictation:
 
 1. `dictation::language()` reads `dictation.toml` again, so a change in
    Settings applies to the next dictation.

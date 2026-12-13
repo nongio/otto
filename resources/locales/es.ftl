@@ -1359,6 +1359,8 @@ schema-input-show-layout-in-bar-label = Mostrar la distribución en la barra
 schema-input-show-layout-in-bar-description = Muestra la distribución de teclado activa en otto-bar cuando hay más de una.
 schema-input-press-and-hold-accents-label = Acentos al mantener
 schema-input-press-and-hold-accents-description = Mantener pulsada una letra como e o n muestra sus formas acentuadas junto al cursor de texto en lugar de repetirla.
+schema-input-caps-lock-dictation-label = Dictar con Bloq Mayús
+schema-input-caps-lock-dictation-description = Bloq Mayús inicia y detiene el dictado en lugar de fijar las mayúsculas, y su luz se enciende mientras el dictado escucha.
 schema-input-tap-enabled-label = Tocar para pulsar
 schema-input-tap-enabled-description = Trata un toque en el trackpad como una pulsación.
 schema-input-tap-drag-enabled-label = Tocar y arrastrar
@@ -2234,7 +2236,7 @@ settings-users-password-missing = Escribe una contraseña para la cuenta
 ## Ajustes › Dictado
 
 settings-pane-dictation = Dictado
-settings-dictation-intro = La voz se escribe en un campo de texto y se reconoce en este ordenador. Ctrl+D dicta en el lanzador, y Ctrl+Alt+M en otras apps.
+settings-dictation-intro = La voz se escribe en un campo de texto y se reconoce en este ordenador. Ctrl+D dicta en el lanzador, y Ctrl+Alt+M en otras apps. Sin un campo de texto activo, las palabras van a Ask.
 settings-dictation-model = Modelo
 settings-dictation-model-missing = { $name } aún no se ha descargado ({ $size }). Descárgalo para empezar a dictar.
 settings-dictation-models = Modelos
@@ -2257,6 +2259,9 @@ settings-dictation-language-auto = Automático
 settings-dictation-language-detail = El idioma hablado. Los modelos que entienden varios idiomas lo detectan en Automático.
 settings-dictation-sounds = Sonidos
 settings-dictation-sounds-detail = Un sonido cuando se abre el micrófono y otro cuando se cierra
+settings-dictation-caps-lock = Dictar con Bloq Mayús
+settings-dictation-caps-lock-detail = Bloq Mayús inicia y detiene el dictado en lugar de fijar las mayúsculas. Su luz se enciende mientras el dictado escucha
+settings-dictation-caps-lock-remapped = Tus opciones de teclado ya le dan otro uso a Bloq Mayús, así que sigue con ese
 settings-dictation-autostart = Iniciar el dictado al entrar
 settings-dictation-autostart-detail = Inicia otto-dictate con la sesión, como la barra superior. Se aplica en el próximo inicio de sesión
 

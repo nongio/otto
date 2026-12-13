@@ -77,6 +77,7 @@ pub fn is_applied_live(id: &str) -> bool {
             | "icon_theme"
             | "input.show_layout_in_bar"
             | "input.press_and_hold_accents"
+            | "input.caps_lock_dictation"
             | "desk.enabled"
             | "canvas.width"
             | "desktop.widget"
@@ -317,6 +318,13 @@ pub fn apply_live<B: Backend + 'static>(state: &mut Otto<B>, id: &str) -> Result
         // every axis event (`input::pointer`), so there is nothing to push
         // anywhere — the next scroll already uses the new value.
         "input.scroll_speed" => Ok(()),
+        // Caps Lock is matched against the live configuration on every press
+        // (`input::dictation_key`); its light and any capitals left locked
+        // are brought in line now.
+        "input.caps_lock_dictation" => {
+            state.caps_lock_dictation_changed();
+            Ok(())
+        }
         // The keymap belongs to the seat, not to the devices, and replacing it
         // sends the new one to every client that has the keyboard focus — so
         // the layout changes under the running applications rather than at the
@@ -350,6 +358,9 @@ pub fn apply_live<B: Backend + 'static>(state: &mut Otto<B>, id: &str) -> Result
                 .map_err(|err| format!("the keymap was rejected: {err}"))?;
             // A status bar showing the layout hears about the new list.
             state.announce_keymap();
+            // An option may have remapped Caps Lock, or let it go, which
+            // decides what its light shows.
+            state.refresh_keyboard_leds();
             Ok(())
         }
         // otto-bar reads it from the `InputChanged` event it already follows

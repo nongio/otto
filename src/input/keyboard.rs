@@ -399,6 +399,15 @@ impl<BackendData: Backend + 'static> Otto<BackendData> {
             }
         }
 
+        // Caps Lock as the dictation key is taken before xkb sees it, so it
+        // never locks capitals. Not while locked: the lock screen has an
+        // ordinary Caps Lock (only the release of a press taken before the
+        // lock is still taken, to keep the pair whole).
+        if let Some(action) = self.dictation_key_event(keycode, state) {
+            self.current_modifiers = keyboard.modifier_state();
+            return action;
+        }
+
         // A locked session has no shortcuts: every key belongs to the locker,
         // which owns keyboard focus. VT switching above is the exception, and
         // is checked before this. The key still has to go through

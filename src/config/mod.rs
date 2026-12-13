@@ -2392,6 +2392,13 @@ pub struct InputConfig {
     /// row at the caret instead of repeating it. On by default.
     #[serde(default = "default_press_and_hold_accents")]
     pub press_and_hold_accents: bool,
+    /// Caps Lock starts and stops dictation (`otto-dictate toggle`) instead
+    /// of locking capitals, and its light shows whether dictation listens.
+    /// Off by default. Keyboard options that remap the key win: it is taken
+    /// only while the layout still makes it Caps Lock. See
+    /// `specs/dictation.md#caps-lock`.
+    #[serde(default)]
+    pub caps_lock_dictation: bool,
 }
 
 /// Touchpad click method configuration
@@ -2446,6 +2453,7 @@ impl Default for InputConfig {
             mac_style_modifiers: None,
             show_layout_in_bar: default_show_layout_in_bar(),
             press_and_hold_accents: default_press_and_hold_accents(),
+            caps_lock_dictation: false,
         }
     }
 }

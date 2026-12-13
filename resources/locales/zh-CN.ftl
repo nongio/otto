@@ -1325,6 +1325,8 @@ schema-input-show-layout-in-bar-label = 在栏中显示布局
 schema-input-show-layout-in-bar-description = 有多个布局时，在 otto-bar 中显示当前键盘布局。
 schema-input-press-and-hold-accents-label = 长按输入重音字母
 schema-input-press-and-hold-accents-description = 长按 e 或 n 等字母时，在文本光标处显示其带重音的形式，而不是重复输入。
+schema-input-caps-lock-dictation-label = 用大写锁定键听写
+schema-input-caps-lock-dictation-description = 大写锁定键用来开始和停止听写，不再锁定大写；听写收音时，它的指示灯亮起。
 schema-input-tap-enabled-label = 轻点来点按
 schema-input-tap-enabled-description = 将触控板上的轻点视为点按。
 schema-input-tap-drag-enabled-label = 轻点拖移
@@ -2215,7 +2217,7 @@ settings-users-password-missing = 请为该账户输入密码
 ## 设置 › 听写
 
 settings-pane-dictation = 听写
-settings-dictation-intro = 语音在本机识别后输入到文本框中。在启动器中按 Ctrl+D 听写，在其他应用中按 Ctrl+Alt+M。
+settings-dictation-intro = 语音在本机识别后输入到文本框中。在启动器中按 Ctrl+D 听写，在其他应用中按 Ctrl+Alt+M。没有聚焦的文本框时，内容会发送给 Ask。
 settings-dictation-model = 模型
 settings-dictation-model-missing = { $name } 尚未下载（{ $size }）。下载后即可开始听写。
 settings-dictation-models = 模型
@@ -2238,6 +2240,9 @@ settings-dictation-language-auto = 自动
 settings-dictation-language-detail = 所说的语言。支持多种语言的模型在“自动”下会自行识别。
 settings-dictation-sounds = 声音
 settings-dictation-sounds-detail = 麦克风打开时和关闭时各播放一个提示音
+settings-dictation-caps-lock = 用大写锁定键听写
+settings-dictation-caps-lock-detail = 大写锁定键用来开始和停止听写，不再锁定大写。听写收音时，它的指示灯亮起
+settings-dictation-caps-lock-remapped = 你的键盘选项已为大写锁定键指定了其他用途，将保持不变
 settings-dictation-autostart = 登录时启动听写
 settings-dictation-autostart-detail = 像顶栏一样随会话启动 otto-dictate，下次登录时生效
 
