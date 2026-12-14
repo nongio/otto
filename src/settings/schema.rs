@@ -477,6 +477,13 @@ pub static SETTINGS: &[SettingSpec] = &[
         1200.0,
         10.0,
     ),
+    spec(
+        "canvas.show_in_expose",
+        Bool,
+        "Show the side canvas in Exposé",
+        "Show the side canvas at the right of Exposé. Off, it fades out while Exposé is open.",
+        Live,
+    ),
     labelled_choice(
         "desktop.widget",
         "Background widget",

@@ -916,6 +916,7 @@ impl<B: Backend> Otto<B> {
         // The first item while exposé is up: the column joins it.
         if !self.canvas.on_screen()
             && (self.workspaces.get_show_all() || self.workspaces.is_expose_transitioning())
+            && Config::with(|c| c.canvas.show_in_expose)
         {
             self.canvas_enter_expose();
             self.workspaces.expose_update_if_needed();
@@ -1099,7 +1100,7 @@ impl<B: Backend> Otto<B> {
             self.canvas_publish_expose_column();
             return;
         }
-        if !self.canvas_available() {
+        if !self.canvas_available() || !Config::with(|c| c.canvas.show_in_expose) {
             return;
         }
         let rest_shown = self.canvas_is_shown();
@@ -1135,7 +1136,12 @@ impl<B: Backend> Otto<B> {
             if !open && !moving {
                 self.canvas_leave_expose();
             }
-        } else if open && !moving && self.canvas_available() && !self.canvas.on_screen() {
+        } else if open
+            && !moving
+            && self.canvas_available()
+            && !self.canvas.on_screen()
+            && Config::with(|c| c.canvas.show_in_expose)
+        {
             self.canvas_enter_expose();
             self.workspaces.expose_update_if_needed();
         }

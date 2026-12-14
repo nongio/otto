@@ -80,6 +80,7 @@ pub fn is_applied_live(id: &str) -> bool {
             | "input.caps_lock_dictation"
             | "desk.enabled"
             | "canvas.width"
+            | "canvas.show_in_expose"
             | "desktop.widget"
             | "topbar.show_app_menu"
             | "topbar.show_clock"
