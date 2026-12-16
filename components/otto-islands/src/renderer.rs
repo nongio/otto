@@ -86,6 +86,46 @@ pub fn pill_width(title: &str) -> f32 {
     (text_x + title_w + pad).clamp(MINI_H, PILL_MAX_W)
 }
 
+/// The width of the close zone at the end of a notification's peek pill.
+pub const PILL_CLOSE_W: f32 = 22.0;
+
+/// The width of a notification's peek pill: its title, then the close zone.
+pub fn closable_pill_width(title: &str) -> f32 {
+    pill_width(title) + PILL_CLOSE_W
+}
+
+/// Draw a notification's peek pill `w` wide, with an × in its close zone.
+pub fn draw_closable_pill(
+    canvas: &Canvas,
+    icon: &str,
+    title: &str,
+    progress: Option<f64>,
+    w: f32,
+    h: f32,
+) {
+    draw_pill(
+        canvas,
+        icon,
+        title,
+        progress,
+        Color::WHITE,
+        w - PILL_CLOSE_W,
+        h,
+    );
+
+    let arm = 3.5;
+    let cx = w - PILL_CLOSE_W / 2.0 - 2.0;
+    let cy = h / 2.0;
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_style(otto_kit::skia::paint::Style::Stroke);
+    paint.set_stroke_width(1.5);
+    paint.set_stroke_cap(otto_kit::skia::paint::Cap::Round);
+    paint.set_color(Color::from_argb(170, 255, 255, 255));
+    canvas.draw_line((cx - arm, cy - arm), (cx + arm, cy + arm), &paint);
+    canvas.draw_line((cx - arm, cy + arm), (cx + arm, cy - arm), &paint);
+}
+
 /// The ring a live activity wears: the whole circle dim, the fraction done
 /// bright, starting at the top and going round clockwise. It is the same
 /// reading as the card's bar, in the space a bubble has.

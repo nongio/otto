@@ -54,8 +54,8 @@ Every bubble is in one of three modes:
 
 | Mode | Looks like |
 |------|------------|
-| **Mini** | A 28px circle with the app icon. There is no count badge; the bubbles peeking out behind it are the count. |
-| **Compact** | A pill with the icon and that notification's own title. |
+| **Mini** | A 28px circle with the app icon. The front of an app's stack becomes a pill with the number of its notifications in white. |
+| **Compact** | A pill with the icon and that notification's own title, and an × that closes it. |
 | **Expanded** | The same bubble grown into a 300px card: icon, title, wrapped body, action buttons, elapsed time, and a `Close` zone on the right. |
 
 ### What it does on its own

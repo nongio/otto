@@ -763,7 +763,9 @@ impl IslandApp {
                         Marker::Count(count) => (renderer::count_pill_width(count), MINI_H),
                         _ => (MINI_H, MINI_H),
                     },
-                    IslandMode::Compact => (renderer::pill_width(&title_of(island)), COMPACT_H),
+                    IslandMode::Compact => {
+                        (renderer::closable_pill_width(&title_of(island)), COMPACT_H)
+                    }
                     IslandMode::Expanded => {
                         let h = notifications
                             .iter()
@@ -955,12 +957,11 @@ impl IslandApp {
                         }
                     }),
                     IslandMode::Compact => draw_content(surface, w, h, |canvas| {
-                        renderer::draw_pill(
+                        renderer::draw_closable_pill(
                             canvas,
                             &activity.icon,
                             &activity.title,
                             activity.progress,
-                            otto_kit::skia::Color::WHITE,
                             w,
                             h,
                         );
@@ -1301,9 +1302,15 @@ impl IslandApp {
             return;
         }
 
+        // The × at the end of a peek pill closes the notification.
+        let (w, _h, cx, _cy) = self.islands[idx].last_layout;
+        let local_x = px - (cx - w / 2.0);
+        let on_pill_close =
+            self.islands[idx].mode == IslandMode::Compact && local_x > w - renderer::PILL_CLOSE_W;
+
         // Mini → Compact → Expanded is just growth; nothing is dismissed until
-        // the notification is actually open.
-        if self.islands[idx].mode != IslandMode::Expanded {
+        // the notification is actually open or closed from its peek pill.
+        if self.islands[idx].mode != IslandMode::Expanded && !on_pill_close {
             // Only one island is open at a time.
             for island in &mut self.islands {
                 if island.mode == IslandMode::Expanded {
@@ -1356,11 +1363,11 @@ impl IslandApp {
             return;
         }
 
-        // The island is expanded: decide between close, an inline action, and
-        // the body (default action). An action button always wins over the
-        // close zone — the buttons sit in the body row, clear of it.
-        let (w, _h, cx, _cy) = self.islands[idx].last_layout;
-        let is_close = action_id.is_none() && px - (cx - w / 2.0) > w - CARD_CLOSE_ZONE;
+        // The island is expanded, or its peek pill's × was hit: decide between
+        // close, an inline action, and the body (default action). An action
+        // button always wins over the close zone — the buttons sit in the body
+        // row, clear of it.
+        let is_close = on_pill_close || (action_id.is_none() && local_x > w - CARD_CLOSE_ZONE);
 
         let mut state = self.state.lock().unwrap();
         let activity = state.activities.iter().find(|a| a.id == activity_id);

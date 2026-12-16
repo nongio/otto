@@ -22,10 +22,10 @@ Each island is in one of three modes:
 | Mode | Visual | Trigger |
 |------|--------|---------|
 | **Mini** | Circle (28px). This notification's app icon. At the front of a deck it stretches into a pill: the icon, then the deck's count in white (`99+` past 99). | Default at rest. |
-| **Compact** | Pill (36px tall, width from its own title). Icon + title on one line. | Hover, focus, or an arrival that could not open. |
+| **Compact** | Pill (36px tall, width from its own title). Icon + title on one line, then an × that closes the notification. | Hover, focus, or an arrival that could not open. |
 | **Expanded** | Card (300px wide, height from its content). Icon, title, wrapped body, inline actions, elapsed time, Close zone. | Arrival, or a click on a Compact pill. |
 
-Click grows: **Mini → Compact → Expanded**. Nothing is dismissed until the notification is actually open; a click on an Expanded island acts on it (see *Click targets*).
+Click grows: **Mini → Compact → Expanded**. Nothing is dismissed until the notification is actually open, except by the × at the end of a Compact pill, which closes it like the card's Close zone; a click on an Expanded island acts on it (see *Click targets*).
 
 Exactly **one** island may be Compact at a time, and one Expanded. The Compact slot goes to the pointer first, then whatever was last clicked, then an arrival that could not open. A burst of notifications therefore never blows the row up into a wall of pills.
 
@@ -201,7 +201,7 @@ Music is another island in the same row. It follows the same Mini/Compact/Expand
   or focusing another island leaves it as it is, so moving along the row never
   resizes it.
 - Music Mini: 3-bar equalizer in a circle.
-- Music Compact: album art + title + artist + equalizer.
+- Music Compact: alone in the row, album art + title + artist + equalizer; beside notifications, album art + title + equalizer, widening to the first form on hover.
 - Music Expanded: a card pinned to the top of the layer (y = 0) that grows
   downward. It is never centred on `BAR_HEIGHT` — `COMPACT_H` is taller than the
   bar, so centring puts the top of the panel above the layer, where it is clipped.
