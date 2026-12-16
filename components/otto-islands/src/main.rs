@@ -742,7 +742,9 @@ impl IslandApp {
             for &idx in members {
                 let island = &self.islands[idx];
                 let (w, h) = match island.mode {
-                    _ if island.is_music() => music::MusicActivityRenderer::mode_size(island.mode),
+                    _ if island.is_music() => {
+                        music::MusicActivityRenderer::mode_size(island.mode, &title_of(island))
+                    }
                     _ if island.is_dictation() => {
                         DictationMonitor::mode_size(island.mode, &title_of(island), &island.body)
                     }
