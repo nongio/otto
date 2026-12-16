@@ -85,7 +85,9 @@ pub fn is_applied_live(id: &str) -> bool {
             | "topbar.show_clock"
             | "topbar.show_network"
             | "topbar.show_sound"
+            | "topbar.show_notifications"
             | "topbar.clock_format"
+            | "notifications.do_not_disturb"
             | "search.folders"
             | "search.skip_code_repositories"
             | "search.index_removable_drives"
@@ -431,13 +433,15 @@ pub fn apply_live<B: Backend + 'static>(state: &mut Otto<B>, id: &str) -> Result
             state.apply_desktop_widget_setting();
             Ok(())
         }
-        // Nothing to do here: otto-bar follows `Changed` and reads the new
-        // value back itself.
+        // Nothing to do here: otto-bar and otto-islands follow `Changed`
+        // and read the new value back themselves.
         "topbar.show_app_menu"
         | "topbar.show_clock"
         | "topbar.show_network"
         | "topbar.show_sound"
-        | "topbar.clock_format" => Ok(()),
+        | "topbar.show_notifications"
+        | "topbar.clock_format"
+        | "notifications.do_not_disturb" => Ok(()),
         // LocalSearch's own settings: pushed to it on a thread of its own,
         // since writing them runs `gsettings`.
         "search.folders" => {
@@ -573,7 +577,9 @@ mod tests {
             "topbar.show_clock",
             "topbar.show_network",
             "topbar.show_sound",
+            "topbar.show_notifications",
             "topbar.clock_format",
+            "notifications.do_not_disturb",
         ] {
             assert_eq!(
                 schema::lookup(id).expect("in schema").apply,

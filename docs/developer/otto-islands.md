@@ -23,12 +23,13 @@ a body, an icon, and optionally progress, actions and a timeout. The D-Bus
 services only edit that list and wake the UI. The UI reads the list and makes
 the screen match it. Nothing on the D-Bus side touches a surface.
 
-**Presentation is bounded.** `notification_center` projects notifications into
-at most three recent app representatives and one history button. The unread
-list stays in shared state for dock counts and actions. One additional surface
-paints the visible portion of a grouped history snapshot or a batched arrival
-preview. Notification representatives reuse their app's surface, including when
-the representative item changes. Running activities keep their own surfaces.
+**One island is one activity, and one subsurface.** The layer surface is a
+transparent container. Each activity gets its own Wayland subsurface, and that
+subsurface lives as long as the activity does. It is never swapped for another
+to change shape: the same bubble grows from a circle (Mini) to a pill
+(Compact) to a card (Expanded) and back. Activities from the same app overlap
+into a deck rather than being folded into one representative, so every
+notification stays addressable.
 
 **The compositor animates, the client only paints.** Shape, corner radius,
 blur, shadow, position and size are set through the
@@ -54,20 +55,31 @@ changes, and between those moments it sleeps.
    [Permissions](permissions.md) for the table.
 4. The daemon adds an activity to the shared list (or updates one in place for
    `replaces_id`), marks the list dirty and wakes the UI thread.
-5. The UI gives the complete unread list to dock badges, then projects only
-   recent app representatives into the island row. Silent apps remain history
-   data; muted notifications are dropped by the daemon before insertion.
-6. A 400 ms batch deadline may open a six-second preview. Arrivals while the
-   user reads history or another activity are retained without a preview queue.
-7. Clicking a representative opens a grouped history snapshot. The single panel
-   paints and hit-tests the viewport, exposes accessibility controls, and routes
-   actions through the same notification lifecycle as previews.
-8. Normal expiry retains unread items; transient expiry removes them and emits
-   `NotificationClosed` reason 1. App pills age out after 30 seconds while unread
-   counts remain. Delivery preferences persist in the user's Otto config.
+5. The UI thread reconciles. It hands the whole list to the dock first, then
+   drops the quiet activities and diffs the rest against its islands: a new
+   activity gets a new subsurface, a gone one is animated out and destroyed a
+   moment later, once the exit animation has played.
+6. Layout places the row. Islands are grouped into decks by app id, groups are
+   ordered by their oldest notification, and the row is centred, so a growing
+   island pushes its neighbours both ways. The push cascades outward one island
+   at a time.
+7. Each island's new mode, size and position go to the compositor as one
+   spring transaction. The buffer is redrawn only if its content signature
+   (mode, icon, text, actions, size) changed.
+8. A new notification opens Expanded so it can be read on sight. After a few
+   seconds, unless the pointer is on it, it settles back to Mini. When its
+   timeout runs out it is marked expired and stops announcing itself, but it
+   stays in the list: it has not been read.
+9. The dock reads the same list. Every app with outstanding notifications gets
+   a badge with the count, published through `otto_dock_v1`.
+10. The user opens the island and clicks it. A click on an action, or on the
+    body for the default action, emits `ActionInvoked`, asks the compositor to
+    focus the app, removes the activity and emits `NotificationClosed`. A click
+    on the Close zone only removes it and emits `NotificationClosed`. The badge
+    drops by one on the next sync.
 
-See the [notification spec](../../specs/notification-island.md) for precise
-batch, cooldown, focus and delivery rules.
+The full presentation rules (modes, decks, arrival, hover, click targets) are
+in the [notification island spec](../../specs/notification-island.md).
 
 ## Activities, music and the dialog
 
@@ -143,9 +155,10 @@ contract.
   arrival window, the focus timeout, a notification timeout, a pending
   destroy) or a wakeup from D-Bus or Wayland. With nothing on screen it does no
   work at all.
-- **A fixed attention budget.** App representatives cap live notification
-  surfaces. History preserves each message and its actions in a scrollable panel.
-- **A timed-out notification is not gone.** Ordinary expiry only stops it announcing
+- **Decks instead of grouping.** Collapsing an app's notifications into one
+  bubble hides which one you are looking at. Overlapping them keeps each one
+  clickable, and fanning the deck on hover makes them easy to aim at.
+- **A timed-out notification is not gone.** Expiry only stops it announcing
   itself. It still counts on the dock badge until someone dismisses it, since
   the dock is where an old unread message stays visible.
 - **The sender is named by its process, not its message.** The permission

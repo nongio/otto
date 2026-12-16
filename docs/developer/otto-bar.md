@@ -29,6 +29,7 @@ and menus with.
 | `join_dialog.rs` | The Wi-Fi password dialog on the overlay layer: a network's password, a hidden network's name and security. |
 | `secret_agent.rs` | NetworkManager's secret agent on the system bus, answering Wi-Fi keys through the dialog. |
 | `network.rs` | The network indicator and its menu, from NetworkManager through `otto-network`, following `topbar.show_network`. |
+| `notifications.rs` | The notifications bell and its menu, following `topbar.show_notifications` and `notifications.do_not_disturb`, and writing the second. |
 | `sound.rs` | The sound indicator and its menu, from the PipeWire graph through `otto-audio-graph`, following `topbar.show_sound`. |
 | `clock.rs` | The clock, following `topbar.show_clock` and `topbar.clock_format`. |
 | `logout.rs` | Asks through `org.otto.Dialog1`, then sends the compositor its `logout` command. |

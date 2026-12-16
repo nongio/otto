@@ -144,6 +144,8 @@ pub struct Config {
     #[serde(default)]
     pub topbar: TopbarConfig,
     #[serde(default)]
+    pub notifications: NotificationsConfig,
+    #[serde(default)]
     pub search: SearchConfig,
     #[serde(default)]
     pub workspaces: WorkspacesConfig,
@@ -233,6 +235,7 @@ impl Default for Config {
             canvas: CanvasConfig::default(),
             desktop: DesktopConfig::default(),
             topbar: TopbarConfig::default(),
+            notifications: NotificationsConfig::default(),
             search: SearchConfig::default(),
             workspaces: WorkspacesConfig::default(),
             tiling: TilingConfig::default(),
@@ -1892,6 +1895,8 @@ pub struct TopbarConfig {
     /// Show the sound indicator (the default output's volume, with a menu
     /// for outputs, inputs and apps). It appears only where PipeWire runs.
     pub show_sound: bool,
+    /// Show the notifications bell, with a menu for Do Not Disturb.
+    pub show_notifications: bool,
     /// A chrono strftime format for the clock. Empty follows the language's
     /// own convention, or `clock_format` in `otto-bar.toml` where one is set.
     pub clock_format: String,
@@ -1904,9 +1909,21 @@ impl Default for TopbarConfig {
             show_clock: true,
             show_network: true,
             show_sound: true,
+            show_notifications: false,
             clock_format: String::new(),
         }
     }
+}
+
+/// How notifications are presented. otto-islands reads these from
+/// `org.otto.Settings` and follows its `Changed` signal; which apps may notify,
+/// and which open a banner, is kept per app in the permission store.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NotificationsConfig {
+    /// Arrivals settle into their stack without opening, except critical
+    /// ones.
+    pub do_not_disturb: bool,
 }
 
 /// The file index behind search: which folders LocalSearch looks in and what

@@ -23,8 +23,9 @@ have to repeat this entry.
 
 ## At rest
 
-A small history button stays available at the top centre, even when there are
-no unread messages. It opens notification history and delivery controls.
+With nothing to show, the island draws nothing at all. The centre of the
+[top bar](topbar.md) stays empty and clicks pass straight through to whatever is
+behind it.
 
 ## Notifications
 
@@ -42,49 +43,78 @@ Try it:
 notify-send "Build finished" "42 tests passed"
 ```
 
-### A small row, even after a busy day
+### One bubble per notification
 
-Up to three recent apps appear as an icon and unread count. Hovering keeps the
-row still. After 30 seconds without a new notification, an app leaves the row;
-its unread messages remain in history and on its dock badge. The history button
-shows `+N` when more notifications are outside those app pills.
+Each notification is its own bubble. Notifications from the same application are
+grouped *visually* (their bubbles overlap into a deck, newest at the front)
+rather than being merged into a single entry. Decks sit in a centred horizontal
+row ordered by arrival, oldest deck on the left.
 
-New arrivals are briefly batched and shown in one preview for about six seconds.
-A burst updates that preview instead of opening many bubbles. Hover holds it
-open; arrivals never replace history or an activity you opened yourself.
+Every bubble is in one of three modes:
 
-### Reading and clearing
+| Mode | Looks like |
+|------|------------|
+| **Mini** | A 28px circle with the app icon. There is no count badge; the bubbles peeking out behind it are the count. |
+| **Compact** | A pill with the icon and that notification's own title. |
+| **Expanded** | The same bubble grown into a 300px card: icon, title, wrapped body, action buttons, elapsed time, and a `Close` zone on the right. |
 
-Click an app pill for that app's unread messages, or the history button for all
-apps. The panel groups notifications by app and scrolls with the wheel or
-Page Up/Down. Tab or the arrow keys move through visible controls; Enter or
-Space activates them. Escape, the header Close button, or clicking another
-window closes the panel without clearing your messages.
+### What it does on its own
 
-A notification's own Close zone dismisses it. Its body or action buttons invoke
-the app's action. **Clear shown** clears the current list, including items below
-the viewport. New messages arriving while you read are kept for the next time
-you open history, so the list does not move under your pointer.
+A new notification arrives **expanded**, so you can read it without clicking. It
+stays open for about six seconds and then settles back into its deck as a mini
+circle. Moving the pointer onto it holds it open, and an arrival never takes over
+a bubble you opened yourself. In that case it announces itself as a compact
+pill instead.
 
-Ordinary notifications stay unread until dismissed or withdrawn by their app.
-Temporary confirmations, such as screenshots marked transient by their sender,
-disappear when their timeout expires and never enter history or dock badges:
+Only one bubble is compact and one expanded at a time, so a burst of
+notifications never turns the row into a wall of pills. After about four seconds
+without interaction, whatever is focused shrinks back to mini.
+
+### What you can do
+
+Hovering a bubble grows it to compact and fans its app's deck apart so you can
+aim at each one individually.
+
+Clicking grows it: **mini → compact → expanded**. A click on an already-expanded
+bubble acts on the notification and dismisses it:
+
+- the **`Close` zone** on the right dismisses it;
+- an **action button** invokes that action and focuses the app;
+- **anywhere else** invokes the notification's default action.
+
+There is no swipe or scroll gesture, and the bubbles have no keyboard
+interaction.
+
+Notifications are also announced to screen readers as a live region, with urgent
+ones interrupting. See [Accessibility](accessibility.md).
+
+### Notifications stay until you deal with them
+
+A notification's timeout only stops it announcing itself — it settles into its
+deck rather than disappearing. An unread notification stays until you dismiss it
+or the sending application withdraws it.
+
+Notifications the sender marks transient, like a "Screenshot saved" toast, are
+the exception: they leave when their timeout runs out, and never badge the dock.
 
 ```sh
 notify-send -h boolean:transient:true -t 5000 "Screenshot saved"
 ```
 
-### Choosing what interrupts
+### Choosing what interrupts you
 
-The button beside each app cycles through **Announce**, **Silent** (history and
-dock badge only), and **Muted** (drop new notifications). Saved app choices stay
-in the all-app panel even after their messages are cleared, so you can unmute
-an app later.
+**Settings ▸ Notifications** lists every app that has sent a notification, each
+set to one of:
 
-**Do Not Disturb** suppresses previews except critical notifications. An app's
-Silent/Muted setting and its permission in Settings still take precedence.
-Preferences are saved in `$XDG_CONFIG_HOME/otto/notifications.json` (normally
-`~/.config/otto/notifications.json`). Unread history lasts for this daemon session.
+| Setting | What its notifications do |
+|---------|---------------------------|
+| **Banners** | Open expanded on arrival, then settle into the deck. The default. |
+| **Stack Only** | Arrive as a mini bubble in the deck, without opening. |
+| **Off** | Don't show at all. |
+
+**Do Not Disturb**, on the same page or in the [top bar](topbar.md)'s bell
+menu, makes every new notification arrive as **Stack Only**, except urgent
+ones. Bubbles, decks and dock badges work as usual either way.
 
 ### Dock badges
 
@@ -214,8 +244,9 @@ desktop's portal Access backend has to be running to render the consent dialog.
 
 ## Not yet supported
 
+- A notification history
 - Persisting notifications across restarts (the daemon advertises the
   `persistence` capability, but does not implement it)
-- Configurable position, sizes and timeouts
+- Configuration file: position, sizes and timeouts are all compiled in
 - Multi-monitor: the island shows on the primary monitor only
 - Media player integration: nothing populates the island from MPRIS

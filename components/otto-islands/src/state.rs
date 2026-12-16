@@ -13,7 +13,9 @@ pub struct IslandState {
     next_id: ActivityId,
     pub activities: Vec<Activity>,
     pub dirty: bool,
-    pub notification_settings: crate::notification_center::Settings,
+    /// Settings › Notifications' Do Not Disturb: arrivals settle straight
+    /// into their stack instead of opening, except critical ones.
+    pub do_not_disturb: bool,
     next_dialog_id: DialogId,
     /// Pending Access-style dialogs, presented one at a time in arrival order.
     pub dialogs: Vec<DialogRequest>,
@@ -25,7 +27,7 @@ impl IslandState {
             next_id: 1,
             activities: Vec::new(),
             dirty: false,
-            notification_settings: crate::notification_center::Settings::load(),
+            do_not_disturb: false,
             next_dialog_id: 1,
             dialogs: Vec::new(),
         }
@@ -68,6 +70,7 @@ impl IslandState {
             image_path: None,
             transient: false,
             resident: false,
+            banner: true,
             notification_id: None,
             source: ActivitySource::DBus,
         });
@@ -91,6 +94,7 @@ impl IslandState {
         image_path: Option<String>,
         transient: bool,
         resident: bool,
+        banner: bool,
         default_action: Option<String>,
     ) -> (ActivityId, u32) {
         // If replaces_id > 0, update existing notification
@@ -110,6 +114,7 @@ impl IslandState {
                 activity.default_action = default_action;
                 activity.transient = transient;
                 activity.resident = resident;
+                activity.banner = banner;
                 activity.timeout_ms = timeout_ms;
                 activity.created_at = Instant::now();
                 activity.expired = false;
@@ -140,6 +145,7 @@ impl IslandState {
             image_path,
             transient,
             resident,
+            banner,
             notification_id: Some(notification_id),
             source: ActivitySource::Notification,
         });
@@ -343,6 +349,7 @@ mod tests {
                 None,
                 transient,
                 false,
+                true,
                 None,
             )
             .1

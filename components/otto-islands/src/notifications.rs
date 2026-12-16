@@ -64,14 +64,19 @@ impl NotificationDaemon {
         let transient = parse_bool_hint(&hints, "transient");
         let resident = parse_bool_hint(&hints, "resident");
 
-        // An app switched off in Settings › Privacy is not shown. The caller
-        // still gets an id, as for any notification.
+        // An app switched off in Settings › Notifications is not shown. The
+        // caller still gets an id, as for any notification. One whose banners
+        // are off settles into its stack without opening.
         let sender =
             notification_permission::identify(connection, &header, desktop_entry.as_deref()).await;
+        let mut banner = true;
         if let notification_permission::Sender::App(app) = &sender {
-            if !notification_permission::allows(connection, app).await {
-                tracing::info!(app, summary, "notification dropped: the app may not notify");
-                return Ok(notification_permission::dropped_id());
+            match notification_permission::permission(connection, app).await {
+                notification_permission::Permission::Denied => {
+                    tracing::info!(app, summary, "notification dropped: the app may not notify");
+                    return Ok(notification_permission::dropped_id());
+                }
+                notification_permission::Permission::Allowed { banner: b } => banner = b,
             }
         }
 
@@ -120,11 +125,6 @@ impl NotificationDaemon {
         }
 
         let mut state = self.state.lock().unwrap();
-        if state.notification_settings.delivery(&app_id)
-            == crate::notification_center::Delivery::Muted
-        {
-            return Ok(notification_permission::dropped_id());
-        }
         let (activity_id, notification_id) = state.create_notification(
             app_id,
             replaces_id,
@@ -138,6 +138,7 @@ impl NotificationDaemon {
             image_path,
             transient,
             resident,
+            banner,
             default_action,
         );
         drop(state);

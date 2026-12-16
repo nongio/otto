@@ -9,6 +9,7 @@ mod join_dialog;
 mod keyboard_layout;
 mod logout;
 mod network;
+mod notifications;
 mod power;
 mod secret_agent;
 mod settings;

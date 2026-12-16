@@ -1,12 +1,7 @@
 # Notification Daemon (Island Integration)
 
-**Status:** superseded design
+**Status:** draft  
 **Related specs:** dynamic-island
-
-The implemented daemon is part of `otto-islands`. Its current grouping,
-history, delivery, expiry and resource limits are specified in
-[notification-island](notification-island.md); that specification supersedes
-the per-notification-surface design recorded below.
 
 ## Summary
 
@@ -140,6 +135,6 @@ drop_target = false
 
 1. **Inline reply:** should the daemon support an inline reply action? This would require a text input field in the notification surface. The D-Bus spec doesn't natively support this, but some daemons add a `inline-reply` hint.
 2. **Notification history:** should the daemon maintain a history beyond the island's dismissed stack? (e.g., a separate notification center panel)
-3. **Do Not Disturb:** should the daemon respect a DND mode (suppress banners, queue silently)? Where does DND state live — in the daemon config, in the compositor, or both?
+3. ~~**Do Not Disturb**~~ — resolved: the compositor's `notifications.do_not_disturb` setting, which the daemon follows over `org.otto.Settings`. While on, arrivals settle into their deck without opening, except critical ones. Per app, the permission store's `notifications` entry says `no` (dropped) or `no-banners` beside `yes` (never opens). Settings › Notifications and the top bar's bell write them.
 4. **Image hints:** D-Bus notifications can include `image-data` (raw pixels). Should the daemon render these inline in the surface?
 5. **Sounds:** should the daemon play notification sounds, or delegate to a separate audio service?

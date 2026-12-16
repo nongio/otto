@@ -5,127 +5,232 @@
 
 ## Summary
 
-The island has a fixed notification budget: at most three recent application
-bubbles, one history button, and one notification panel. Unread notifications
-remain available without keeping a separate bubble alive for every item.
-Running activities, music, dictation and permission dialogs retain their own
-places and are not charged to the notification budget.
+A notification island **is** one notification. There is no separate group header and no separate card: the island is the notification, and opening it grows that same bubble into the full title/body/actions layout. Islands sit side by side in a centered horizontal row at the top of the screen. Notifications from the same app are grouped *visually*, by overlapping their islands into a deck — not by collapsing them into one representative.
 
-## Behavior
+## Core Concepts
 
-### Resting row
+### Every element is a subsurface
 
-- Each recent app has one pill with its icon and outstanding notification count.
-  Counts above 99 read as `99+`.
-- At most three apps appear, ordered by their oldest outstanding notification.
-- An app is recent for 30 seconds after its latest notification or replacement.
-  Older apps leave the row; their notifications remain in history and dock badges.
-- A history button is always available, including when history is empty, so
-  delivery settings and Do Not Disturb remain reachable.
-- When notifications exist outside the visible app pills, the history button
-  shows `+N` for those unread items. Otherwise it shows the total unread count.
-- Hover never grows or fans out notifications. App slots remain stable while
-  the pointer is over the row or a notification panel is open. Dismissed apps
-  may leave the row, but arrivals do not move a target under the pointer.
-- Clicking an app opens its history directly. Clicking the history button opens
-  all apps. Opening history collapses any other user-opened island.
+The island follows a Core Animation-like model: each visual element is its own Wayland subsurface with independent size, position, corner radius, and spring animations via `otto-surface-style-v1`. The parent layer shell surface is just a transparent container.
 
-### Announcements and bursts
+There is exactly one subsurface per notification. It is never destroyed and recreated to change mode — the same bubble grows and shrinks.
 
-- Arrivals are batched for 400 milliseconds before announcing. The latest
-  eligible app in the batch gets one preview with its latest message and count.
-- Only one notification panel is visible. A preview lasts six seconds, held
-  open while hovered. Hover also prevents another arrival replacing its message.
-- Further arrivals from that app update the preview without extending its
-  original deadline. Arrivals from other apps go to history without queuing a
-  later banner. An app has a ten-second cooldown from its last preview opening.
-- A user-opened history panel or activity is never replaced by an arrival.
-  Permission dialogs take precedence over notification panels.
-- Notifications skipped while another panel or dialog has attention are not
-  replayed later. Their data and counts are retained.
-- Previews are announced through an accessibility live region. Critical urgency
-  is assertive; normal notifications are polite. History browsing is not live.
+### Presentation Modes
 
-### History and actions
+Each island is in one of three modes:
 
-- History is grouped by app and scrolls inside one fixed-height panel. Each
-  entry has its title, wrapped body, elapsed time, actions and a Close zone.
-- Opening history takes a snapshot of the unread items in scope. Arrivals do
-  not reorder that snapshot. Reopening or choosing Show all refreshes it.
-  Withdrawals and dismissals remove entries immediately. Replacements update
-  existing entries once the pointer leaves the panel, preserving what is being
-  read while hovered.
-- The header Close button hides the panel without dismissing notifications.
-- A notification's Close zone dismisses it and emits `NotificationClosed` reason
-  2. Clicking an action emits `ActionInvoked` and focuses the sending app;
-  clicking the body uses the default action.
-- Acting on a non-resident notification also dismisses it with reason 2.
-  Resident notifications remain until explicitly dismissed or withdrawn.
-- Clear shown dismisses all entries in the current snapshot, including entries
-  below the viewport; it does not discard newer arrivals outside that snapshot.
-- Wheel scrolling and Page Up/Down navigate the list. Tab/Shift+Tab and Up/Down
-  move between visible controls; Enter or Space activates. Escape and keyboard
-  focus loss hide the panel. Controls expose labels and actions to accessibility.
+| Mode | Visual | Trigger |
+|------|--------|---------|
+| **Mini** | Circle (28px). This notification's app icon. No count badge — how many bubbles are stacked behind conveys the count. | Default at rest. |
+| **Compact** | Pill (36px tall, width from its own title). Icon + title on one line. | Hover, focus, or an arrival that could not open. |
+| **Expanded** | Card (300px wide, height from its content). Icon, title, wrapped body, inline actions, elapsed time, Close zone. | Arrival, or a click on a Compact pill. |
 
-### Expiry and replacement
+Click grows: **Mini → Compact → Expanded**. Nothing is dismissed until the notification is actually open; a click on an Expanded island acts on it (see *Click targets*).
 
-- Ordinary notification expiry ends announcement, not unread lifetime. Unread
-  notifications remain in session history until acted on or withdrawn.
-- Temporary notifications (`transient` hint), such as screenshot confirmations,
-  disappear when their timeout expires and emit `NotificationClosed` reason 1.
-  They never enter history or dock badge counts. A zero timeout still means
-  explicit closure is required.
-- `replaces_id` updates the existing item, including transient/resident hints,
-  and restarts its timeout. Zero cancels automatic expiry. It does not reorder
-  the app or create another item.
-- History does not survive a daemon restart.
+Exactly **one** island may be Compact at a time, and one Expanded. The Compact slot goes to the pointer first, then whatever was last clicked, then an arrival that could not open. A burst of notifications therefore never blows the row up into a wall of pills.
 
-### Delivery controls
+### Arrival
 
-- Each app header has a delivery control cycling Announce → Silent → Muted.
-- Announce allows previews and recent app pills. Silent delivers only to history
-  and dock badges. Muted drops new notifications; existing unread items stay
-  available until explicitly dismissed.
-- Apps with saved preferences remain in the all-app history panel even with no
-  unread items, so muting can always be undone.
-- Do Not Disturb suppresses announcements except critical-urgency notifications.
-  Critical urgency never overrides an app's Silent/Muted choice or a notification
-  permission denied in Settings.
-- Delivery preferences and Do Not Disturb persist in the user's Otto config;
-  changing them does not replay existing notifications.
+A new notification opens **Expanded**, so it can be read on sight rather than after a click.
+
+- It stays open for `ARRIVAL_READ_SECS` (6s), then settles back into its stack.
+- The window is held open while the pointer is on that island, so it never collapses out from under someone reading it.
+- An arrival never takes over an island the **user** opened themselves. In that case it announces itself Compact instead and the open island is left alone.
+- Only a user-opened island stays Expanded indefinitely. One that opened on arrival closes again when its window runs out.
+- It does not open, and arrives Mini in its deck instead, when its app is set to **Stack Only** in Settings › Notifications (`no-banners` beside `yes` in the permission store), or while Do Not Disturb (`notifications.do_not_disturb`) is on and the notification is not critical. An app set to **Off** has its notifications dropped by the daemon.
+
+### Hover
+
+Hovering an island grows it to Compact and fans out its app's deck so each bubble can be aimed at individually. Hover pauses the focus timeout.
+
+## Layout
+
+Islands are arranged as a **centered horizontal row**, ordered by arrival:
+
+```
+Layer surface (anchored top-center):
+
+    [o] [o] [==compact pill==]  [o]
+    ←──────── centered as a row ────────→
+```
+
+- The row is centred, so an island growing pushes its neighbours **both ways**.
+- Each bubble covers a fixed slice of the one before it, so the step comes from the bubble's own width: growing — or opening fully — pushes the newer ones along instead of expanding underneath them. Nothing ever changes places.
+- The push **cascades** outward from whichever island grew, `CASCADE_STAGGER_SECS` per island, so the row ripples rather than moving in lockstep. When that island shrinks again the row cascades back in the same order.
+- Moving and resizing get their own springs: a bubble shoved aside by its neighbour overshoots and rocks back, while the same bubble growing just settles.
+
+### Same-app decks
+
+Islands sharing an `app_id` overlap into one deck, newest at the front (right-hand end), older ones peeking out to its left.
+
+- At rest the offset is `PEEK_STEP` — a sliver, so the deck reads as one object.
+- While the group is hovered it is `FAN_STEP`, far enough that each bubble can be clicked individually.
+- Past `MAX_STACK` from the front, bubbles pile up at the same offset, so a huge group cannot grow the row without bound.
+- Groups are ordered by their oldest notification, so a group keeps its place in the row as notifications come and go.
+
+## Notification Behavior
+
+### Lifecycle
+
+1. Notification arrives → island created, opens Expanded (see *Arrival*).
+2. Another notification from the same app → its own island, joining that app's deck at the front.
+3. Notification times out → the island stops announcing itself and settles
+   into its deck. It is *not* removed: an unread notification stays, and keeps
+   counting towards the app's dock badge. A notification with the `transient`
+   hint is the exception: it is removed when its timeout runs out, and the
+   daemon emits `NotificationClosed` with reason 1 (expired).
+4. User clicks an open island → invokes an action or closes it, and the notification is dismissed.
+5. `replaces_id` → updates the notification in place (no reorder).
+
+### Click targets
+
+On an Expanded island:
+
+- **Close zone** (right `CARD_CLOSE_ZONE` px, behind the separator) → dismiss. Emits `NotificationClosed` with reason 2 (dismissed by the user).
+- **An inline action button** → emits `ActionInvoked` with that action's id, focuses the app, dismisses.
+- **Anywhere else (the body)** → the default action: same as above with the notification's default action id, or `"default"`.
+
+An action button always wins over the close zone; the buttons sit in the body row, clear of it.
 
 ### Dock badges
 
-- Every outstanding non-transient notification counts toward its app's dock badge,
-  including aged and silently delivered items. Counts above 99 read as `99+`.
-- Dismissal or withdrawal removes the item from the count. The final one clears
-  the badge. Live activities use progress, not unread badges.
-- Sender attribution prefers the desktop-entry hint, then app name, then the
-  sending executable's desktop entry. The compositor resolves aliases to its
-  dock app key. Counts for an app not yet drawn are retained for its icon.
-- Badges are diffed; unchanged counts produce no updates. Losing the daemon
-  clears the dock items it owns rather than leaving stale counts.
+An island lives at the top of the screen and eventually settles into a Mini
+circle, which is a poor place to notice three unread messages from an hour ago.
+The count therefore also rides on the app's dock icon, the way a macOS dock
+badge does.
 
-## Rendering and resource limits
+otto-islands is the session's notification daemon, so it is the only thing that
+knows the counts. It publishes them through `otto_dock_v1`: one
+`otto_dock_item_v1` per app, `set_badge` carrying the number of that app's
+notifications that have not been read.
 
-- Notification presentation has at most three app surfaces, one history-button
-  surface and one panel surface, regardless of unread count. Replacing an app's
-  representative reuses its surface. History entries do not own surfaces.
-- Only visible history content is painted, clipped and hit-tested. Offscreen
-  items remain data. The panel repaints only when its visible state changes.
-- Running activities retain their own surfaces. Music's equalizer remains a
-  child surface refreshed at about 24 fps while playing.
-- The compositor owns movement, resize, blur and shadow animation. Cascade
-  delays are capped at 105 ms rather than growing with item count.
-- The client sleeps until an arrival-batch, preview, recent-app, focus, activity
-  or expiry deadline, or an external wakeup. Expired live-task deadlines do not
-  cause a busy loop.
-- Geometry uses each surface's output scale and is resent on scale changes.
-  Layer size and input regions include only visible controls and panels.
+- The count is the number of the app's outstanding notifications — those still
+  in the island's state. A notification that timed out has *not* been read, so
+  it keeps counting; only dismissing it (Close zone, an inline action, the
+  default action, or `CloseNotification`) takes it off the badge.
+- The badge clears with the last of them.
+- A notification that identifies itself no other way — no `desktop-entry` hint
+  and no app name, as when a terminal forwards an escape sequence on an app's
+  behalf — is attributed to the process that made the D-Bus call, resolved
+  through its executable name (`ghostty` → `com.mitchellh.ghostty`). Without
+  this, everything sent that way is anonymous and badges nothing.
+- **Transient** notifications never badge: they opt out of persistence by
+  definition. Neither do non-notification activities (a media island, a
+  progress readout) — nothing there is waiting to be read.
+- Counts above 99 read as `99+`.
+- Badges are diffed against what is already applied, so a state change that
+  leaves the counts alone sends nothing.
 
-## Rationale
+On the compositor side:
 
-A capped visual stack still retained every notification's surface and animation
-work. Grouping the data while bounding presentation keeps both the row and its
-surface count predictable. Separating temporary confirmations from unread
-messages prevents screenshots and similar status notices accumulating.
+- The `app_id` a notification carries is whatever the sending app put in its
+  `desktop-entry` hint — `com.mitchellh.ghostty`, `Ghostty`,
+  `ghostty.desktop` — while the dock files its icons under the desktop file
+  stem. `AppIconsManager` resolves the id to that key before applying a badge.
+- A badge for an app the dock has not drawn yet is remembered and applied when
+  its icon stack appears, so a notification that arrives before its app is
+  running is not lost.
+- The badge belongs to the client that set it: when the dock item is destroyed
+  — including a daemon that exits — the badge is cleared, rather than leaving a
+  stale count stuck on an icon.
+
+### Focus timeout
+
+After `FOCUS_TIMEOUT_SECS` of no interaction, the focused island shrinks back to Mini. The timer is paused while the pointer is over any island, and does not run while an island is Expanded.
+
+## Subsurface Style
+
+All subsurfaces use `otto-surface-style-v1`:
+
+- `set_background_color(...)` — near-black bubble material
+- `set_corner_radius(r)` — circle for Mini, pill radius for Compact, `CARD_RADIUS` for Expanded (noticeably squarer than the pill it grew out of). Radii are **logical**: the compositor multiplies them by the output scale itself, so a client that pre-scales gets a radius scaled twice
+- `set_masks_to_bounds(Enabled)` — clip content
+- `set_shadow(...)` — drop shadow
+- `set_blend_mode(BackgroundBlur)` — frosted glass
+- `set_contents_gravity(TopLeft)` — buffer (0,0) is the island's top-left corner, so where content lands never depends on the layer's current (animating) size. `Center` was found to place the visible slice of the buffer at a different, size-dependent origin per island and is not used
+
+No opacity manipulation. All elements are always fully visible.
+
+## Rendering
+
+Content is drawn with Skia into each subsurface's buffer. Before each draw the buffer is **resized to exactly the mode's content size** (`draw_content`), and content is drawn from the origin; the compositor spring-animates the visual bounds over the retained buffer. `SLOT_BUF_W` x `SLOT_BUF_H` is only the size a subsurface is created at, before its first draw.
+
+Geometry pushed to `otto-surface-style-v1` is in **physical pixels** and must use the surface's own scale (`AppContext::surface_scale(&surface.id())`), which is also the scale its buffer is rasterised at, and be sent again when `App::on_scale_changed` reports a new one.
+
+Rendering is fully retained-mode — the client never pushes frames continuously:
+
+- Each island stores a content signature (mode, icon, title, body, time label, actions, size). A buffer is redrawn and committed only when its signature changes; all motion (springs, resizes, moves) runs compositor-side via the surface-style protocol against the retained buffer.
+- The parent layer surface is committed only when its size, input region, or subsurface stacking actually changed.
+- The event loop sleeps until the next real deadline (arrival window, focus timeout, deferred destroy, notification timeout) or an external wakeup (Wayland event, D-Bus via `request_wakeup`). With no pending deadlines the process is fully idle — no periodic tick, no frame callbacks.
+
+### Mini
+
+- App icon centered in the circle.
+
+### Compact
+
+- App icon (left) + this notification's own title (bold, 11pt), truncated to the pill width.
+
+### Expanded
+
+Drawn straight into the bubble — there is no separate card background.
+
+- App icon (`CARD_ICON` px, top-left)
+- Title (bold, 12pt, white), truncated to the text column
+- Body (regular, 11pt, dimmed), **wrapped** over up to `MAX_BODY_LINES` lines at `BODY_LINE_H` spacing; the last line is ellipsised if it still doesn't fit. Words longer than the column are broken mid-word rather than overflowing.
+- Inline action buttons, on their own row under the body — not in place of it
+- Elapsed time (9pt, bottom-right of the text area)
+- Separator line and a `Close` label in the right-hand zone
+
+The card **grows to fit**: its height is the one-line height plus a line for each extra body line, plus the action row when it has actions. Layout, drawing, and hit-testing all size the card through the same function, so a button is clickable exactly where it was painted.
+
+### Music
+
+Music is another island in the same row. It follows the same Mini/Compact/Expanded rules:
+- Music arrives and rests Compact. When no other island is open, hovered or
+  focused, music is the one Compact island and notification groups are Mini circles.
+- When a notification arrives or a group is hovered or clicked, music shrinks to
+  Mini to make room, and grows back once the row is free.
+- Music Mini: 3-bar equalizer in a circle.
+- Music Compact: album art + title + artist + equalizer.
+- Music Expanded: a card pinned to the top of the layer (y = 0) that grows
+  downward. It is never centred on `BAR_HEIGHT` — `COMPACT_H` is taller than the
+  bar, so centring puts the top of the panel above the layer, where it is clipped.
+- The equalizer is a child subsurface of the music pill, redrawn at ~24fps while
+  a track plays. It animates with the pill rather than snapping to its target, so
+  the bars stay inside the pill for the whole transition.
+
+## D-Bus Integration
+
+- `org.otto.Island1` — custom API for creating arbitrary activities.
+- `org.freedesktop.Notifications` — standard notification daemon. Each notification becomes its own island; `app_id` only decides which deck it joins.
+- `NotificationClosed` and `ActionInvoked` are emitted so senders learn what the user did.
+- `otto_dock_v1` — outbound: the unread count per app, published as a dock badge (see *Dock badges*).
+
+## Constants
+
+| Name | Value | Description |
+|------|-------|-------------|
+| LAYER_W | 800 | Layer surface width |
+| LAYER_H | 400 | Layer surface height (tall enough for an open notification) |
+| BAR_HEIGHT | 36 | Topbar area height |
+| GAP | 6 | Space between islands |
+| MINI_H | 28 | Mini circle diameter |
+| COMPACT_H | 36 | Compact pill height (width comes from the title) |
+| CARD_W | 300 | Expanded card width |
+| CARD_H | 68 | Expanded card height with a one-line body and no actions |
+| CARD_RADIUS | 12 | Expanded corner radius |
+| BODY_LINE_H | 14 | Baseline-to-baseline spacing of wrapped body lines |
+| MAX_BODY_LINES | 3 | Body lines before the text is ellipsised |
+| CARD_CLOSE_ZONE | 40 | Width of the right-hand Close zone |
+| ACTION_ROW_H | 18 | Height of the inline action button row |
+| PEEK_STEP | 8 | Deck offset at rest |
+| FAN_STEP | 20 | Deck offset while the group is hovered |
+| MAX_COUNT | 99 | Dock badge count above which it reads `99+` |
+| MAX_STACK | 5 | Deck depth past which bubbles pile up at one offset |
+| ARRIVAL_READ_SECS | 6 | How long a new notification stays open to be read |
+| FOCUS_TIMEOUT_SECS | 4 | Inactivity before the focused island shrinks to Mini |
+| CASCADE_STAGGER_SECS | 0.035 | Per-island delay as a push travels outward |
+| DESTROY_DELAY_SECS | 0.8 | How long a destroyed surface is kept for its exit animation |
+| SLOT_BUF_W | 460 | Subsurface buffer width at creation (resized to content on first draw) |
+| SLOT_BUF_H | 140 | Subsurface buffer height at creation |

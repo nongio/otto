@@ -1,6 +1,6 @@
 # otto-bar
 
-The top menu bar: the focused app's global menu on the left, and tray icons, the keyboard layout, the sound, the network, the battery and the clock on the right. It is a Wayland client on a `wlr-layer-shell` surface, started by the compositor through `exec_once`. It follows window focus and settings over D-Bus, and serves the tray and app-menu registries itself.
+The top menu bar: the focused app's global menu on the left, and tray icons, the keyboard layout, the notifications bell, the sound, the network, the battery and the clock on the right. It is a Wayland client on a `wlr-layer-shell` surface, started by the compositor through `exec_once`. It follows window focus and settings over D-Bus, and serves the tray and app-menu registries itself.
 
 - **Layer:** app. Used by nothing (an app).
 
@@ -18,7 +18,7 @@ The top menu bar: the focused app's global menu on the left, and tray icons, the
 ## Where things are
 - `src/app.rs` is the bar app (layout, menus, input) and `src/bar.rs` draws it.
 - The global menu is `src/appmenu.rs` with the `com.canonical.dbusmenu` client in `src/dbusmenu.rs`; the tray is `src/tray.rs`.
-- The right-hand indicators each have a module (keyboard layout, sound, network, battery and power, clock, log out); the sound one is `src/sound/` (`mod.rs` the state, `actions.rs` what its rows and gestures do, `menu.rs` the menu, `glyph.rs` the indicator, `recording.rs` the red microphone and the Recording section, `tests.rs`). The network's password dialog is `src/join_dialog.rs` and NetworkManager's secret agent `src/secret_agent.rs`.
+- The right-hand indicators each have a module (keyboard layout, notifications, sound, network, battery and power, clock, log out); the sound one is `src/sound/` (`mod.rs` the state, `actions.rs` what its rows and gestures do, `menu.rs` the menu, `glyph.rs` the indicator, `recording.rs` the red microphone and the Recording section, `tests.rs`). The network's password dialog is `src/join_dialog.rs` and NetworkManager's secret agent `src/secret_agent.rs`.
 - `src/settings.rs` handles `org.otto.Settings` values; `src/config.rs` reads `otto-bar.toml`.
 
 ## Rules

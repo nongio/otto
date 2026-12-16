@@ -11,6 +11,7 @@ publish = false
 otto-kit = { path = "../otto-kit", features = ["dictation"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 zbus.workspace = true
+futures-util.workspace = true
 tracing.workspace = true
 smithay-client-toolkit.workspace = true
 wayland-client.workspace = true

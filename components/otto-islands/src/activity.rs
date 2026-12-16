@@ -75,7 +75,12 @@ pub struct Activity {
     pub category: Option<String>,
     pub image_path: Option<String>,
     pub transient: bool,
+    // Set by callers but not yet read by the renderer/state update loop.
+    #[allow(dead_code)]
     pub resident: bool,
+    /// Whether the app may open a banner for this notification on arrival.
+    /// Off in Settings › Notifications, it settles straight into its stack.
+    pub banner: bool,
     pub notification_id: Option<u32>,
     pub source: ActivitySource,
 }

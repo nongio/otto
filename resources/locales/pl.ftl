@@ -1237,6 +1237,10 @@ bar-power-balanced = Zrównoważony
 bar-power-performance = Wydajność
 bar-power-settings = Ustawienia zasilania…
 bar-keyboard-settings = Ustawienia klawiatury…
+bar-notifications-do-not-disturb = Nie przeszkadzać
+bar-notifications-settings = Ustawienia powiadomień…
+bar-notifications-label = Powiadomienia
+bar-notifications-label-dnd = Powiadomienia, Nie przeszkadzać włączone
 bar-keyboard-layout-label = Układ klawiatury: { $layout }
 bar-otto-menu = Otto
 bar-otto-update-available = Dostępna nowa wersja…
@@ -2246,15 +2250,24 @@ polkit-unknown-program = Nieznany program
 
 ## Settings › Privacy: what apps were allowed, read from xdg-permission-store.
 
+settings-pane-notifications = Powiadomienia
+notifications-do-not-disturb = Nie przeszkadzać
+notifications-do-not-disturb-detail = Nowe powiadomienia trafiają od razu na stos, bez otwierania, chyba że są pilne
+notifications-show-in-top-bar = Pokaż na górnym pasku
+notifications-show-in-top-bar-detail = Dzwonek z menu do włączania i wyłączania trybu Nie przeszkadzać
+notifications-group-apps = Aplikacje
+notifications-apps-none = Żadna aplikacja nie wysłała jeszcze powiadomienia
+notifications-delivery-banners = Banery
+notifications-delivery-stack-only = Tylko stos
+notifications-delivery-off = Wyłączone
+
 privacy-applies-to-unsandboxed = dotyczy wszystkich aplikacji poza piaskownicą
 privacy-app-unsandboxed = Aplikacje poza piaskownicą
 privacy-decision-allow = Zezwalaj
 privacy-decision-ask = Pytaj
 privacy-decision-deny = Nie zezwalaj
 privacy-forget = Zapomnij
-privacy-group-notifications = Powiadomienia
 privacy-group-screen = Udostępnianie ekranu
-privacy-notifications-none = Żadna aplikacja nie prosiła jeszcze o wysyłanie powiadomień
 privacy-reading = Odczytywanie…
 privacy-remembered-by = zapamiętane przez { $desktop }
 privacy-remote-desktop = Steruje myszą i klawiaturą i widzi ekran
@@ -2666,6 +2679,10 @@ schema-topbar-show-network-label = Pokazuj stan sieci
 schema-topbar-show-network-description = Wskaźnik Wi-Fi i sieci przewodowej na górnym pasku, z menu do łączenia z siecią. Widoczny tam, gdzie działa NetworkManager.
 schema-topbar-show-sound-label = Pokazuj dźwięk
 schema-topbar-show-sound-description = Ikona głośnika na górnym pasku, z menu głośności, wyjścia i wejścia oraz aplikacji, które odtwarzają dźwięk. Widoczna tam, gdzie działa PipeWire.
+schema-topbar-show-notifications-label = Pokaż powiadomienia
+schema-topbar-show-notifications-description = Dzwonek na górnym pasku z menu trybu Nie przeszkadzać i ustawień powiadomień.
+schema-notifications-do-not-disturb-label = Nie przeszkadzać
+schema-notifications-do-not-disturb-description = Nowe powiadomienia trafiają na stos bez otwierania, z wyjątkiem pilnych.
 
 ## otto-mixer: the PipeWire graph as a patchbay (Graph), and the sound
 ## server's rate and buffer size (Engine). A card is about 220 px wide; the
@@ -3204,15 +3221,3 @@ greeter-power-hibernate-denied = Hibernacja niedozwolona
 greeter-power-hibernate-failed = Nie udało się zahibernować
 lock-power-hibernate-denied = Hibernacja niedozwolona
 lock-power-hibernate-failed = Nie udało się zahibernować: { $error }
-
-## Notification history and delivery
-islands-delivery-announce = Powiadamiaj
-islands-delivery-silent = Cicho
-islands-delivery-muted = Zablokowane
-islands-dnd-on = Nie przeszkadzać: wł.
-islands-dnd-off = Nie przeszkadzać: wył.
-islands-clear-all = Wyczyść listę
-islands-show-all = Pokaż wszystkie
-islands-unread-count = Powiadomienia: { $count } · Pokaż wszystkie
-islands-history-empty = Brak nieprzeczytanych powiadomień
-islands-dismiss = Odrzuć { $title }

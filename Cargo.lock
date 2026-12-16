@@ -5416,6 +5416,7 @@ dependencies = [
 name = "otto-islands"
 version = "1.10.0"
 dependencies = [
+ "futures-util",
  "otto-kit",
  "pipewire",
  "serde_json",

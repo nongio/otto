@@ -13,7 +13,9 @@
 //! - `screenshot` / `screenshot`: `yes` or `no` per app.
 //! - `notifications` / `notification`: `yes` or `no` per app, written by the
 //!   portal's Notification interface the first time an app notifies, and
-//!   checked by it before it passes one on.
+//!   checked by it before it passes one on. Otto adds [`NO_BANNERS`] beside
+//!   `yes` for an app whose notifications settle into their stack without
+//!   opening; the portal reads only `yes` and `no`.
 //!
 //! Unsandboxed apps all share the empty app id: the frontend cannot tell
 //! them apart.
@@ -37,6 +39,9 @@ pub const NOTIFICATIONS: &str = "notifications";
 pub const SCREENSHOT_ID: &str = "screenshot";
 /// The one resource id the `notifications` table uses.
 pub const NOTIFICATION_ID: &str = "notification";
+/// Beside `yes` in the `notifications` table: the app may notify, but its
+/// notifications do not open a banner on arrival.
+pub const NO_BANNERS: &str = "no-banners";
 
 /// What a yes/no table says about an app: `Some(true)` for `yes`,
 /// `Some(false)` for `no`, `None` for no answer.

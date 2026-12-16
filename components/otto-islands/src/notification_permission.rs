@@ -108,10 +108,35 @@ fn flatpak_info_app(info: &str) -> Option<String> {
     None
 }
 
-/// Whether `app` may notify. An app the table has never seen is recorded as
-/// allowed, so it can be switched off. When the store cannot be read the
-/// answer is yes: a broken store must not silence every app.
-pub async fn allows(connection: &zbus::Connection, app: &str) -> bool {
+/// What the table says about an app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Permission {
+    /// Its notifications are dropped.
+    Denied,
+    /// Its notifications are shown; `banner` says whether one opens on
+    /// arrival or settles straight into its stack.
+    Allowed { banner: bool },
+}
+
+const ALLOWED: Permission = Permission::Allowed { banner: true };
+
+fn permission_of(permissions: &[String]) -> Permission {
+    if permissions.iter().any(|p| p == "no") {
+        Permission::Denied
+    } else {
+        Permission::Allowed {
+            banner: !permissions
+                .iter()
+                .any(|p| p == otto_kit::permission_store::NO_BANNERS),
+        }
+    }
+}
+
+/// Whether `app` may notify, and with a banner. An app the table has never
+/// seen is recorded as allowed, so it can be switched off. When the store
+/// cannot be read the answer is yes: a broken store must not silence every
+/// app.
+pub async fn permission(connection: &zbus::Connection, app: &str) -> Permission {
     let reply = connection
         .call_method(
             Some(STORE_NAME),
@@ -129,7 +154,7 @@ pub async fn allows(connection: &zbus::Connection, app: &str) -> bool {
             Ok((apps, _)) => apps,
             Err(err) => {
                 tracing::warn!(%err, "unreadable notifications entry; letting it through");
-                return true;
+                return ALLOWED;
             }
         },
         // No entry yet: nobody has been recorded.
@@ -138,11 +163,11 @@ pub async fn allows(connection: &zbus::Connection, app: &str) -> bool {
         }
         Err(err) => {
             tracing::warn!(%err, "cannot read the permission store; letting it through");
-            return true;
+            return ALLOWED;
         }
     };
     if let Some(permissions) = apps.get(app) {
-        return !permissions.iter().any(|permission| permission == "no");
+        return permission_of(permissions);
     }
     let recorded = connection
         .call_method(
@@ -156,7 +181,7 @@ pub async fn allows(connection: &zbus::Connection, app: &str) -> bool {
     if let Err(err) = recorded {
         tracing::warn!(%err, app, "cannot record the app as allowed to notify");
     }
-    true
+    ALLOWED
 }
 
 /// An id for a notification that was dropped. The caller gets one as it
@@ -177,5 +202,17 @@ mod tests {
             "[Application]\nname=com.google.Chrome\nruntime=runtime/x\n\n[Instance]\nname=other\n";
         assert_eq!(flatpak_info_app(info).as_deref(), Some("com.google.Chrome"));
         assert_eq!(flatpak_info_app("[Instance]\nname=x\n"), None);
+    }
+
+    #[test]
+    fn banners_are_on_unless_the_entry_says_otherwise() {
+        let of = |p: &[&str]| permission_of(&p.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(of(&["yes"]), Permission::Allowed { banner: true });
+        assert_eq!(of(&[]), Permission::Allowed { banner: true });
+        assert_eq!(
+            of(&["yes", otto_kit::permission_store::NO_BANNERS]),
+            Permission::Allowed { banner: false }
+        );
+        assert_eq!(of(&["no"]), Permission::Denied);
     }
 }

@@ -1163,6 +1163,10 @@ bar-power-balanced = 平衡
 bar-power-performance = 性能
 bar-power-settings = 电源设置…
 bar-keyboard-settings = 键盘设置…
+bar-notifications-do-not-disturb = 勿扰模式
+bar-notifications-settings = 通知设置…
+bar-notifications-label = 通知
+bar-notifications-label-dnd = 通知，勿扰模式已开启
 bar-keyboard-layout-label = 键盘布局：{ $layout }
 bar-otto-menu = Otto
 bar-otto-update-available = 有新版本可用…
@@ -2145,15 +2149,24 @@ polkit-unknown-program = 未知程序
 
 ## Settings › Privacy: what apps were allowed, read from xdg-permission-store.
 
+settings-pane-notifications = 通知
+notifications-do-not-disturb = 勿扰模式
+notifications-do-not-disturb-detail = 新通知直接进入堆叠，不会弹出，紧急通知除外
+notifications-show-in-top-bar = 在顶栏显示
+notifications-show-in-top-bar-detail = 一个铃铛，带有开关勿扰模式的菜单
+notifications-group-apps = 应用
+notifications-apps-none = 还没有应用发送过通知
+notifications-delivery-banners = 横幅
+notifications-delivery-stack-only = 仅堆叠
+notifications-delivery-off = 关闭
+
 privacy-applies-to-unsandboxed = 适用于所有沙盒外的应用
 privacy-app-unsandboxed = 沙盒外的应用
 privacy-decision-allow = 允许
 privacy-decision-ask = 询问
 privacy-decision-deny = 不允许
 privacy-forget = 忘记
-privacy-group-notifications = 通知
 privacy-group-screen = 屏幕共享
-privacy-notifications-none = 还没有应用请求发送通知
 privacy-reading = 正在读取…
 privacy-remembered-by = 由 { $desktop } 记住
 privacy-remote-desktop = 控制鼠标和键盘并查看屏幕
@@ -2559,6 +2572,10 @@ schema-topbar-show-network-label = 显示网络状态
 schema-topbar-show-network-description = 顶部栏中的 Wi-Fi 和有线网络指示器，附带用于加入网络的菜单。在运行 NetworkManager 的系统上显示。
 schema-topbar-show-sound-label = 显示声音
 schema-topbar-show-sound-description = 顶部栏中的扬声器，附带用于调节音量、输出和输入以及正在播放的应用的菜单。在运行 PipeWire 的系统上显示。
+schema-topbar-show-notifications-label = 显示通知
+schema-topbar-show-notifications-description = 顶栏中的铃铛，带有勿扰模式和通知设置的菜单。
+schema-notifications-do-not-disturb-label = 勿扰模式
+schema-notifications-do-not-disturb-description = 新通知直接进入堆叠，不会弹出，紧急通知除外。
 
 ## otto-mixer: the PipeWire graph as a patchbay (Graph), and the sound
 ## server's rate and buffer size (Engine). A card is about 220 px wide; the
@@ -3058,15 +3075,3 @@ greeter-power-hibernate-denied = 不允许休眠
 greeter-power-hibernate-failed = 无法休眠
 lock-power-hibernate-denied = 不允许休眠
 lock-power-hibernate-failed = 无法休眠：{ $error }
-
-## Notification history and delivery
-islands-delivery-announce = 显示通知
-islands-delivery-silent = 静默
-islands-delivery-muted = 已屏蔽
-islands-dnd-on = 勿扰模式：开
-islands-dnd-off = 勿扰模式：关
-islands-clear-all = 清空列表
-islands-show-all = 显示全部
-islands-unread-count = { $count } 条通知 · 查看全部
-islands-history-empty = 没有未读通知
-islands-dismiss = 关闭 { $title }

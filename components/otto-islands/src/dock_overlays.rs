@@ -227,6 +227,7 @@ mod tests {
             image_path: None,
             transient: false,
             resident: false,
+            banner: true,
             notification_id: Some(1),
             source: ActivitySource::Notification,
         }

@@ -634,6 +634,23 @@ pub static SETTINGS: &[SettingSpec] = &[
         Live,
     ),
     spec(
+        "topbar.show_notifications",
+        Bool,
+        "Show notifications",
+        "A bell in the top bar, with a menu for Do Not Disturb and \
+         notification settings.",
+        Live,
+    ),
+    // ---- Notifications ---------------------------------------------------
+    spec(
+        "notifications.do_not_disturb",
+        Bool,
+        "Do Not Disturb",
+        "New notifications settle into their stack without opening, except \
+         critical ones.",
+        Live,
+    ),
+    spec(
         "topbar.clock_format",
         Str,
         "Clock format",
