@@ -288,9 +288,10 @@ struct IslandApp {
     /// The island the pointer has moved onto while another one holds the
     /// hover, and since when: it takes the hover after `HOVER_DWELL_MS`.
     pending_hover: Option<(u64, std::time::Instant)>,
-    /// Whether the folded groups are shown in full, after a click on the
-    /// "+N" bubble. They fold again when the pointer leaves the row.
-    folded_open: bool,
+    /// The apps whose groups were in the "+N" pile when it was clicked open.
+    /// They are shown in full where the pile stood, at the start of the row,
+    /// and fold again when the pointer leaves the row.
+    unfolded: Option<Vec<String>>,
     /// Last applied front-to-back order, so subsurfaces are only restacked
     /// when the order actually changes.
     last_stack_order: Option<Vec<u64>>,
@@ -358,7 +359,7 @@ impl IslandApp {
             hovered_island: None,
             hovered_app: None,
             pending_hover: None,
-            folded_open: false,
+            unfolded: None,
             last_stack_order: None,
             last_content_width: LAYER_W as f32,
             last_active_island: None,
@@ -638,12 +639,20 @@ impl IslandApp {
                 None => groups.push((island.app_id.clone(), vec![idx])),
             }
         }
-        // A stable sort keeps arrival order within each rank.
-        groups.sort_by_key(|(app, _)| row_rank(app));
+        // A stable sort keeps arrival order within each rank. Groups opened
+        // out of the pile take its place at the start of the row, so the
+        // rest of the row stays as it was.
+        groups.sort_by_key(|(app, _)| {
+            let opened_from_pile = self
+                .unfolded
+                .as_ref()
+                .is_some_and(|apps| apps.contains(app));
+            (row_rank(app), !opened_from_pile)
+        });
 
         let mut folded = Vec::new();
         let shown = groups.iter().filter(|(app, _)| row_rank(app) == 0).count();
-        if !self.folded_open && shown > MAX_GROUPS {
+        if self.unfolded.is_none() && shown > MAX_GROUPS {
             // Stalest first: a group the user is busy with is never stale.
             // Hover is not being busy: pointing at the pile must not change
             // what is in it.
@@ -1254,9 +1263,16 @@ impl IslandApp {
 
         // The "+N" pile opens into the groups folded in it, until the pointer
         // leaves the row.
-        if self.row().folded.contains(&idx) {
+        let folded = self.row().folded;
+        if folded.contains(&idx) {
             tracing::info!("folded groups opened");
-            self.folded_open = true;
+            let mut apps: Vec<String> = Vec::new();
+            for &i in &folded {
+                if !apps.contains(&self.islands[i].app_id) {
+                    apps.push(self.islands[i].app_id.clone());
+                }
+            }
+            self.unfolded = Some(apps);
             self.state.lock().unwrap().dirty = true;
             return;
         }
@@ -2651,12 +2667,12 @@ impl App for IslandApp {
                     if self.hovered_app.is_some()
                         || self.hovered_island.is_some()
                         || self.dialog_hovered
-                        || self.folded_open
+                        || self.unfolded.is_some()
                     {
                         self.hovered_app = None;
                         self.hovered_island = None;
                         self.dialog_hovered = false;
-                        self.folded_open = false;
+                        self.unfolded = None;
                         let mut state = self.state.lock().unwrap();
                         state.dirty = true;
                     }
