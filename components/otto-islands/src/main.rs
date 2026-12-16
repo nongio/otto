@@ -78,6 +78,70 @@ const CARD_CLOSE_ZONE: f32 = 40.0;
 const PRESS_FEEDBACK_MS: u128 = 300;
 /// Visualiser redraw interval while a track plays (~24 fps).
 const VISUALISER_FRAME_MS: u64 = 42;
+/// Most app groups the row shows in full. Past this, the groups with the
+/// oldest news fold into one "+N" bubble at the left end, so a busy afternoon
+/// can't stretch the row across the screen.
+const MAX_GROUPS: usize = 4;
+/// How long the pointer has to rest on another island before that one takes
+/// the hover. Sweeping along the row then leaves it still, instead of every
+/// island growing and pushing its neighbours out from under the pointer.
+const HOVER_DWELL_MS: u64 = 120;
+
+/// What a Mini bubble wears on top of its icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Marker {
+    None,
+    /// The front of a deck: how many notifications the deck holds.
+    Count(usize),
+    /// The front of the folded groups: how many notifications are in there.
+    Folded(usize),
+}
+
+/// The row's islands, left to right, as indices into `IslandApp::islands`.
+struct RowGroups {
+    /// Islands folded into the "+N" bubble, newest first. Empty when every
+    /// group fits.
+    folded: Vec<usize>,
+    /// Groups shown in full, each front-to-back. Music and dictation come
+    /// last, music at the right-hand end.
+    groups: Vec<Vec<usize>>,
+}
+
+impl RowGroups {
+    /// Every stack in the row, left to right: the folded pile first, when
+    /// there is one.
+    fn stacks(&self) -> Vec<Vec<usize>> {
+        let mut stacks = Vec::with_capacity(self.groups.len() + 1);
+        if !self.folded.is_empty() {
+            stacks.push(self.folded.clone());
+        }
+        stacks.extend(self.groups.iter().cloned());
+        stacks
+    }
+
+    /// The marker the island at `idx` wears, if it is the front of a stack.
+    fn marker(&self, idx: usize) -> Marker {
+        if self.folded.first() == Some(&idx) {
+            return Marker::Folded(self.folded.len());
+        }
+        self.groups
+            .iter()
+            .find(|members| members.len() > 1 && members.first() == Some(&idx))
+            .map_or(Marker::None, |members| Marker::Count(members.len()))
+    }
+}
+
+/// Where an app's group sits in the row: notifications first, then
+/// dictation, then music at the right-hand end.
+fn row_rank(app_id: &str) -> u8 {
+    if app_id == music::MUSIC_APP_ID {
+        2
+    } else if app_id == dictation::DICTATION_APP_ID {
+        1
+    } else {
+        0
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Island — one notification
@@ -103,6 +167,7 @@ struct IslandContent {
     body: String,
     time_label: String,
     actions: Vec<crate::activity::NotificationAction>,
+    marker: Marker,
     w: f32,
     h: f32,
 }
@@ -219,6 +284,12 @@ struct IslandApp {
     hovered_island: Option<u64>,
     /// Which group (by app_id) the pointer is over — that stack fans out.
     hovered_app: Option<String>,
+    /// The island the pointer has moved onto while another one holds the
+    /// hover, and since when: it takes the hover after `HOVER_DWELL_MS`.
+    pending_hover: Option<(u64, std::time::Instant)>,
+    /// Whether the folded groups are shown in full, after a click on the
+    /// "+N" bubble. They fold again when the pointer leaves the row.
+    folded_open: bool,
     /// Last applied front-to-back order, so subsurfaces are only restacked
     /// when the order actually changes.
     last_stack_order: Option<Vec<u64>>,
@@ -278,6 +349,8 @@ impl IslandApp {
             focused_island: None,
             hovered_island: None,
             hovered_app: None,
+            pending_hover: None,
+            folded_open: false,
             last_stack_order: None,
             last_content_width: LAYER_W as f32,
             last_active_island: None,
@@ -498,9 +571,20 @@ impl IslandApp {
             && expand_id.is_none()
             && !self.islands.iter().any(|i| i.mode == IslandMode::Expanded);
 
+        // A folded island is a dot in the "+N" pile until the pile is opened.
+        let folded: Vec<u64> = self
+            .row()
+            .folded
+            .iter()
+            .map(|&idx| self.islands[idx].activity_id)
+            .collect();
+
         for island in &mut self.islands {
             let id = Some(island.activity_id);
-            if island.mode == IslandMode::Expanded && island.opened_by_user {
+            if folded.contains(&island.activity_id) {
+                island.mode = IslandMode::Mini;
+                island.opened_by_user = false;
+            } else if island.mode == IslandMode::Expanded && island.opened_by_user {
                 // User-opened: only user interaction (click / focus loss) closes it.
             } else if id == expand_id {
                 island.mode = IslandMode::Expanded;
@@ -521,30 +605,74 @@ impl IslandApp {
     /// Islands grouped by app, front-to-back within each group.
     ///
     /// Groups are ordered by their oldest notification so a group keeps its
-    /// place in the row as notifications come and go. Within a group it is
-    /// always newest-first: focusing or hovering an island grows it where it
-    /// stands rather than pulling it to the front, so the deck never
+    /// place in the row as notifications come and go; music and dictation
+    /// always close the row, music at the right-hand end. Within a group it
+    /// is always newest-first: focusing or hovering an island grows it where
+    /// it stands rather than pulling it to the front, so the deck never
     /// reshuffles under the pointer.
-    fn group_order(&self) -> Vec<Vec<usize>> {
-        // `self.islands` is already in arrival order, so nothing is sorted
-        // here: groups appear in the order their first notification did, and
-        // members in the order they arrived. Reversing a group's members just
-        // expresses the same row front-to-back, since the newest bubble is the
-        // rightmost one and sits on top.
+    ///
+    /// Past `MAX_GROUPS` notification groups, the ones whose latest news is
+    /// oldest fold into the "+N" pile, unless the user is busy with them.
+    fn row(&self) -> RowGroups {
+        // `self.islands` is already in arrival order: groups appear in the
+        // order their first notification did, and members in the order they
+        // arrived. Reversing a group's members expresses the same row
+        // front-to-back, since the newest bubble is the rightmost one and
+        // sits on top.
         let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
         for (idx, island) in self.islands.iter().enumerate() {
             match groups.iter_mut().find(|(app, _)| *app == island.app_id) {
-                Some((_, members)) => members.push(idx),
+                Some((_, members)) => members.insert(0, idx),
                 None => groups.push((island.app_id.clone(), vec![idx])),
             }
         }
-        groups
-            .into_iter()
-            .map(|(_, mut members)| {
-                members.reverse();
-                members
-            })
-            .collect()
+        // A stable sort keeps arrival order within each rank.
+        groups.sort_by_key(|(app, _)| row_rank(app));
+
+        let mut folded = Vec::new();
+        let shown = groups.iter().filter(|(app, _)| row_rank(app) == 0).count();
+        if !self.folded_open && shown > MAX_GROUPS {
+            // Stalest first: a group the user is busy with is never stale.
+            let mut by_age: Vec<(bool, Option<std::time::Instant>, &str)> = groups
+                .iter()
+                .filter(|(app, _)| row_rank(app) == 0)
+                .map(|(app, members)| {
+                    let busy = members.iter().any(|&idx| {
+                        let island = &self.islands[idx];
+                        let id = Some(island.activity_id);
+                        island.mode == IslandMode::Expanded
+                            || island.peek_until.is_some()
+                            || id == self.focused_island
+                            || id == self.hovered_island
+                    });
+                    let latest = members
+                        .iter()
+                        .map(|&idx| self.islands[idx].created_at)
+                        .max();
+                    (busy, latest, app.as_str())
+                })
+                .collect();
+            by_age.sort();
+            let fold: Vec<String> = by_age
+                .into_iter()
+                .take(shown - MAX_GROUPS)
+                .map(|(_, _, app)| app.to_string())
+                .collect();
+            groups.retain(|(app, members)| {
+                if fold.contains(app) {
+                    folded.extend_from_slice(members);
+                    false
+                } else {
+                    true
+                }
+            });
+            folded.sort_by_key(|&idx| std::cmp::Reverse(self.islands[idx].created_at));
+        }
+
+        RowGroups {
+            folded,
+            groups: groups.into_iter().map(|(_, members)| members).collect(),
+        }
     }
 
     fn layout(&mut self, notifications: &[Activity], reposition_delay: bool) {
@@ -566,7 +694,8 @@ impl IslandApp {
                 .unwrap_or_default()
         };
 
-        let groups = self.group_order();
+        let row_groups = self.row();
+        let groups = row_groups.stacks();
 
         // Measure every island, then lay each group out as an overlapped stack.
         // (idx, offset within group, w, h)
@@ -574,6 +703,18 @@ impl IslandApp {
         let mut group_widths: Vec<f32> = Vec::new();
 
         for members in &groups {
+            // The folded pile is one dot: every island in it sits in the same
+            // place, under the "+N" at its front.
+            if row_groups.folded.first() == members.first() {
+                placements.push(
+                    members
+                        .iter()
+                        .map(|&idx| (idx, 0.0, MINI_H, MINI_H))
+                        .collect(),
+                );
+                group_widths.push(MINI_H);
+                continue;
+            }
             let app_id = &self.islands[members[0]].app_id;
             let step = if self.hovered_app.as_deref() == Some(app_id.as_str()) {
                 renderer::FAN_STEP
@@ -733,9 +874,11 @@ impl IslandApp {
                 body: activity.body.clone(),
                 time_label: renderer::elapsed_label(activity.created_at),
                 actions: activity.actions.clone(),
+                marker: row_groups.marker(idx),
                 w,
                 h,
             };
+            let marker = content.marker;
             if self.islands[idx].last_content.as_ref() != Some(&content) {
                 let is_music = self.islands[idx].is_music();
                 let is_dictation = self.islands[idx].is_dictation();
@@ -756,8 +899,15 @@ impl IslandApp {
                             w,
                         );
                     }),
-                    IslandMode::Mini => draw_content(surface, w, h, |canvas| {
-                        renderer::draw_mini(canvas, &activity.icon, activity.progress, w, h);
+                    IslandMode::Mini => draw_content(surface, w, h, |canvas| match marker {
+                        Marker::Folded(count) => renderer::draw_folded(canvas, count, w, h),
+                        Marker::Count(count) => {
+                            renderer::draw_mini(canvas, &activity.icon, activity.progress, w, h);
+                            renderer::draw_count_badge(canvas, count, h);
+                        }
+                        Marker::None => {
+                            renderer::draw_mini(canvas, &activity.icon, activity.progress, w, h);
+                        }
                     }),
                     IslandMode::Compact => draw_content(surface, w, h, |canvas| {
                         renderer::draw_pill(
@@ -877,6 +1027,22 @@ impl IslandApp {
     // Layer size & input region
     // -----------------------------------------------------------------------
 
+    /// Give the hover to `island` (and its group), and relayout if it moved.
+    fn set_hover(&mut self, island: Option<u64>) {
+        self.pending_hover = None;
+        let app = island.and_then(|id| {
+            self.islands
+                .iter()
+                .find(|i| i.activity_id == id)
+                .map(|i| i.app_id.clone())
+        });
+        if island != self.hovered_island || app != self.hovered_app {
+            self.hovered_island = island;
+            self.hovered_app = app;
+            self.state.lock().unwrap().dirty = true;
+        }
+    }
+
     /// Returns true when the layer size changed (a wl_surface commit is needed
     /// to apply the pending zwlr set_size).
     fn update_layer_size(&mut self) -> bool {
@@ -928,6 +1094,20 @@ impl IslandApp {
                     h.ceil() as i32,
                 ));
             }
+            // And the strip they sit in, gaps included: moving from one
+            // group to the next must not leave the row and drop the hover.
+            let (left, right) = self.islands.iter().fold((f32::MAX, 0.0_f32), |(l, r), i| {
+                let (w, _, cx, _) = i.last_layout;
+                (l.min(cx - w / 2.0), r.max(cx + w / 2.0))
+            });
+            if right > left {
+                rects.push((
+                    left.max(0.0) as i32,
+                    0,
+                    (right - left).ceil() as i32,
+                    BAR_HEIGHT as i32,
+                ));
+            }
         }
 
         // A dialog panel captures input over its own rect. A modal dialog
@@ -977,7 +1157,7 @@ impl IslandApp {
     /// buttons if the hit landed on one. Islands are tested front-to-back
     /// within each group so the top of an overlapped stack wins.
     fn hit_test(&self, px: f32, py: f32) -> Option<(u64, Option<String>)> {
-        for members in self.group_order() {
+        for members in self.row().stacks() {
             for idx in members {
                 let island = &self.islands[idx];
                 let (w, h, cx, cy) = island.last_layout;
@@ -1035,6 +1215,15 @@ impl IslandApp {
         };
 
         self.last_interaction = std::time::Instant::now();
+
+        // The "+N" pile opens into the groups folded in it, until the pointer
+        // leaves the row.
+        if self.row().folded.contains(&idx) {
+            tracing::info!("folded groups opened");
+            self.folded_open = true;
+            self.state.lock().unwrap().dirty = true;
+            return;
+        }
 
         // The card asking for a dictation model opens Settings where it
         // downloads.
@@ -2101,6 +2290,14 @@ impl App for IslandApp {
 
         let now = std::time::Instant::now();
 
+        // The pointer has rested on another island long enough to move the
+        // hover there.
+        if let Some((id, since)) = self.pending_hover {
+            if now >= since + Duration::from_millis(HOVER_DWELL_MS) {
+                self.set_hover(Some(id));
+            }
+        }
+
         // Arrival timeout: a newly-arrived notification stops announcing
         // itself and settles back into its app's stack. The window is held
         // open while the pointer is on that island, so it never collapses out
@@ -2184,6 +2381,9 @@ impl App for IslandApp {
             if let Some(until) = island.peek_until {
                 deadlines.push(until);
             }
+        }
+        if let Some((_, since)) = self.pending_hover {
+            deadlines.push(since + Duration::from_millis(HOVER_DWELL_MS));
         }
         // While a dialog is up, poll periodically to detect caller withdrawal
         // (the D-Bus method future being dropped closes the response channel).
@@ -2362,19 +2562,19 @@ impl App for IslandApp {
                     let over_dialog_control =
                         over_circle || self.over_dialog_control(px as f32, py as f32);
                     let hit = self.hit_test(px as f32, py as f32);
-                    let new_island = hit.as_ref().map(|(id, _)| *id);
-                    let new_app = new_island.and_then(|id| {
-                        self.islands
-                            .iter()
-                            .find(|i| i.activity_id == id)
-                            .map(|i| i.app_id.clone())
-                    });
-                    // The hovered island grows; its whole group fans out.
-                    if new_island != self.hovered_island || new_app != self.hovered_app {
-                        self.hovered_island = new_island;
-                        self.hovered_app = new_app;
-                        let mut state = self.state.lock().unwrap();
-                        state.dirty = true;
+                    // The hovered island grows and its whole group fans out.
+                    // The first island the pointer reaches takes the hover at
+                    // once; moving on to another one takes a short rest on
+                    // it, and the gaps between them keep the hover where it
+                    // is, so the row holds still under a sweeping pointer.
+                    match hit.as_ref().map(|(id, _)| *id) {
+                        Some(id) if self.hovered_island.is_none() => self.set_hover(Some(id)),
+                        Some(id) if Some(id) != self.hovered_island => {
+                            if self.pending_hover.is_none_or(|(pending, _)| pending != id) {
+                                self.pending_hover = Some((id, std::time::Instant::now()));
+                            }
+                        }
+                        _ => self.pending_hover = None,
                     }
                     if hit.is_some() || over_dialog_control {
                         AppContext::set_cursor_shape(otto_kit::CursorShape::Pointer);
@@ -2383,13 +2583,16 @@ impl App for IslandApp {
                     }
                 }
                 PointerEventKind::Leave { .. } => {
+                    self.pending_hover = None;
                     if self.hovered_app.is_some()
                         || self.hovered_island.is_some()
                         || self.dialog_hovered
+                        || self.folded_open
                     {
                         self.hovered_app = None;
                         self.hovered_island = None;
                         self.dialog_hovered = false;
+                        self.folded_open = false;
                         let mut state = self.state.lock().unwrap();
                         state.dirty = true;
                     }
@@ -2620,4 +2823,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     AppRunner::new(app).run()?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod row_tests {
+    use super::*;
+
+    #[test]
+    fn music_closes_the_row_after_dictation() {
+        assert!(row_rank("org.example.Mail") < row_rank(dictation::DICTATION_APP_ID));
+        assert!(row_rank(dictation::DICTATION_APP_ID) < row_rank(music::MUSIC_APP_ID));
+    }
+
+    #[test]
+    fn only_the_front_of_a_stack_wears_a_marker() {
+        let row = RowGroups {
+            folded: vec![4, 5, 6],
+            groups: vec![vec![1, 0], vec![2], vec![3]],
+        };
+        assert_eq!(row.marker(4), Marker::Folded(3));
+        assert_eq!(row.marker(5), Marker::None);
+        assert_eq!(row.marker(1), Marker::Count(2));
+        assert_eq!(row.marker(0), Marker::None);
+        // A lone notification is not a deck.
+        assert_eq!(row.marker(2), Marker::None);
+        assert_eq!(row.stacks().first(), Some(&vec![4, 5, 6]));
+    }
 }

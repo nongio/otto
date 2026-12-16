@@ -38,7 +38,7 @@ pub const PEEK_STEP: f32 = 8.0;
 pub const FAN_STEP: f32 = 20.0;
 /// Islands past this depth in a group pile up at the same offset, so a huge
 /// group can't grow the row without bound.
-pub const MAX_STACK: usize = 5;
+pub const MAX_STACK: usize = 3;
 
 /// Thickness of the ring a live activity wears around its icon.
 const RING_STROKE: f32 = 2.5;
@@ -157,8 +157,61 @@ pub fn draw_pill(
 // Drawing: mini circle
 // ---------------------------------------------------------------------------
 
-/// Mini: just this notification's icon in a circle. There is no count badge —
-/// how many bubbles are stacked behind is what conveys the count.
+/// Radius of the count badge on the front of a deck. Small enough that the
+/// badge stays inside the bubble's round clip at its lower-right.
+const BADGE_RADIUS: f32 = 6.0;
+
+/// The badge's red, the same attention colour the dock's badges use.
+fn badge_color() -> Color {
+    Color::from_rgb(255, 59, 48)
+}
+
+/// How many notifications a deck holds, on its front bubble's lower right.
+/// Past nine it reads "9+": the badge says "a lot", not the exact count.
+pub fn draw_count_badge(canvas: &Canvas, count: usize, h: f32) {
+    // Centred so the badge's outer edge just meets the circle's edge.
+    let c = h / 2.0 + (h / 2.0 - BADGE_RADIUS) * std::f32::consts::FRAC_1_SQRT_2;
+    let mut fill = Paint::default();
+    fill.set_anti_alias(true);
+    fill.set_color(badge_color());
+    canvas.draw_circle((c, c), BADGE_RADIUS, &fill);
+
+    let label = if count > 9 {
+        "9+".to_string()
+    } else {
+        count.to_string()
+    };
+    let font = TextStyle {
+        family: "Inter",
+        weight: 700,
+        size: 8.0,
+    }
+    .font();
+    let (text_w, _) = font.measure_str(&label, None);
+    let mut text = Paint::default();
+    text.set_anti_alias(true);
+    text.set_color(Color::WHITE);
+    canvas.draw_str(&label, (c - text_w / 2.0, c + 3.0), &font, &text);
+}
+
+/// The pile the oldest groups fold into: "+N", the notifications inside.
+pub fn draw_folded(canvas: &Canvas, count: usize, w: f32, h: f32) {
+    let label = format!("+{count}");
+    let font = TextStyle {
+        family: "Inter",
+        weight: 600,
+        size: 11.0,
+    }
+    .font();
+    let (text_w, _) = font.measure_str(&label, None);
+    let mut text = Paint::default();
+    text.set_anti_alias(true);
+    text.set_color(Color::WHITE);
+    canvas.draw_str(&label, ((w - text_w) / 2.0, h / 2.0 + 4.0), &font, &text);
+}
+
+/// Mini: just this notification's icon in a circle. The front of a deck also
+/// wears a count badge — see [`draw_count_badge`].
 pub fn draw_mini(canvas: &Canvas, icon: &str, progress: Option<f64>, _w: f32, h: f32) {
     // The ring takes the circle's edge and the icon sits well inside it.
     let ring_radius = h / 2.0 - RING_STROKE / 2.0 - 1.0;

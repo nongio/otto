@@ -21,7 +21,7 @@ Each island is in one of three modes:
 
 | Mode | Visual | Trigger |
 |------|--------|---------|
-| **Mini** | Circle (28px). This notification's app icon. No count badge — how many bubbles are stacked behind conveys the count. | Default at rest. |
+| **Mini** | Circle (28px). This notification's app icon. The front of a deck wears a red count badge (`9+` past nine). | Default at rest. |
 | **Compact** | Pill (36px tall, width from its own title). Icon + title on one line. | Hover, focus, or an arrival that could not open. |
 | **Expanded** | Card (300px wide, height from its content). Icon, title, wrapped body, inline actions, elapsed time, Close zone. | Arrival, or a click on a Compact pill. |
 
@@ -42,6 +42,9 @@ A new notification opens **Expanded**, so it can be read on sight rather than af
 ### Hover
 
 Hovering an island grows it to Compact and fans out its app's deck so each bubble can be aimed at individually. Hover pauses the focus timeout.
+
+- The first island the pointer reaches takes the hover at once. Moving on to another one takes a rest of `HOVER_DWELL_MS` on it, so a pointer sweeping along the row leaves it still.
+- The gaps between bubbles belong to the row (the input region spans the whole strip), so crossing a gap keeps the hover where it is instead of collapsing the row.
 
 ## Layout
 
@@ -67,6 +70,11 @@ Islands sharing an `app_id` overlap into one deck, newest at the front (right-ha
 - While the group is hovered it is `FAN_STEP`, far enough that each bubble can be clicked individually.
 - Past `MAX_STACK` from the front, bubbles pile up at the same offset, so a huge group cannot grow the row without bound.
 - Groups are ordered by their oldest notification, so a group keeps its place in the row as notifications come and go.
+- Music and dictation always close the row, music at the right-hand end.
+
+### Folded groups
+
+The row shows at most `MAX_GROUPS` notification groups. Past that, the groups whose latest notification is oldest fold into one Mini bubble at the left end reading `+N`, the number of notifications inside. A group being read, hovered, focused or announcing an arrival never folds. Clicking the `+N` bubble shows every group until the pointer leaves the row.
 
 ## Notification Behavior
 
@@ -227,7 +235,9 @@ Music is another island in the same row. It follows the same Mini/Compact/Expand
 | PEEK_STEP | 8 | Deck offset at rest |
 | FAN_STEP | 20 | Deck offset while the group is hovered |
 | MAX_COUNT | 99 | Dock badge count above which it reads `99+` |
-| MAX_STACK | 5 | Deck depth past which bubbles pile up at one offset |
+| MAX_STACK | 3 | Deck depth past which bubbles pile up at one offset |
+| MAX_GROUPS | 4 | Notification groups shown before the oldest fold into `+N` |
+| HOVER_DWELL_MS | 120 | Rest on another island before it takes the hover |
 | ARRIVAL_READ_SECS | 6 | How long a new notification stays open to be read |
 | FOCUS_TIMEOUT_SECS | 4 | Inactivity before the focused island shrinks to Mini |
 | CASCADE_STAGGER_SECS | 0.035 | Per-island delay as a push travels outward |
