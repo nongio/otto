@@ -86,6 +86,11 @@ const MAX_GROUPS: usize = 4;
 /// the hover. Sweeping along the row then leaves it still, instead of every
 /// island growing and pushing its neighbours out from under the pointer.
 const HOVER_DWELL_MS: u64 = 120;
+/// Seconds music or dictation shows as a pill beside notifications before it
+/// settles to a dot. A row that holds still is one the pointer can aim at:
+/// the pill would otherwise shrink whenever another island is hovered and
+/// grow back as the pointer moves on, shoving the row about.
+const RUNNING_PILL_SECS: u64 = 6;
 
 /// What a Mini bubble wears on top of its icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,6 +210,9 @@ struct Island {
     body: String,
     /// How far along a running task is, cached for hit-testing and drawing.
     progress: Option<f64>,
+    /// Until when music or dictation keeps its pill beside notifications.
+    /// Alone in the row it is always a pill.
+    pill_until: Option<std::time::Instant>,
     /// Bars that move with the audio, on a child subsurface so they can
     /// redraw at frame rate without touching the retained island buffer.
     visualiser: Option<Visualiser>,
@@ -518,6 +526,8 @@ impl IslandApp {
                 body: activity.body.clone(),
                 progress: activity.progress,
                 opened_by_user: false,
+                pill_until: is_running
+                    .then(|| std::time::Instant::now() + Duration::from_secs(RUNNING_PILL_SECS)),
                 visualiser,
             });
             self.last_interaction = std::time::Instant::now();
@@ -566,10 +576,13 @@ impl IslandApp {
         let compact_id = self.hovered_island.or(self.focused_island).or(arriving);
 
         // Music and dictation rest as a pill and only drop to a dot to make
-        // room for another island that is open or being looked at.
+        // room for another island that is open or being looked at. Beside
+        // notifications they keep the pill only for `RUNNING_PILL_SECS`, then
+        // stay a dot, so hovering along the row leaves them still.
         let row_is_free = compact_id.is_none()
             && expand_id.is_none()
             && !self.islands.iter().any(|i| i.mode == IslandMode::Expanded);
+        let alone = self.islands.iter().all(Island::is_running);
 
         // A folded island is a dot in the "+N" pile until the pile is opened.
         let folded: Vec<u64> = self
@@ -588,7 +601,9 @@ impl IslandApp {
                 // User-opened: only user interaction (click / focus loss) closes it.
             } else if id == expand_id {
                 island.mode = IslandMode::Expanded;
-            } else if id == compact_id || (row_is_free && island.is_running()) {
+            } else if id == compact_id
+                || (row_is_free && island.is_running() && (alone || island.pill_until.is_some()))
+            {
                 island.mode = IslandMode::Compact;
             } else {
                 island.mode = IslandMode::Mini;
@@ -2305,6 +2320,14 @@ impl App for IslandApp {
             }
         }
 
+        // Music and dictation settle to a dot beside notifications.
+        for island in &mut self.islands {
+            if island.pill_until.is_some_and(|until| now >= until) {
+                island.pill_until = None;
+                self.state.lock().unwrap().dirty = true;
+            }
+        }
+
         // Arrival timeout: a newly-arrived notification stops announcing
         // itself and settles back into its app's stack. The window is held
         // open while the pointer is on that island, so it never collapses out
@@ -2388,6 +2411,7 @@ impl App for IslandApp {
             if let Some(until) = island.peek_until {
                 deadlines.push(until);
             }
+            deadlines.extend(island.pill_until);
         }
         if let Some((_, since)) = self.pending_hover {
             deadlines.push(since + Duration::from_millis(HOVER_DWELL_MS));

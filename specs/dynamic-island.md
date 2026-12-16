@@ -187,7 +187,9 @@ publishes, which for a browser is the web page, so it is loaded with care:
 
 The music island is not news: it arrives as a pill rather than opening to announce
 itself, and rests there. It drops to a dot only to make room, while another island is
-open, hovered or focused, and goes back to a pill once the row is free again.
+open, hovered or focused, and goes back to a pill once the row is free again. Beside
+notifications it does that only for its first few seconds, then stays a dot until it
+is alone in the row, so hovering along the row never resizes it.
 Assistive technologies can read it but it is not a live region, so a new track does
 not interrupt a screen reader. Clicking the open player outside its controls puts it
 back to a pill; nothing about it dismisses the music. It goes as soon as the player
