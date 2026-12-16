@@ -21,7 +21,7 @@ Each island is in one of three modes:
 
 | Mode | Visual | Trigger |
 |------|--------|---------|
-| **Mini** | Circle (28px). This notification's app icon. The front of a deck wears a red count badge (`9+` past nine). | Default at rest. |
+| **Mini** | Circle (28px). This notification's app icon. At the front of a deck it stretches into a pill: the icon, then the deck's count in white (`99+` past 99). | Default at rest. |
 | **Compact** | Pill (36px tall, width from its own title). Icon + title on one line. | Hover, focus, or an arrival that could not open. |
 | **Expanded** | Card (300px wide, height from its content). Icon, title, wrapped body, inline actions, elapsed time, Close zone. | Arrival, or a click on a Compact pill. |
 
@@ -74,7 +74,7 @@ Islands sharing an `app_id` overlap into one deck, newest at the front (right-ha
 
 ### Folded groups
 
-The row shows at most `MAX_GROUPS` notification groups. Past that, the groups whose latest notification is oldest fold into one Mini bubble at the left end reading `+N`, the number of notifications inside. A group being read, hovered, focused or announcing an arrival never folds. Clicking the `+N` bubble shows every group until the pointer leaves the row.
+The row shows at most `MAX_GROUPS` notification groups. Past that, the groups whose latest notification is oldest fold into one Mini bubble at the left end reading `+N`, the number of notifications inside. A group being read, focused or announcing an arrival never folds. Hovering the `+N` bubble changes nothing; clicking it shows every group until the pointer leaves the row.
 
 ## Notification Behavior
 

@@ -633,6 +633,8 @@ impl IslandApp {
         let shown = groups.iter().filter(|(app, _)| row_rank(app) == 0).count();
         if !self.folded_open && shown > MAX_GROUPS {
             // Stalest first: a group the user is busy with is never stale.
+            // Hover is not being busy: pointing at the pile must not change
+            // what is in it.
             let mut by_age: Vec<(bool, Option<std::time::Instant>, &str)> = groups
                 .iter()
                 .filter(|(app, _)| row_rank(app) == 0)
@@ -643,7 +645,6 @@ impl IslandApp {
                         island.mode == IslandMode::Expanded
                             || island.peek_until.is_some()
                             || id == self.focused_island
-                            || id == self.hovered_island
                     });
                     let latest = members
                         .iter()
@@ -733,7 +734,10 @@ impl IslandApp {
                     _ if island.is_dictation() => {
                         DictationMonitor::mode_size(island.mode, &title_of(island), &island.body)
                     }
-                    IslandMode::Mini => (MINI_H, MINI_H),
+                    IslandMode::Mini => match row_groups.marker(idx) {
+                        Marker::Count(count) => (renderer::count_pill_width(count), MINI_H),
+                        _ => (MINI_H, MINI_H),
+                    },
                     IslandMode::Compact => (renderer::pill_width(&title_of(island)), COMPACT_H),
                     IslandMode::Expanded => {
                         let h = notifications
@@ -901,10 +905,13 @@ impl IslandApp {
                     }),
                     IslandMode::Mini => draw_content(surface, w, h, |canvas| match marker {
                         Marker::Folded(count) => renderer::draw_folded(canvas, count, w, h),
-                        Marker::Count(count) => {
-                            renderer::draw_mini(canvas, &activity.icon, activity.progress, w, h);
-                            renderer::draw_count_badge(canvas, count, h);
-                        }
+                        Marker::Count(count) => renderer::draw_count_pill(
+                            canvas,
+                            &activity.icon,
+                            activity.progress,
+                            count,
+                            h,
+                        ),
                         Marker::None => {
                             renderer::draw_mini(canvas, &activity.icon, activity.progress, w, h);
                         }
@@ -2567,7 +2574,16 @@ impl App for IslandApp {
                     // once; moving on to another one takes a short rest on
                     // it, and the gaps between them keep the hover where it
                     // is, so the row holds still under a sweeping pointer.
+                    // The "+N" pile only answers a click: pointing at it
+                    // grows nothing and moves nothing.
+                    let folded: Vec<u64> = self
+                        .row()
+                        .folded
+                        .iter()
+                        .map(|&idx| self.islands[idx].activity_id)
+                        .collect();
                     match hit.as_ref().map(|(id, _)| *id) {
+                        Some(id) if folded.contains(&id) => self.set_hover(None),
                         Some(id) if self.hovered_island.is_none() => self.set_hover(Some(id)),
                         Some(id) if Some(id) != self.hovered_island => {
                             if self.pending_hover.is_none_or(|(pending, _)| pending != id) {

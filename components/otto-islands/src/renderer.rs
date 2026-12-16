@@ -157,41 +157,48 @@ pub fn draw_pill(
 // Drawing: mini circle
 // ---------------------------------------------------------------------------
 
-/// Radius of the count badge on the front of a deck. Small enough that the
-/// badge stays inside the bubble's round clip at its lower-right.
-const BADGE_RADIUS: f32 = 6.0;
+/// Space between the icon's circle and the count, and after the count.
+const COUNT_GAP: f32 = 2.0;
+const COUNT_PAD_RIGHT: f32 = 10.0;
 
-/// The badge's red, the same attention colour the dock's badges use.
-fn badge_color() -> Color {
-    Color::from_rgb(255, 59, 48)
-}
-
-/// How many notifications a deck holds, on its front bubble's lower right.
-/// Past nine it reads "9+": the badge says "a lot", not the exact count.
-pub fn draw_count_badge(canvas: &Canvas, count: usize, h: f32) {
-    // Centred so the badge's outer edge just meets the circle's edge.
-    let c = h / 2.0 + (h / 2.0 - BADGE_RADIUS) * std::f32::consts::FRAC_1_SQRT_2;
-    let mut fill = Paint::default();
-    fill.set_anti_alias(true);
-    fill.set_color(badge_color());
-    canvas.draw_circle((c, c), BADGE_RADIUS, &fill);
-
-    let label = if count > 9 {
-        "9+".to_string()
+/// The count a deck's front bubble reads. Past 99 it reads "99+".
+fn count_label(count: usize) -> String {
+    if count > 99 {
+        "99+".to_string()
     } else {
         count.to_string()
-    };
-    let font = TextStyle {
-        family: "Inter",
-        weight: 700,
-        size: 8.0,
     }
-    .font();
-    let (text_w, _) = font.measure_str(&label, None);
+}
+
+fn count_font() -> otto_kit::skia::Font {
+    TextStyle {
+        family: "Inter",
+        weight: 600,
+        size: 11.0,
+    }
+    .font()
+}
+
+/// Width of a deck's front bubble at rest: its icon's circle, then the count.
+pub fn count_pill_width(count: usize) -> f32 {
+    let (text_w, _) = count_font().measure_str(count_label(count), None);
+    MINI_H + COUNT_GAP + text_w + COUNT_PAD_RIGHT
+}
+
+/// The front of a deck at rest: the icon, as in a Mini bubble, with how many
+/// notifications the deck holds beside it in white. The bubble stretches into
+/// a pill to fit it — see [`count_pill_width`].
+pub fn draw_count_pill(canvas: &Canvas, icon: &str, progress: Option<f64>, count: usize, h: f32) {
+    draw_mini(canvas, icon, progress, h, h);
     let mut text = Paint::default();
     text.set_anti_alias(true);
     text.set_color(Color::WHITE);
-    canvas.draw_str(&label, (c - text_w / 2.0, c + 3.0), &font, &text);
+    canvas.draw_str(
+        count_label(count),
+        (h + COUNT_GAP, h / 2.0 + 4.0),
+        &count_font(),
+        &text,
+    );
 }
 
 /// The pile the oldest groups fold into: "+N", the notifications inside.
@@ -211,7 +218,7 @@ pub fn draw_folded(canvas: &Canvas, count: usize, w: f32, h: f32) {
 }
 
 /// Mini: just this notification's icon in a circle. The front of a deck also
-/// wears a count badge — see [`draw_count_badge`].
+/// shows its count — see [`draw_count_pill`].
 pub fn draw_mini(canvas: &Canvas, icon: &str, progress: Option<f64>, _w: f32, h: f32) {
     // The ring takes the circle's edge and the icon sits well inside it.
     let ring_radius = h / 2.0 - RING_STROKE / 2.0 - 1.0;
