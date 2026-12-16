@@ -611,6 +611,11 @@ impl Chat {
         }
     }
 
+    /// Put down what is selected in the log.
+    pub fn clear_selection(&mut self) -> bool {
+        self.view.set_selection(None)
+    }
+
     /// Whether `at` is over the log, in a chat panel of `panel`.
     pub fn over_log(&self, panel: Rect, at: Point) -> bool {
         Layout::new(panel, self.answers().len(), self.noting())

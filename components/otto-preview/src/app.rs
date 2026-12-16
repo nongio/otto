@@ -959,7 +959,9 @@ fn handle_pointer(
                     redraw = true;
                     continue;
                 }
-                if *button == BTN_RIGHT && in_chat {
+                if *button == BTN_RIGHT
+                    && panel.is_some_and(|panel| chat.borrow().over_log(panel, at))
+                {
                     let text = chat.borrow().selected_text();
                     if let Some(parent) = window
                         .surface()
@@ -1035,7 +1037,12 @@ fn handle_pointer(
                     continue;
                 }
                 // A press on the document gives it the keyboard back.
-                v.dirty |= std::mem::replace(&mut chat.borrow_mut().focused, false);
+                {
+                    let mut chat = chat.borrow_mut();
+                    v.dirty |= std::mem::replace(&mut chat.focused, false);
+                    // What it had selected is no longer what a copy means.
+                    v.dirty |= chat.clear_selection();
+                }
                 if v.sidebar().is_some_and(|sidebar| sidebar.rect.contains(at)) {
                     v.sidebar_press(at);
                     continue;

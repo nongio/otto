@@ -40,9 +40,6 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
     Anchor, KeyboardInteractivity,
 };
 
-/// `BTN_RIGHT` from `linux/input-event-codes.h`.
-const BTN_RIGHT: u32 = 0x111;
-
 use otto_agents_kit::chat::{Ask, Terminal};
 use otto_agents_kit::dictation::{DictationKey, FieldDictation, Vocabulary};
 use otto_agents_kit::item::{rank, Item, Origin};
@@ -57,6 +54,9 @@ use otto_launcher::view::{
     Palette, CARD_W, FIELD_H, LIST_TOP, LOG_LINE_H, LOG_W, MAX_CARD_H, RADIUS,
 };
 use otto_launcher::windows;
+
+/// `BTN_RIGHT` from `linux/input-event-codes.h`.
+const BTN_RIGHT: u32 = 0x111;
 
 /// How long the scene is kept painting after the card's height changes, so
 /// its resize is seen through to the end.
@@ -2019,10 +2019,14 @@ impl App for Launcher {
         // Cmd+A or Ctrl+A with the pointer over the log selects the log.
         let select_all = (modifiers.logo || modifiers.ctrl)
             && !modifiers.alt
+            && !modifiers.shift
             && matches!(event.keysym, Keysym::a | Keysym::A);
-        if select_all && self.over_log && self.chat.select_all() {
-            self.dirty = true;
-            return;
+        if select_all && self.over_log {
+            let revision = self.chat.revision();
+            if self.chat.select_all() {
+                self.chat_changed(revision);
+                return;
+            }
         }
 
         // In the list of sessions, Ctrl+Backspace or Cmd+Backspace removes the
@@ -2200,6 +2204,9 @@ impl App for Launcher {
             };
             let (x, y) = (screen_x - left, screen_y - top);
             let on_card = (0.0..card_w).contains(&x) && (0.0..card_h).contains(&y);
+            self.over_log = !matches!(event.kind, PointerEventKind::Leave { .. })
+                && on_card
+                && self.log_point(x, y).is_some();
             if let Some((grab_x, grab_y)) = self.dragging {
                 match event.kind {
                     PointerEventKind::Motion { .. } => {
@@ -2228,7 +2235,6 @@ impl App for Launcher {
                 // repaints nothing.
                 PointerEventKind::Motion { .. } if on_card => {
                     self.follow_pointer = true;
-                    self.over_log = self.log_point(x, y).is_some();
                     if let Some(list) = self.list.as_mut() {
                         list.pointer_motion(otto_kit::skia::Point::new(x, y));
                     }
@@ -2483,8 +2489,9 @@ impl App for Launcher {
                     self.chat.copy(serial);
                 }
                 otto_agents_kit::log::menu::ChatMenuPick::SelectAll => {
+                    let revision = self.chat.revision();
                     if self.chat.select_all() {
-                        self.dirty = true;
+                        self.chat_changed(revision);
                     }
                 }
             }
