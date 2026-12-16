@@ -124,6 +124,9 @@ settings-show-desk = Show files on the desktop
 settings-show-desk-detail = The files in your Desktop folder, behind the windows
 
 settings-group-desk = Desk
+settings-group-side-canvas = Side canvas
+settings-canvas-show-in-expose = Show in Exposé
+settings-canvas-show-in-expose-detail = The side canvas stays at the right of Exposé. Off, it fades out while Exposé is open
 settings-desk-folder = Folder
 settings-desk-folder-default = Your Desktop folder
 settings-desk-choose-folder-title = Choose a Folder for the Desk
