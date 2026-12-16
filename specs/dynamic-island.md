@@ -148,7 +148,7 @@ itself is in [notification-daemon](notification-daemon.md).
 While an MPRIS player has a track loaded, the island shows a persistent live
 activity for it:
 - **Mini**: three bars in a circle, in the accent colour.
-- **Compact**: the same pill as a notification's peek, the album art for its icon and the track title, sized to the title, with six thin bars at its end.
+- **Compact**: alone in the row, a wide pill with the album art, the title over the artist, and six thin bars. With one or more notifications beside it, the same pill as a notification's peek: the art for its icon and the track title, sized to the title, with the bars at its end.
 - **Expanded**: larger art, title and artist, twelve bars, a progress bar with the
   elapsed and remaining time, and previous/play-pause/next controls.
 

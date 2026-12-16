@@ -742,9 +742,11 @@ impl IslandApp {
             for &idx in members {
                 let island = &self.islands[idx];
                 let (w, h) = match island.mode {
-                    _ if island.is_music() => {
-                        music::MusicActivityRenderer::mode_size(island.mode, &title_of(island))
-                    }
+                    _ if island.is_music() => music::MusicActivityRenderer::mode_size(
+                        island.mode,
+                        &title_of(island),
+                        self.music_has_the_row(),
+                    ),
                     _ if island.is_dictation() => {
                         DictationMonitor::mode_size(island.mode, &title_of(island), &island.body)
                     }
@@ -1982,7 +1984,13 @@ impl IslandApp {
             .music_pressed
             .filter(|(_, at)| at.elapsed().as_millis() < PRESS_FEEDBACK_MS)
             .map(|(action, _)| action);
+        mr.wide = self.music_has_the_row();
         Some(mr)
+    }
+
+    /// Whether no notification is in the row, so the music pill can be wide.
+    fn music_has_the_row(&self) -> bool {
+        self.islands.iter().all(|i| i.is_running())
     }
 
     /// Whether a track is playing and its island is on screen.
