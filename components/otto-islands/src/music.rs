@@ -449,7 +449,7 @@ const COMPACT_PAD: f32 = 8.0;
 const COMPACT_ART_GAP: f32 = 6.0;
 
 /// The widest the compact pill's title grows.
-const COMPACT_TITLE_MAX_W: f32 = 200.0;
+const COMPACT_TITLE_MAX_W: f32 = 100.0;
 
 /// The least space between the compact pill's text and its bars.
 const COMPACT_TEXT_GAP: f32 = 6.0;
