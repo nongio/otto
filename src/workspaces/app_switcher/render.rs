@@ -23,8 +23,7 @@ const LABEL_FONT_RATIO: f32 = 0.15;
 ///
 /// Corners are concentric: the highlight's radius is the artwork's plus the
 /// inset, and the panel's is the highlight's plus the inset, so all three
-/// top corners share a centre. The app name sits in a band under the row,
-/// as tall as the panel corner.
+/// top corners share a centre. The app name sits in a band under the row.
 #[derive(Debug, Clone, Copy)]
 pub struct SwitcherLayout {
     /// Panel width.
@@ -47,6 +46,8 @@ pub struct SwitcherLayout {
     pub font_size_px: f32,
     /// Baseline of the app name, from the panel top.
     pub label_baseline_px: f32,
+    /// Closest the app name may come to either side of the panel.
+    pub label_margin_px: f32,
 }
 
 /// Computes the panel geometry for the apps in `state`.
@@ -81,16 +82,28 @@ pub fn layout_metrics(state: &AppSwitcherModel) -> SwitcherLayout {
     let slot_radius_px = art_px * ICON_ART_CORNER + inset_px;
     let panel_radius_px = slot_radius_px + inset_px;
 
-    // The band under the row is as tall as the panel corner, so the bottom
-    // corners end before the name starts; the name is centred in the band.
+    // The band under the row holds the name with three quarters of an inset
+    // above and below it.
     let font_size_px = art_px * LABEL_FONT_RATIO;
     let label_height_px = font_size_px * 1.3;
+    let label_space_px = inset_px * 0.75;
     let band_top_px = inset_px + slot_px;
-    let label_top_px = band_top_px + (panel_radius_px - label_height_px) / 2.0;
+    let label_top_px = band_top_px + label_space_px;
+    let height_px = label_top_px + label_height_px + label_space_px;
+
+    // The band is shorter than the panel corner, so the corner's arc reaches
+    // the name's line: keep the name clear of the arc at the name's bottom,
+    // and never closer than two insets to the panel's sides.
+    let arc_dy_px = (panel_radius_px - label_space_px).max(0.0);
+    let arc_clearance_px = panel_radius_px
+        - (panel_radius_px.powi(2) - arc_dy_px.powi(2))
+            .max(0.0)
+            .sqrt();
+    let label_margin_px = (arc_clearance_px + inset_px / 2.0).max(2.0 * inset_px);
 
     SwitcherLayout {
         width_px: art_px * width_per_art,
-        height_px: band_top_px + panel_radius_px,
+        height_px,
         slot_px,
         icon_box_px: art_px / ICON_ART_FILL,
         padding_px: inset_px,
@@ -99,6 +112,7 @@ pub fn layout_metrics(state: &AppSwitcherModel) -> SwitcherLayout {
         panel_radius_px,
         font_size_px,
         label_baseline_px: label_top_px + font_size_px,
+        label_margin_px,
     }
 }
 
@@ -148,9 +162,9 @@ pub fn draw_appswitcher_overlay(state: &AppSwitcherModel) -> ContentDrawFunction
                 layers::skia::Paint::new(theme_colors().text_secondary.c4f(), None);
             text_paint.set_anti_alias(true);
             let text_bounds = font.measure_str(&app_name, Some(&text_paint)).1;
-            // Centred under the selection, but kept two insets clear of the
-            // panel's sides so a long name on an end slot misses the corners.
-            let margin = 2.0 * layout.padding_px;
+            // Centred under the selection, but kept clear of the panel's
+            // corners when a long name sits under an end slot.
+            let margin = layout.label_margin_px;
             let text_x = (selection_x + (slot_width - text_bounds.width()) / 2.0)
                 .min(w - margin - text_bounds.width())
                 .max(margin);
