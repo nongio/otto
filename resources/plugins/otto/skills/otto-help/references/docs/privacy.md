@@ -16,10 +16,8 @@ Otto asks for your password.
   screenshot dialog, each set to **Ask**, **Allow** or **Don't Allow**.
   **Forget** puts it back to asking.
 
-**Notifications** lists the apps that sent a notification through the
-notification portal (Flatpak apps), each with a switch. Turning one off stops
-its notifications. **Forget** drops your answer, so the app is asked again the
-next time it notifies.
+Which apps may notify, and whether they open a banner, is on
+**Settings ▸ Notifications**. See [Dynamic island](dynamic-island.md#choosing-what-interrupts-you).
 
 The page reads xdg-permission-store, where xdg-desktop-portal keeps these
 answers, and updates as soon as an answer changes anywhere: in the share

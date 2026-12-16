@@ -249,6 +249,19 @@ Changes are the sound server's own, so they show in the Mixer app and in
 **Settings ▸ Top bar ▸ Show sound in the top bar**, or set `show_sound = false`
 under `[topbar]`. The red microphone still shows while an app records.
 
+## Notifications
+
+The bell is off by default. Turn on **Settings ▸ Notifications ▸ Show in the
+top bar** (or **Settings ▸ Top bar**), or set `show_notifications = true`
+under `[topbar]`. It sits to the left of the speaker. Click it for:
+
+- **Do Not Disturb**, ticked while it's on. New notifications settle into
+  their stack without opening, except urgent ones. The bell is struck
+  through while it's on.
+- **Notification Settings…** opens **Settings ▸ Notifications**.
+
+The notifications themselves stay in the [dynamic island](dynamic-island.md).
+
 ## Network
 
 The network indicator sits between the sound indicator and the battery: Wi-Fi
