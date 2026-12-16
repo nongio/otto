@@ -195,12 +195,11 @@ The card **grows to fit**: its height is the one-line height plus a line for eac
 ### Music
 
 Music is another island in the same row. It follows the same Mini/Compact/Expanded rules:
-- Music arrives and rests Compact. When no other island is open, hovered or
-  focused, music is the one Compact island and notification groups are Mini circles.
-- When a notification arrives or a group is hovered or clicked, music shrinks to
-  Mini to make room. Beside notifications it grows back only during its first
-  `RUNNING_PILL_SECS`; after that it stays Mini until it is alone in the row
-  again, so hovering along the row never resizes it. Dictation does the same.
+- Music arrives and rests Compact, whatever else is in the row.
+- It shrinks to Mini only while another island is open (Expanded), including a
+  new arrival announcing itself, and grows back when that one closes. Hovering
+  or focusing another island leaves it as it is, so moving along the row never
+  resizes it.
 - Music Mini: 3-bar equalizer in a circle.
 - Music Compact: album art + title + artist + equalizer.
 - Music Expanded: a card pinned to the top of the layer (y = 0) that grows
@@ -240,7 +239,6 @@ Music is another island in the same row. It follows the same Mini/Compact/Expand
 | MAX_STACK | 3 | Deck depth past which bubbles pile up at one offset |
 | MAX_GROUPS | 4 | Notification groups shown before the oldest fold into `+N` |
 | HOVER_DWELL_MS | 120 | Rest on another island before it takes the hover |
-| RUNNING_PILL_SECS | 6 | How long music or dictation stays a pill beside notifications |
 | ARRIVAL_READ_SECS | 6 | How long a new notification stays open to be read |
 | FOCUS_TIMEOUT_SECS | 4 | Inactivity before the focused island shrinks to Mini |
 | CASCADE_STAGGER_SECS | 0.035 | Per-island delay as a push travels outward |
