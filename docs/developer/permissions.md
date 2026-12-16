@@ -97,8 +97,16 @@ its `Changed` signal while shown:
 - `screencast` and `remote-desktop`: remembered shares, one entry per restore
   token, listed with Forget (deletes the entry).
 - `screenshot` / `screenshot`: `yes`, `no` or no answer per app.
-- `notifications` / `notification`: `yes` or `no` per app, as the portal's
-  Notification interface writes and honours them.
+
+## Settings › Notifications
+
+The Notifications pane (`components/otto-settings/src/panes/notifications.rs`)
+keeps the `notifications` / `notification` entry: `yes` or `no` per app, as
+the portal's Notification interface writes and honours them, plus
+`no-banners` (`otto_kit::permission_store::NO_BANNERS`) beside `yes` for an
+app whose notifications settle into their stack without opening. The portal
+reads only `yes` and `no`. otto-islands' daemon reads the same entry for
+every app that calls it directly (`notification_permission`).
 
 The portal (`components/xdg-desktop-portal-otto/src/portal/remembered.rs`)
 writes a `screencast` entry of the frontend's own shape (`otto-…` id, the app

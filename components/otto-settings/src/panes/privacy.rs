@@ -10,13 +10,9 @@
 //!   - Screenshots: the portal's own `screenshot` table, which
 //!     xdg-desktop-portal checks itself: **Ask / Allow / Don't Allow** and
 //!     Forget.
-//! - **Notifications** lists the apps in the `notifications` table, each
-//!   with a switch. An app is recorded there the first time it notifies, and
-//!   its notifications are dropped while the entry says `no`: by the portal's
-//!   Notification interface for apps that notify through it (Flatpak apps),
-//!   and by otto-islands' notification daemon for every app that calls it
-//!   directly, named by its desktop entry (see islands'
-//!   `notification_permission`).
+//!
+//! Which apps may notify is on the Notifications pane, which reads the same
+//! store.
 //!
 //! Settings writes the store directly and asks for nothing: a sandboxed app
 //! cannot reach the store, and a program running as the user can anyway.
@@ -38,8 +34,6 @@ use otto_kit::permission_store::{self as store, Entry, Restored, Store};
 /// The prefix of a grant row's identifier. The rest is table, resource id
 /// and app id, separated by [`SEP`].
 const GRANT_ROW: &str = "privacy.grant:";
-/// The prefix of a notification switch's identifier; the rest is the app id.
-const SENDER_ROW: &str = "privacy.notifications:";
 const SEP: char = '\u{1f}';
 
 /// What a row grants.
@@ -122,13 +116,6 @@ struct AppRow {
     shared: bool,
 }
 
-/// An app in the `notifications` table, and whether it may notify.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Sender {
-    app: String,
-    allowed: bool,
-}
-
 /// The store as last read.
 #[derive(Debug, Clone, PartialEq)]
 enum Snapshot {
@@ -141,7 +128,6 @@ enum Snapshot {
         /// only be forgotten.
         shares: Vec<Grant>,
         screenshots: Vec<AppRow>,
-        senders: Vec<Sender>,
     },
 }
 
@@ -202,34 +188,11 @@ fn screenshot_rows(entries: &[Entry]) -> Vec<AppRow> {
         .collect()
 }
 
-/// The apps in the `notifications` table's one entry, by app id. An app
-/// whose entry says anything but `no` may notify: the portal treats a
-/// missing answer as yes.
-fn senders(entries: &[Entry]) -> Vec<Sender> {
-    let mut senders: Vec<Sender> = entries
-        .iter()
-        .filter(|entry| entry.table == store::NOTIFICATIONS && entry.id == store::NOTIFICATION_ID)
-        .flat_map(|entry| &entry.apps)
-        .map(|(app, permissions)| Sender {
-            app: app.clone(),
-            allowed: !permissions.iter().any(|p| p == "no"),
-        })
-        .collect();
-    senders.sort_by(|a, b| a.app.cmp(&b.app));
-    senders.dedup_by(|a, b| a.app == b.app);
-    senders
-}
-
 /// Read the store and keep what it says, then have the pane redrawn.
 fn reload() {
     let snapshot = match Store::connect().and_then(|store| {
         let mut entries = Vec::new();
-        for table in [
-            store::SCREENCAST,
-            store::REMOTE_DESKTOP,
-            store::SCREENSHOT,
-            store::NOTIFICATIONS,
-        ] {
+        for table in [store::SCREENCAST, store::REMOTE_DESKTOP, store::SCREENSHOT] {
             entries.extend(store.entries(table)?);
         }
         Ok(entries)
@@ -240,7 +203,6 @@ fn reload() {
                 .filter(|g| g.kind != Kind::Screenshot)
                 .collect(),
             screenshots: screenshot_rows(&entries),
-            senders: senders(&entries),
         },
         Err(why) => {
             eprintln!("privacy: cannot read the permission store: {why}");
@@ -307,10 +269,6 @@ pub fn set_shown(shown: bool) {
 /// A press on a row's Forget or Reset: forget that decision, so the app is
 /// asked again.
 pub fn remove(id: &str) {
-    if let Some(app) = id.strip_prefix(SENDER_ROW) {
-        forget_sender(app.to_string());
-        return;
-    }
     if let Some(target) = slot_target(id) {
         let Some(row) = find_row(&target) else {
             return;
@@ -345,23 +303,6 @@ pub fn remove(id: &str) {
             Store::connect().and_then(|store| store.forget(&table, &entry, &app, shared))
         {
             eprintln!("privacy: could not forget {table}/{entry} for {app:?}: {why}");
-        }
-        reload();
-    });
-}
-
-/// Forget an app's answer about notifications, so it is asked again the next
-/// time it sends one. The other apps' answers share the entry and stay.
-fn forget_sender(app: String) {
-    let others = match &*SNAPSHOT.read().unwrap() {
-        Snapshot::Ready { senders, .. } => senders.iter().any(|sender| sender.app != app),
-        _ => return,
-    };
-    in_background("privacy-forget", move || {
-        if let Err(why) = Store::connect().and_then(|store| {
-            store.forget(store::NOTIFICATIONS, store::NOTIFICATION_ID, &app, others)
-        }) {
-            eprintln!("privacy: could not forget notifications for {app:?}: {why}");
         }
         reload();
     });
@@ -631,74 +572,8 @@ fn screen_rows() -> Vec<Row> {
     rows
 }
 
-/// A switch was flipped. Whether `id` is one of this pane's, so `main.rs`
-/// knows not to send it to the compositor.
-///
-/// The switch shows the new answer straight away and the store is written
-/// on a thread of its own; the read that follows puts the switch back if
-/// the write did not take.
-pub fn apply(id: &str, value: &settings_client::Value) -> bool {
-    let Some(app) = id.strip_prefix(SENDER_ROW) else {
-        return false;
-    };
-    let settings_client::Value::Bool(allowed) = *value else {
-        return true;
-    };
-    if let Snapshot::Ready { senders, .. } = &mut *SNAPSHOT.write().unwrap() {
-        if let Some(sender) = senders.iter_mut().find(|s| s.app == app) {
-            sender.allowed = allowed;
-        }
-    }
-    let app = app.to_string();
-    in_background("privacy-notifications", move || {
-        let answer = if allowed { "yes" } else { "no" };
-        if let Err(why) = Store::connect().and_then(|store| {
-            store.set(
-                store::NOTIFICATIONS,
-                store::NOTIFICATION_ID,
-                &app,
-                &[answer],
-            )
-        }) {
-            eprintln!("privacy: could not turn notifications {answer} for {app:?}: {why}");
-        }
-        reload();
-    });
-    true
-}
-
-fn notification_rows() -> Vec<Row> {
-    match &*SNAPSHOT.read().unwrap() {
-        // Said once, in the group above.
-        Snapshot::Pending | Snapshot::Unavailable => Vec::new(),
-        Snapshot::Ready { senders, .. } if senders.is_empty() => {
-            vec![note(otto_kit::t!("privacy-notifications-none"))]
-        }
-        Snapshot::Ready { senders, .. } => senders
-            .iter()
-            .map(|sender| {
-                let mut row = Row::new(
-                    intern(app_name(&sender.app)),
-                    Control::Toggle(sender.allowed),
-                );
-                row.id = Some(intern(format!("{SENDER_ROW}{}", sender.app)));
-                // Forget drops the answer: the app asks again next time.
-                row.removable(true).remove_label(remove_word(&sender.app))
-            })
-            .collect(),
-    }
-}
-
 pub fn build() -> Pane {
-    let mut groups = vec![group(otto_kit::t!("privacy-group-screen"), screen_rows())];
-
-    let notifications = notification_rows();
-    if !notifications.is_empty() {
-        groups.push(group(
-            otto_kit::t!("privacy-group-notifications"),
-            notifications,
-        ));
-    }
+    let groups = vec![group(otto_kit::t!("privacy-group-screen"), screen_rows())];
     Pane {
         name: otto_kit::t!("settings-pane-privacy"),
         icon: "hand",
@@ -803,45 +678,6 @@ mod tests {
         assert!(screen_grants(&entries).is_empty());
     }
 
-    #[test]
-    fn every_app_in_the_notification_entry_is_a_sender() {
-        let entries = [
-            entry(
-                store::NOTIFICATIONS,
-                store::NOTIFICATION_ID,
-                &[
-                    ("com.spotify.Client", "no"),
-                    ("com.github.x.WhatsApp", "yes"),
-                ],
-            ),
-            entry(
-                store::SCREENSHOT,
-                store::SCREENSHOT_ID,
-                &[("org.foo", "yes")],
-            ),
-        ];
-        assert_eq!(
-            senders(&entries),
-            [
-                Sender {
-                    app: "com.github.x.WhatsApp".into(),
-                    allowed: true
-                },
-                Sender {
-                    app: "com.spotify.Client".into(),
-                    allowed: false
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn a_sender_with_no_answer_may_notify() {
-        let mut unanswered = entry(store::NOTIFICATIONS, store::NOTIFICATION_ID, &[]);
-        unanswered.apps = vec![("org.foo".into(), Vec::new())];
-        assert!(senders(&[unanswered])[0].allowed);
-    }
-
     fn apps(rows: &[AppRow]) -> Vec<(&str, Decision)> {
         rows.iter().map(|r| (r.app.as_str(), r.decision)).collect()
     }
@@ -878,6 +714,5 @@ mod tests {
             parse_row_id(&row_id(grant)),
             Some((store::SCREENCAST.into(), "a-token".into(), String::new()))
         );
-        assert_eq!(parse_row_id("privacy.notifications:org.foo"), None);
     }
 }

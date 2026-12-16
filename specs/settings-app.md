@@ -417,7 +417,7 @@ caused it.
 The window presents a list of panes and the selected pane's contents, and opens
 on the first. The sidebar lists them the system first, then the desktop, input,
 and accounts, with About last: General, Appearance, Displays, Network, Sound, Power, Dock,
-Top bar, Tiling, Search, Agents, Keyboard, Dictation, Trackpad & Mouse, Users,
+Top bar, Notifications, Tiling, Search, Agents, Keyboard, Dictation, Trackpad & Mouse, Users,
 Lock & Login, Privacy, About. Dictation sits with the keyboard because it is
 another way of typing. The sidebar draws them as the toolkit's source list at
 its large size; a list taller than the window scrolls under the search field
@@ -572,7 +572,17 @@ search is scrolled into view. The panes are:
   (`topbar.show_network`, live, on by default). It sits here rather than on
   the Network pane so that it is reachable on a machine without Wi-Fi.
   The *Sound* group has one toggle too, *Show sound in the top bar*
-  (`topbar.show_sound`, live, on by default).
+  (`topbar.show_sound`, live, on by default), and the *Notifications* group
+  *Show in the top bar* (`topbar.show_notifications`, live, off by default),
+  the same switch the Notifications pane has.
+- **Notifications** — right after Top bar. *Do Not Disturb*
+  (`notifications.do_not_disturb`, live, off) and *Show in the top bar*
+  (`topbar.show_notifications`), then *Apps*: every app in
+  xdg-permission-store's `notifications` entry, sorted by name, each with a
+  pop-up of **Banners** (`yes`), **Stack Only** (`yes` and `no-banners`) and
+  **Off** (`no`), and a Forget button that drops the app's answer. The pane
+  reads the store when it comes on screen and on the store's `Changed`.
+  Privacy no longer lists notifications.
 - **Keyboard** — repeat delay and rate, the input sources (see below), then
   shortcuts.
 - **Trackpad & Mouse** — the pointer and touchpad settings.

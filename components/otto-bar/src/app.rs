@@ -42,6 +42,8 @@ const NETWORK: otto_kit::focus::FocusId = otto_kit::focus::FocusId::from_raw(0xB
 
 /// The sound indicator's.
 const SOUND: otto_kit::focus::FocusId = otto_kit::focus::FocusId::from_raw(0xBA51_0006);
+/// The notifications bell's.
+const NOTIFICATIONS: otto_kit::focus::FocusId = otto_kit::focus::FocusId::from_raw(0xBA51_0007);
 
 /// One menu's, by its place on the bar.
 fn menu_focus(index: usize) -> otto_kit::focus::FocusId {
@@ -116,6 +118,8 @@ pub struct TopBarApp {
     last_power_gen: u64,
     last_menu_gen: u64,
     last_layout_gen: u64,
+    /// The notifications bell's generation when last seen.
+    last_notifications_gen: u64,
     /// Currently open tray context menu (only one at a time).
     open_menu: Option<OpenMenu>,
     /// Tray index awaiting an async dbusmenu fetch (keeps active highlight).
@@ -130,6 +134,8 @@ pub struct TopBarApp {
     open_power_menu: Option<PowerMenu>,
     /// The keyboard layout menu, while it is open.
     open_layout_menu: Option<ContextMenu>,
+    /// The notifications menu, while it is open.
+    open_notifications_menu: Option<ContextMenu>,
     /// The network menu, while it is open.
     open_network_menu: Option<ContextMenu>,
     /// The open network menu's width: it grows to fit and never narrows
@@ -169,6 +175,7 @@ impl TopBarApp {
             last_power_gen: 0,
             last_menu_gen: 0,
             last_layout_gen: 0,
+            last_notifications_gen: 0,
             open_menu: None,
             pending_menu_index: None,
             open_app_menu: None,
@@ -176,6 +183,7 @@ impl TopBarApp {
             app_menu_address: None,
             open_power_menu: None,
             open_layout_menu: None,
+            open_notifications_menu: None,
             open_network_menu: None,
             network_menu_width: 0.0,
             network_submenu_was_open: false,
@@ -685,6 +693,7 @@ impl TopBarApp {
         self.close_menu();
         self.close_power_menu();
         self.close_layout_menu();
+        self.close_notifications_menu();
         self.close_network_menu();
         if !was_open {
             crate::network::scan_soon();
@@ -798,6 +807,7 @@ impl TopBarApp {
         self.close_menu();
         self.close_power_menu();
         self.close_layout_menu();
+        self.close_notifications_menu();
         self.close_network_menu();
         self.close_sound_menu();
         if !was_open {
@@ -931,6 +941,106 @@ impl TopBarApp {
         if self.right.keyboard_active {
             self.right.keyboard_active = false;
             self.redraw_right();
+        }
+    }
+
+    fn close_notifications_menu(&mut self) {
+        if let Some(menu) = self.open_notifications_menu.take() {
+            menu.hide_animated();
+        }
+        if let Some(ref surface) = self.right_surface {
+            surface.set_keyboard_interactivity(KeyboardInteractivity::None);
+        }
+        if self.right.notifications_active {
+            self.right.notifications_active = false;
+            self.redraw_right();
+        }
+    }
+
+    /// Open the notifications menu, or close it when it is open: the same
+    /// toggle for a pointer and for a screen reader.
+    fn toggle_notifications_menu(&mut self) {
+        let was_open = self.open_notifications_menu.is_some();
+        self.close_menu();
+        self.close_power_menu();
+        self.close_layout_menu();
+        self.close_network_menu();
+        self.close_sound_menu();
+        self.close_notifications_menu();
+        if !was_open {
+            self.show_notifications_menu();
+        }
+    }
+
+    /// Show the notifications menu: Do Not Disturb, then the way to the
+    /// notification settings.
+    fn show_notifications_menu(&mut self) {
+        let Some(ref surface) = self.right_surface else {
+            return;
+        };
+        let Some((ix, iy, iw, ih)) = self.right.notifications_pill_rect() else {
+            return;
+        };
+        let with_settings = !battery_config().settings_command.is_empty();
+        let menu = ContextMenu::new(crate::notifications::menu_items(with_settings)).on_item_click(
+            |action_id| match crate::notifications::action(action_id) {
+                Some(crate::notifications::Action::ToggleDoNotDisturb) => {
+                    crate::notifications::set_do_not_disturb(
+                        !crate::notifications::do_not_disturb(),
+                    );
+                }
+                Some(crate::notifications::Action::Settings) => {
+                    open_settings(&["--pane", "notifications"]);
+                }
+                None => {}
+            },
+        );
+
+        let Ok(positioner) = XdgPositioner::new(AppContext::xdg_shell_state()) else {
+            return;
+        };
+        let style = otto_kit::components::context_menu::ContextMenuStyle::default();
+        let state = menu.state();
+        let menu_items = state.borrow().items_at_depth(0).to_vec();
+        let (menu_w, menu_h) =
+            otto_kit::components::context_menu::ContextMenuRenderer::measure_items(
+                &menu_items,
+                &style,
+            );
+        positioner.set_size(menu_w as i32, menu_h as i32);
+        positioner.set_anchor_rect(ix as i32, iy as i32, iw as i32, ih as i32);
+        positioner.set_anchor(xdg_positioner::Anchor::BottomRight);
+        positioner.set_gravity(xdg_positioner::Gravity::BottomLeft);
+        positioner.set_offset(0, 1);
+        positioner.set_constraint_adjustment(
+            xdg_positioner::ConstraintAdjustment::SlideX
+                | xdg_positioner::ConstraintAdjustment::SlideY
+                | xdg_positioner::ConstraintAdjustment::FlipX
+                | xdg_positioner::ConstraintAdjustment::FlipY,
+        );
+
+        menu.show_for_layer(&surface.layer_surface(), &positioner);
+        surface.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        self.open_notifications_menu = Some(menu);
+        self.right.notifications_active = true;
+        self.redraw_right();
+    }
+
+    /// Do Not Disturb or the setting changed under an open notifications
+    /// menu: move the tick, or close the menu with its bell.
+    fn refresh_notifications_menu(&mut self) {
+        let Some(menu) = self.open_notifications_menu.as_ref() else {
+            return;
+        };
+        if !crate::notifications::visible() {
+            self.close_notifications_menu();
+            return;
+        }
+        let with_settings = !battery_config().settings_command.is_empty();
+        if let MenuRefresh::Resized = menu.refresh(crate::notifications::menu_items(with_settings))
+        {
+            self.close_notifications_menu();
+            self.show_notifications_menu();
         }
     }
 
@@ -1082,6 +1192,12 @@ impl TopBarApp {
             return;
         }
         self.close_network_menu();
+
+        if self.right.notifications_at(x) {
+            self.toggle_notifications_menu();
+            return;
+        }
+        self.close_notifications_menu();
 
         if self.right.keyboard_at(x) {
             let was_open = self.open_layout_menu.is_some();
@@ -1310,6 +1426,7 @@ impl App for TopBarApp {
         crate::appmenu::spawn_appmenu_registrar();
         crate::power::spawn_power_watcher();
         crate::keyboard_layout::spawn_watcher();
+        crate::notifications::spawn_watcher();
         crate::network::spawn_watcher();
         crate::sound::spawn_watcher();
         crate::clock::spawn_watcher();
@@ -1390,6 +1507,14 @@ impl App for TopBarApp {
             return;
         }
 
+        if let Some(ref mut menu) = self.open_notifications_menu {
+            menu.handle_key(key, state);
+            if !menu.is_visible() {
+                self.close_notifications_menu();
+            }
+            return;
+        }
+
         if let Some(ref mut menu) = self.open_network_menu {
             menu.handle_key(key, state);
             if !menu.is_visible() {
@@ -1454,6 +1579,9 @@ impl App for TopBarApp {
         }
         if self.open_layout_menu.is_some() {
             self.close_layout_menu();
+        }
+        if self.open_notifications_menu.is_some() {
+            self.close_notifications_menu();
         }
         if self.open_network_menu.is_some() {
             self.close_network_menu();
@@ -1625,6 +1753,23 @@ impl App for TopBarApp {
             );
         }
 
+        // The bell reads as whether Do Not Disturb is on.
+        if let Some((x, y, w, h)) = self.right.notifications_rect() {
+            tree.control(
+                NOTIFICATIONS,
+                Rect::from_xywh(x, y, w, h),
+                Role::Button,
+                true,
+                |node| {
+                    node.set_label(crate::notifications::label());
+                    node.set_expanded(self.open_notifications_menu.is_some());
+                    node.set_has_popup(otto_kit::accessibility::HasPopup::Menu);
+                    node.add_action(Action::Click);
+                    node.set_live(otto_kit::accessibility::Live::Polite);
+                },
+            );
+        }
+
         // The layout indicator reads as the layout's name, not its code, and
         // is announced when it changes: a switch from a key combination is
         // otherwise silent.
@@ -1731,6 +1876,11 @@ impl App for TopBarApp {
             return;
         }
 
+        if node == otto_kit::accessibility::node_id(NOTIFICATIONS) {
+            self.toggle_notifications_menu();
+            return;
+        }
+
         if node == otto_kit::accessibility::node_id(KEYBOARD_LAYOUT) {
             let was_open = self.open_layout_menu.is_some();
             self.close_layout_menu();
@@ -1790,6 +1940,14 @@ impl App for TopBarApp {
             self.close_layout_menu();
             dirty = true;
         }
+        let notifications_menu_gone = self
+            .open_notifications_menu
+            .as_ref()
+            .is_some_and(|m| !m.is_visible());
+        if notifications_menu_gone {
+            self.close_notifications_menu();
+            dirty = true;
+        }
         let network_menu_gone = self
             .open_network_menu
             .as_ref()
@@ -1812,6 +1970,14 @@ impl App for TopBarApp {
             .is_some_and(|m| !m.is_visible());
         if otto_menu_gone {
             self.close_otto_menu();
+        }
+
+        // Do Not Disturb or the bell's setting changed.
+        let notifications_gen = crate::notifications::generation();
+        if notifications_gen != self.last_notifications_gen {
+            self.last_notifications_gen = notifications_gen;
+            self.refresh_notifications_menu();
+            dirty = true;
         }
 
         // A layout switch, or the layouts or the setting changed.

@@ -21,11 +21,11 @@ Each island is in one of three modes:
 
 | Mode | Visual | Trigger |
 |------|--------|---------|
-| **Mini** | Circle (28px). This notification's app icon. No count badge — how many bubbles are stacked behind conveys the count. | Default at rest. |
-| **Compact** | Pill (36px tall, width from its own title). Icon + title on one line. | Hover, focus, or an arrival that could not open. |
+| **Mini** | Circle (28px). This notification's app icon. At the front of a deck it stretches into a pill: the icon, then the deck's count in white (`99+` past 99). | Default at rest. |
+| **Compact** | Pill (36px tall, width from its own title). Icon + title on one line, then an × that closes the notification. | Hover, focus, or an arrival that could not open. |
 | **Expanded** | Card (300px wide, height from its content). Icon, title, wrapped body, inline actions, elapsed time, Close zone. | Arrival, or a click on a Compact pill. |
 
-Click grows: **Mini → Compact → Expanded**. Nothing is dismissed until the notification is actually open; a click on an Expanded island acts on it (see *Click targets*).
+Click grows: **Mini → Compact → Expanded**. Nothing is dismissed until the notification is actually open, except by the × at the end of a Compact pill, which closes it like the card's Close zone; a click on an Expanded island acts on it (see *Click targets*).
 
 Exactly **one** island may be Compact at a time, and one Expanded. The Compact slot goes to the pointer first, then whatever was last clicked, then an arrival that could not open. A burst of notifications therefore never blows the row up into a wall of pills.
 
@@ -37,10 +37,14 @@ A new notification opens **Expanded**, so it can be read on sight rather than af
 - The window is held open while the pointer is on that island, so it never collapses out from under someone reading it.
 - An arrival never takes over an island the **user** opened themselves. In that case it announces itself Compact instead and the open island is left alone.
 - Only a user-opened island stays Expanded indefinitely. One that opened on arrival closes again when its window runs out.
+- It does not open, and arrives Mini in its deck instead, when its app is set to **Stack Only** in Settings › Notifications (`no-banners` beside `yes` in the permission store), or while Do Not Disturb (`notifications.do_not_disturb`) is on and the notification is not critical. An app set to **Off** has its notifications dropped by the daemon.
 
 ### Hover
 
 Hovering an island grows it to Compact and fans out its app's deck so each bubble can be aimed at individually. Hover pauses the focus timeout.
+
+- The first island the pointer reaches takes the hover at once. Moving on to another one takes a rest of `HOVER_DWELL_MS` on it, so a pointer sweeping along the row leaves it still.
+- The gaps between bubbles belong to the row (the input region spans the whole strip), so crossing a gap keeps the hover where it is instead of collapsing the row.
 
 ## Layout
 
@@ -66,6 +70,11 @@ Islands sharing an `app_id` overlap into one deck, newest at the front (right-ha
 - While the group is hovered it is `FAN_STEP`, far enough that each bubble can be clicked individually.
 - Past `MAX_STACK` from the front, bubbles pile up at the same offset, so a huge group cannot grow the row without bound.
 - Groups are ordered by their oldest notification, so a group keeps its place in the row as notifications come and go.
+- Music and dictation always close the row, music at the right-hand end.
+
+### Folded groups
+
+The row shows at most `MAX_GROUPS` notification groups. Past that, the groups whose latest notification is oldest fold into one Mini bubble at the left end reading `+N`, the number of notifications inside. A group being read, focused or announcing an arrival never folds. Hovering the `+N` bubble changes nothing; clicking it opens the groups that were in it where the bubble stood, at the left end, in arrival order, and leaves the rest of the row as it was until the pointer leaves the row.
 
 ## Notification Behavior
 
@@ -75,7 +84,9 @@ Islands sharing an `app_id` overlap into one deck, newest at the front (right-ha
 2. Another notification from the same app → its own island, joining that app's deck at the front.
 3. Notification times out → the island stops announcing itself and settles
    into its deck. It is *not* removed: an unread notification stays, and keeps
-   counting towards the app's dock badge.
+   counting towards the app's dock badge. A notification with the `transient`
+   hint is the exception: it is removed when its timeout runs out, and the
+   daemon emits `NotificationClosed` with reason 1 (expired).
 4. User clicks an open island → invokes an action or closes it, and the notification is dismissed.
 5. `replaces_id` → updates the notification in place (no reorder).
 
@@ -184,12 +195,13 @@ The card **grows to fit**: its height is the one-line height plus a line for eac
 ### Music
 
 Music is another island in the same row. It follows the same Mini/Compact/Expanded rules:
-- Music arrives and rests Compact. When no other island is open, hovered or
-  focused, music is the one Compact island and notification groups are Mini circles.
-- When a notification arrives or a group is hovered or clicked, music shrinks to
-  Mini to make room, and grows back once the row is free.
+- Music arrives and rests Compact, whatever else is in the row.
+- It shrinks to Mini only while another island is open (Expanded), including a
+  new arrival announcing itself, and grows back when that one closes. Hovering
+  or focusing another island leaves it as it is, so moving along the row never
+  resizes it.
 - Music Mini: 3-bar equalizer in a circle.
-- Music Compact: album art + title + artist + equalizer.
+- Music Compact: alone in the row, album art + title + artist + equalizer; beside notifications, album art + title + equalizer, widening to the first form on hover.
 - Music Expanded: a card pinned to the top of the layer (y = 0) that grows
   downward. It is never centred on `BAR_HEIGHT` — `COMPACT_H` is taller than the
   bar, so centring puts the top of the panel above the layer, where it is clipped.
@@ -224,7 +236,9 @@ Music is another island in the same row. It follows the same Mini/Compact/Expand
 | PEEK_STEP | 8 | Deck offset at rest |
 | FAN_STEP | 20 | Deck offset while the group is hovered |
 | MAX_COUNT | 99 | Dock badge count above which it reads `99+` |
-| MAX_STACK | 5 | Deck depth past which bubbles pile up at one offset |
+| MAX_STACK | 3 | Deck depth past which bubbles pile up at one offset |
+| MAX_GROUPS | 4 | Notification groups shown before the oldest fold into `+N` |
+| HOVER_DWELL_MS | 120 | Rest on another island before it takes the hover |
 | ARRIVAL_READ_SECS | 6 | How long a new notification stays open to be read |
 | FOCUS_TIMEOUT_SECS | 4 | Inactivity before the focused island shrinks to Mini |
 | CASCADE_STAGGER_SECS | 0.035 | Per-island delay as a push travels outward |

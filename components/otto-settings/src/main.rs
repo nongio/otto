@@ -449,6 +449,8 @@ fn select_ids() -> Vec<&'static str> {
     // The Privacy pane's Ask / Allow / Don't Allow pop-ups, one per row it
     // can hold.
     ids.extend_from_slice(panes::privacy::slot_ids());
+    // The Notifications pane's per-app pop-ups, one per row it can hold.
+    ids.extend_from_slice(panes::notifications::slot_ids());
     // The Sound pane's device pop-ups, whose rows only appear once the sound
     // server has answered.
     ids.extend(panes::sound::slot_ids());
@@ -703,6 +705,8 @@ fn open_menu(
     let choices: Vec<discovery::Choice> =
         if let Some(choices) = panes::privacy::menu_choices(select.id) {
             choices
+        } else if let Some(choices) = panes::notifications::menu_choices(select.id) {
+            choices
         } else if let Some(choices) = panes::account::menu_choices(select.id) {
             choices
         } else if let Some(choices) = panes::sound::menu_choices(select.id) {
@@ -775,6 +779,7 @@ fn open_menu(
         move |index| {
             if let Some(value) = values.get(index) {
                 if panes::privacy::choose(id, value)
+                    || panes::notifications::choose(id, value)
                     || panes::account::choose(id, value)
                     || panes::sound::choose(id, value)
                     || panes::network::choose(id, value)
@@ -949,6 +954,7 @@ fn activate(held: view::Pressed, editing: &Arc<Mutex<Option<Editing>>>, selected
             panes::keyboard_layouts::remove(id);
             panes::search::remove(id);
             panes::privacy::remove(id);
+            panes::notifications::remove(id);
             panes::network::remove(id);
         }
     }
@@ -984,11 +990,6 @@ fn stop_recording() -> bool {
 /// A system-only setting (the greeter's) is saved for everyone, which waits on
 /// an administrator's password; see [`system_wide::apply_system_only`].
 fn apply(id: &str, value: settings_client::Value) {
-    // The Privacy pane's notification switches write the permission store,
-    // not a setting.
-    if panes::privacy::apply(id, &value) {
-        return;
-    }
     // The account picture goes to AccountsService, not to a setting.
     if panes::account::apply(id, &value) {
         return;
@@ -3597,6 +3598,10 @@ impl App for SettingsApp {
         panes::search::set_shown(*self.selected.lock().unwrap() == model::SEARCH_PANE);
         // The Privacy pane reads the permission store when it comes on screen.
         panes::privacy::set_shown(*self.selected.lock().unwrap() == model::PRIVACY_PANE);
+        // So does the Notifications pane, for its apps.
+        panes::notifications::set_shown(
+            *self.selected.lock().unwrap() == model::NOTIFICATIONS_PANE,
+        );
         // The Network pane reads NetworkManager when it comes on screen.
         panes::network::set_shown(*self.selected.lock().unwrap() == model::NETWORK_PANE);
         // The Sound pane reads the sound server when it comes on screen.

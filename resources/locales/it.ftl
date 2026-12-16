@@ -1207,6 +1207,10 @@ bar-power-balanced = Bilanciato
 bar-power-performance = Prestazioni
 bar-power-settings = Impostazioni energia…
 bar-keyboard-settings = Impostazioni tastiera…
+bar-notifications-do-not-disturb = Non disturbare
+bar-notifications-settings = Impostazioni notifiche…
+bar-notifications-label = Notifiche
+bar-notifications-label-dnd = Notifiche, Non disturbare attivo
 bar-keyboard-layout-label = Disposizione della tastiera: { $layout }
 bar-otto-menu = Otto
 bar-otto-update-available = Nuova versione disponibile…
@@ -2175,15 +2179,24 @@ polkit-unknown-program = Un programma sconosciuto
 
 ## Settings › Privacy: what apps were allowed, read from xdg-permission-store.
 
+settings-pane-notifications = Notifiche
+notifications-do-not-disturb = Non disturbare
+notifications-do-not-disturb-detail = Le nuove notifiche vanno direttamente nella loro pila senza aprirsi, a meno che non siano urgenti
+notifications-show-in-top-bar = Mostra nella barra in alto
+notifications-show-in-top-bar-detail = Una campanella con un menu per attivare e disattivare Non disturbare
+notifications-group-apps = App
+notifications-apps-none = Nessuna app ha ancora inviato notifiche
+notifications-delivery-banners = Banner
+notifications-delivery-stack-only = Solo pila
+notifications-delivery-off = Disattivate
+
 privacy-applies-to-unsandboxed = vale per tutte le app fuori da una sandbox
 privacy-app-unsandboxed = App fuori da una sandbox
 privacy-decision-allow = Consenti
 privacy-decision-ask = Chiedi
 privacy-decision-deny = Non consentire
 privacy-forget = Dimentica
-privacy-group-notifications = Notifiche
 privacy-group-screen = Condivisione dello schermo
-privacy-notifications-none = Nessuna app ha ancora chiesto di inviare notifiche
 privacy-reading = Lettura…
 privacy-remembered-by = ricordato da { $desktop }
 privacy-remote-desktop = Controlla mouse e tastiera e vede lo schermo
@@ -2593,6 +2606,10 @@ schema-topbar-show-network-label = Mostra lo stato della rete
 schema-topbar-show-network-description = L’indicatore Wi-Fi e via cavo nella barra superiore, con un menu per accedere a una rete. Presente dove è in esecuzione NetworkManager.
 schema-topbar-show-sound-label = Mostra l’audio
 schema-topbar-show-sound-description = L’altoparlante nella barra superiore, con un menu per il volume, l’uscita e l’ingresso, e le app che riproducono audio. Presente dove è in esecuzione PipeWire.
+schema-topbar-show-notifications-label = Mostra le notifiche
+schema-topbar-show-notifications-description = Una campanella nella barra superiore, con un menu per Non disturbare e le impostazioni delle notifiche.
+schema-notifications-do-not-disturb-label = Non disturbare
+schema-notifications-do-not-disturb-description = Le nuove notifiche vanno nella loro pila senza aprirsi, tranne quelle urgenti.
 
 ## otto-mixer: the PipeWire graph as a patchbay (Graph), and the sound
 ## server's rate and buffer size (Engine). A card is about 220 px wide; the

@@ -61,6 +61,7 @@ pub fn draw(canvas: &Canvas, name: &str, cx: f32, cy: f32, size: f32, color: Col
         "search" => search(canvas, &paint),
         "agent" => agent(canvas, &paint),
         "hand" => hand(canvas, &paint),
+        "notifications" => bell(canvas, &paint),
         "about" => about(canvas, &paint),
         _ => {
             canvas.draw_circle(Point::new(0.0, 0.0), 2.5, &paint);
@@ -68,6 +69,30 @@ pub fn draw(canvas: &Canvas, name: &str, cx: f32, cy: f32, size: f32, color: Col
     }
 
     canvas.restore();
+}
+
+/// A bell with its clapper.
+fn bell(canvas: &Canvas, paint: &Paint) {
+    let mut builder = PathBuilder::new();
+    builder.move_to(Point::new(-6.0, 4.0));
+    builder.cubic_to(
+        Point::new(-4.5, 2.5),
+        Point::new(-4.5, 0.0),
+        Point::new(-4.5, -1.5),
+    );
+    builder.cubic_to(
+        Point::new(-4.5, -7.5),
+        Point::new(4.5, -7.5),
+        Point::new(4.5, -1.5),
+    );
+    builder.cubic_to(
+        Point::new(4.5, 0.0),
+        Point::new(4.5, 2.5),
+        Point::new(6.0, 4.0),
+    );
+    builder.close();
+    canvas.draw_path(&builder.detach(), paint);
+    canvas.draw_line(Point::new(-1.5, 6.5), Point::new(1.5, 6.5), paint);
 }
 
 /// Three horizontal sliders.

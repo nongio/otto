@@ -23,6 +23,7 @@ use otto_kit::AppContext;
 use crate::audio_route::{self, AudioStreams, Player, Route};
 use crate::audio_viz::{self, BarAnimator, BarStyle, LevelMeter, BAR_COUNT};
 use crate::mpris::{self, Control, PlaybackInfo, SharedPlayback};
+use crate::renderer::COMPACT_H;
 use crate::shell_windows::{self, ShellWindow};
 use crate::state::SharedState;
 use crate::IslandMode;
@@ -81,14 +82,20 @@ pub struct MusicActivityRenderer {
     pub elsewhere: bool,
     /// Currently pressed control (for visual feedback).
     pub pressed: Option<MusicAction>,
+    /// The music island has the row to itself, so its pill is the wide one.
+    pub wide: bool,
 }
 
 impl MusicActivityRenderer {
-    /// Island size for each mode.
-    pub fn mode_size(mode: IslandMode) -> (f32, f32) {
+    /// Island size for each mode. Alone in the row, the compact pill is the
+    /// wide one with the artist under the title; beside notifications it is a
+    /// notification's peek pill with the bars at its end, as wide as the
+    /// track's title.
+    pub fn mode_size(mode: IslandMode, title: &str, wide: bool) -> (f32, f32) {
         match mode {
             IslandMode::Mini => (28.0, 28.0),
-            IslandMode::Compact => (220.0, 30.0),
+            IslandMode::Compact if wide => (WIDE_W, COMPACT_H),
+            IslandMode::Compact => (compact_width(title), COMPACT_H),
             IslandMode::Expanded => (340.0, 120.0),
         }
     }
@@ -109,7 +116,7 @@ impl MusicActivityRenderer {
         match mode {
             IslandMode::Mini => (w, h, 0.0, 0.0),
             IslandMode::Compact => {
-                let v_pad = 7.0;
+                let v_pad = COMPACT_PAD;
                 let eq_w = compact_bars_width();
                 (eq_w, h - v_pad * 2.0, compact_bars_x(w), v_pad)
             }
@@ -219,34 +226,39 @@ impl MusicActivityRenderer {
     }
 
     fn draw_compact(&self, canvas: &Canvas, w: f32, h: f32) {
-        let v_pad = 7.0;
-        let h_pad = COMPACT_EDGE_PAD;
-        let art_size = h - v_pad * 2.0;
-        let art_x = h_pad;
-        let art_y = v_pad;
+        let art_size = h - COMPACT_PAD * 2.0;
+        self.draw_art(canvas, COMPACT_PAD, COMPACT_PAD, art_size);
 
-        self.draw_art(canvas, art_x, art_y, art_size);
-
-        let text_x = art_x + art_size + h_pad;
+        let text_x = COMPACT_PAD + art_size + COMPACT_ART_GAP;
         let text_max_w = compact_bars_x(w) - text_x - COMPACT_TEXT_GAP;
-
-        let mid = h / 2.0;
+        if self.wide {
+            let mid = h / 2.0;
+            Self::draw_text(
+                canvas,
+                &self.title,
+                text_x,
+                mid - 1.0,
+                11.0,
+                220,
+                text_max_w,
+            );
+            let af = font(9.5);
+            let mut ap = Paint::default();
+            ap.set_anti_alias(true);
+            ap.set_color(Color::from_argb(140, 170, 170, 170));
+            let artist = ellipsize(&af, &self.artist, text_max_w.max(20.0));
+            canvas.draw_str(&artist, (text_x, mid + 10.0), &af, &ap);
+            return;
+        }
         Self::draw_text(
             canvas,
             &self.title,
             text_x,
-            mid - 1.0,
+            h / 2.0 + 4.0,
             11.0,
-            220,
+            255,
             text_max_w,
         );
-
-        let af = font(9.5);
-        let mut ap = Paint::default();
-        ap.set_anti_alias(true);
-        ap.set_color(Color::from_argb(140, 170, 170, 170));
-        let artist = ellipsize(&af, &self.artist, text_max_w.max(20.0));
-        canvas.draw_str(&artist, (text_x, mid + 10.0), &af, &ap);
     }
 
     fn draw_open(&self, canvas: &Canvas, w: f32, h: f32) {
@@ -454,15 +466,37 @@ impl MusicActivityRenderer {
 }
 
 /// Space between the compact pill's edge and the art on the left, the bars
-/// on the right.
-const COMPACT_EDGE_PAD: f32 = 10.0;
+/// on the right: the same as a notification's peek pill.
+const COMPACT_PAD: f32 = 8.0;
+
+/// Space between the art and the title, as in a notification's peek pill.
+const COMPACT_ART_GAP: f32 = 6.0;
+
+/// The width of the compact pill when music has the row to itself.
+const WIDE_W: f32 = 220.0;
+
+/// The widest the compact pill's title grows beside notifications.
+const COMPACT_TITLE_MAX_W: f32 = 100.0;
 
 /// The least space between the compact pill's text and its bars.
 const COMPACT_TEXT_GAP: f32 = 6.0;
 
 /// Where the bars start in a compact pill `w` wide.
 fn compact_bars_x(w: f32) -> f32 {
-    w - COMPACT_EDGE_PAD - compact_bars_width()
+    w - COMPACT_PAD - compact_bars_width()
+}
+
+/// How wide the compact pill is for a track called `title`.
+fn compact_width(title: &str) -> f32 {
+    let art_size = COMPACT_H - COMPACT_PAD * 2.0;
+    let (title_w, _) = font_bold(11.0).measure_str(title, None);
+    COMPACT_PAD
+        + art_size
+        + COMPACT_ART_GAP
+        + title_w.min(COMPACT_TITLE_MAX_W)
+        + COMPACT_TEXT_GAP
+        + compact_bars_width()
+        + COMPACT_PAD
 }
 
 fn compact_bars_width() -> f32 {
@@ -775,6 +809,7 @@ impl MusicMonitor {
             levels: self.bars.levels(),
             elsewhere: self.elsewhere,
             pressed: None,
+            wide: false,
         })
     }
 }
@@ -1055,7 +1090,7 @@ mod tests {
 
     #[test]
     fn the_album_art_focuses_the_player() {
-        let (w, h) = MusicActivityRenderer::mode_size(IslandMode::Expanded);
+        let (w, h) = MusicActivityRenderer::mode_size(IslandMode::Expanded, "", false);
         assert_eq!(
             MusicActivityRenderer::hit_test_expanded(h / 2.0, h / 2.0, w, h),
             Some(MusicAction::FocusPlayer)

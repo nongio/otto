@@ -1234,6 +1234,10 @@ bar-power-balanced = Сбалансированный
 bar-power-performance = Производительность
 bar-power-settings = Настройки питания…
 bar-keyboard-settings = Настройки клавиатуры…
+bar-notifications-do-not-disturb = Не беспокоить
+bar-notifications-settings = Настройки уведомлений…
+bar-notifications-label = Уведомления
+bar-notifications-label-dnd = Уведомления, режим «Не беспокоить» включён
 bar-keyboard-layout-label = Раскладка клавиатуры: { $layout }
 bar-otto-menu = Otto
 bar-otto-update-available = Доступна новая версия…
@@ -2244,15 +2248,24 @@ polkit-unknown-program = Неизвестная программа
 
 ## Settings › Privacy: what apps were allowed, read from xdg-permission-store.
 
+settings-pane-notifications = Уведомления
+notifications-do-not-disturb = Не беспокоить
+notifications-do-not-disturb-detail = Новые уведомления сразу уходят в стопку и не открываются, кроме срочных
+notifications-show-in-top-bar = Показывать на верхней панели
+notifications-show-in-top-bar-detail = Колокольчик с меню, чтобы включать и выключать «Не беспокоить»
+notifications-group-apps = Приложения
+notifications-apps-none = Ни одно приложение ещё не отправляло уведомлений
+notifications-delivery-banners = Баннеры
+notifications-delivery-stack-only = Только стопка
+notifications-delivery-off = Выкл.
+
 privacy-applies-to-unsandboxed = относится ко всем приложениям вне песочницы
 privacy-app-unsandboxed = Приложения вне песочницы
 privacy-decision-allow = Разрешать
 privacy-decision-ask = Спрашивать
 privacy-decision-deny = Не разрешать
 privacy-forget = Забыть
-privacy-group-notifications = Уведомления
 privacy-group-screen = Доступ к экрану
-privacy-notifications-none = Ни одно приложение ещё не просило отправлять уведомления
 privacy-reading = Чтение…
 privacy-remembered-by = запомнено в { $desktop }
 privacy-remote-desktop = Управляет мышью и клавиатурой и видит экран
@@ -2664,6 +2677,10 @@ schema-topbar-show-network-label = Показывать состояние се�
 schema-topbar-show-network-description = Индикатор Wi-Fi и проводной сети на верхней панели, с меню для подключения к сети. Показывается там, где работает NetworkManager.
 schema-topbar-show-sound-label = Показывать звук
 schema-topbar-show-sound-description = Значок динамика на верхней панели, с меню громкости, выхода и входа и приложений, которые воспроизводят звук. Показывается там, где работает PipeWire.
+schema-topbar-show-notifications-label = Показывать уведомления
+schema-topbar-show-notifications-description = Колокольчик на верхней панели с меню для режима «Не беспокоить» и настроек уведомлений.
+schema-notifications-do-not-disturb-label = Не беспокоить
+schema-notifications-do-not-disturb-description = Новые уведомления уходят в стопку и не открываются, кроме срочных.
 
 ## otto-mixer: the PipeWire graph as a patchbay (Graph), and the sound
 ## server's rate and buffer size (Engine). A card is about 220 px wide; the

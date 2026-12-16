@@ -54,8 +54,8 @@ Every bubble is in one of three modes:
 
 | Mode | Looks like |
 |------|------------|
-| **Mini** | A 28px circle with the app icon. There is no count badge; the bubbles peeking out behind it are the count. |
-| **Compact** | A pill with the icon and that notification's own title. |
+| **Mini** | A 28px circle with the app icon. The front of an app's stack becomes a pill with the number of its notifications in white. |
+| **Compact** | A pill with the icon and that notification's own title, and an × that closes it. |
 | **Expanded** | The same bubble grown into a 300px card: icon, title, wrapped body, action buttons, elapsed time, and a `Close` zone on the right. |
 
 ### What it does on its own
@@ -93,6 +93,33 @@ ones interrupting. See [Accessibility](accessibility.md).
 A notification's timeout only stops it announcing itself — it settles into its
 deck rather than disappearing. An unread notification stays until you dismiss it
 or the sending application withdraws it.
+
+They also outlast a restart or a new session: whatever was still in the row comes
+back, quietly, in its stack. A notification brought back this way has lost its
+buttons, since the app that offered them may not be running any more; clicking it
+opens the app. They are kept in `~/.local/state/otto/notifications.json`.
+
+Notifications the sender marks transient, like a "Screenshot saved" toast, are
+the exception: they leave when their timeout runs out, and never badge the dock.
+
+```sh
+notify-send -h boolean:transient:true -t 5000 "Screenshot saved"
+```
+
+### Choosing what interrupts you
+
+**Settings ▸ Notifications** lists every app that has sent a notification, each
+set to one of:
+
+| Setting | What its notifications do |
+|---------|---------------------------|
+| **Banners** | Open expanded on arrival, then settle into the deck. The default. |
+| **Stack Only** | Arrive as a mini bubble in the deck, without opening. |
+| **Off** | Don't show at all. |
+
+**Do Not Disturb**, on the same page or in the [top bar](topbar.md)'s bell
+menu, makes every new notification arrive as **Stack Only**, except urgent
+ones. Bubbles, decks and dock badges work as usual either way.
 
 ### Dock badges
 
@@ -222,9 +249,7 @@ desktop's portal Access backend has to be running to render the consent dialog.
 
 ## Not yet supported
 
-- A notification history or "do not disturb" mode
-- Persisting notifications across restarts (the daemon advertises the
-  `persistence` capability, but does not implement it)
+- A notification history
 - Configuration file: position, sizes and timeouts are all compiled in
 - Multi-monitor: the island shows on the primary monitor only
 - Media player integration: nothing populates the island from MPRIS

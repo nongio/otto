@@ -18,7 +18,6 @@
 ## Non-Goals
 
 - Notification grouping or threading — each notification is an independent activity. The compositor stacks them in the dismissed stack.
-- Notification persistence across daemon restarts (defer to a later version).
 - Sound playback — the daemon may delegate to an audio service or ignore the `sound-file` hint for now.
 - Replacing the island protocol — this daemon is a regular Wayland client; it has no special compositor privileges beyond its permission grant.
 
@@ -121,7 +120,7 @@ drop_target = false
 - **Missing icon:** if `app_icon` is empty or not found in the icon theme, the daemon uses a generic notification icon.
 - **Markup sanitization:** the daemon strips unsupported HTML tags from `body`. Only `<b>`, `<i>`, `<u>`, and `<a>` are rendered.
 - **`replaces_id`:** when a notification is replaced, the daemon updates the existing activity's surface in-place (no new activity created). If the replaced notification is in the dismissed stack, it stays there with updated content.
-- **Daemon crash recovery:** if the daemon restarts, all previous activities are lost. The island clears the badge. Apps may re-send notifications on reconnect (app-side responsibility).
+- **Restarts:** notifications still in the row are kept in `$XDG_STATE_HOME/otto/notifications.json`, rewritten (atomically) whenever they change, newest `KEPT` (100) at most. On start the daemon puts them back before it takes the bus name: settled in their stacks with no banner, with their original age, and with fresh notification ids. Transient notifications and running tasks are not kept, and neither are actions or the default action, since the app that offered them may be gone; clicking a restored notification focuses its app. A damaged entry is skipped rather than losing the file.
 - **Multiple notification daemons:** only one process can own the `org.freedesktop.Notifications` D-Bus name. If another daemon is running, this one fails to start and logs an error.
 
 ## Rationale
@@ -135,6 +134,6 @@ drop_target = false
 
 1. **Inline reply:** should the daemon support an inline reply action? This would require a text input field in the notification surface. The D-Bus spec doesn't natively support this, but some daemons add a `inline-reply` hint.
 2. **Notification history:** should the daemon maintain a history beyond the island's dismissed stack? (e.g., a separate notification center panel)
-3. **Do Not Disturb:** should the daemon respect a DND mode (suppress banners, queue silently)? Where does DND state live — in the daemon config, in the compositor, or both?
+3. ~~**Do Not Disturb**~~ — resolved: the compositor's `notifications.do_not_disturb` setting, which the daemon follows over `org.otto.Settings`. While on, arrivals settle into their deck without opening, except critical ones. Per app, the permission store's `notifications` entry says `no` (dropped) or `no-banners` beside `yes` (never opens). Settings › Notifications and the top bar's bell write them.
 4. **Image hints:** D-Bus notifications can include `image-data` (raw pixels). Should the daemon render these inline in the surface?
 5. **Sounds:** should the daemon play notification sounds, or delegate to a separate audio service?

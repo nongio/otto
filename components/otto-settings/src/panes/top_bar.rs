@@ -62,6 +62,15 @@ pub fn build() -> Pane {
                 ],
             ),
             group(
+                otto_kit::t!("settings-pane-notifications"),
+                vec![Row::new(
+                    otto_kit::t!("notifications-show-in-top-bar"),
+                    Control::Toggle(false),
+                )
+                .detail(otto_kit::t!("notifications-show-in-top-bar-detail"))
+                .id("topbar.show_notifications")],
+            ),
+            group(
                 otto_kit::t!("settings-group-clock"),
                 vec![
                     Row::new(otto_kit::t!("settings-show-clock"), Control::Toggle(true))

@@ -444,6 +444,7 @@ pub fn panes() -> Vec<Pane> {
         panes::power::build(),
         panes::dock::build(),
         panes::top_bar::build(),
+        panes::notifications::build(),
         panes::tiling::build(),
         panes::search::build(),
         panes::agents::build(),
@@ -469,7 +470,7 @@ pub fn panes() -> Vec<Pane> {
 
 /// Where the Search pane sits in [`panes`], so `main.rs` can tell the pane
 /// when it is on screen without building every pane to find out.
-pub const SEARCH_PANE: usize = 9;
+pub const SEARCH_PANE: usize = 10;
 
 /// Where the Sound pane sits in [`panes`]: it reads the sound server only
 /// while it is on screen.
@@ -479,17 +480,21 @@ pub const SOUND_PANE: usize = 4;
 /// while it is on screen.
 pub const NETWORK_PANE: usize = 3;
 
+/// Where the Notifications pane sits in [`panes`]: it reads the permission
+/// store only while it is on screen.
+pub const NOTIFICATIONS_PANE: usize = 8;
+
 /// Where the Privacy pane sits in [`panes`]: it reads the permission store
 /// only while it is on screen.
-pub const PRIVACY_PANE: usize = 16;
+pub const PRIVACY_PANE: usize = 17;
 
 /// Where the Agents pane sits in [`panes`]: it watches its service only while
 /// it is on screen.
-pub const AGENTS_PANE: usize = 10;
+pub const AGENTS_PANE: usize = 11;
 
 /// Where the Dictation pane sits in [`panes`]: it watches its engines' units
 /// only while it is on screen.
-pub const DICTATION_PANE: usize = 12;
+pub const DICTATION_PANE: usize = 13;
 
 pub(crate) fn group(title: impl Into<Cow<'static, str>>, rows: Vec<Row>) -> Group {
     Group {
@@ -1059,8 +1064,14 @@ mod readout_tests {
 #[cfg(test)]
 mod pane_order_tests {
     use super::{
-        panes, AGENTS_PANE, DICTATION_PANE, NETWORK_PANE, PRIVACY_PANE, SEARCH_PANE, SOUND_PANE,
+        panes, AGENTS_PANE, DICTATION_PANE, NETWORK_PANE, NOTIFICATIONS_PANE, PRIVACY_PANE,
+        SEARCH_PANE, SOUND_PANE,
     };
+
+    #[test]
+    fn the_notifications_pane_sits_where_main_looks_for_it() {
+        assert_eq!(panes()[NOTIFICATIONS_PANE].icon, "notifications");
+    }
 
     #[test]
     fn the_dictation_pane_sits_where_main_looks_for_it() {

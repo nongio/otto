@@ -38,7 +38,7 @@ pub const PEEK_STEP: f32 = 8.0;
 pub const FAN_STEP: f32 = 20.0;
 /// Islands past this depth in a group pile up at the same offset, so a huge
 /// group can't grow the row without bound.
-pub const MAX_STACK: usize = 5;
+pub const MAX_STACK: usize = 3;
 
 /// Thickness of the ring a live activity wears around its icon.
 const RING_STROKE: f32 = 2.5;
@@ -84,6 +84,46 @@ pub fn pill_width(title: &str) -> f32 {
     .font();
     let (title_w, _) = font.measure_str(title, None);
     (text_x + title_w + pad).clamp(MINI_H, PILL_MAX_W)
+}
+
+/// The width of the close zone at the end of a notification's peek pill.
+pub const PILL_CLOSE_W: f32 = 22.0;
+
+/// The width of a notification's peek pill: its title, then the close zone.
+pub fn closable_pill_width(title: &str) -> f32 {
+    pill_width(title) + PILL_CLOSE_W
+}
+
+/// Draw a notification's peek pill `w` wide, with an × in its close zone.
+pub fn draw_closable_pill(
+    canvas: &Canvas,
+    icon: &str,
+    title: &str,
+    progress: Option<f64>,
+    w: f32,
+    h: f32,
+) {
+    draw_pill(
+        canvas,
+        icon,
+        title,
+        progress,
+        Color::WHITE,
+        w - PILL_CLOSE_W,
+        h,
+    );
+
+    let arm = 3.5;
+    let cx = w - PILL_CLOSE_W / 2.0 - 2.0;
+    let cy = h / 2.0;
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_style(otto_kit::skia::paint::Style::Stroke);
+    paint.set_stroke_width(1.5);
+    paint.set_stroke_cap(otto_kit::skia::paint::Cap::Round);
+    paint.set_color(Color::from_argb(170, 255, 255, 255));
+    canvas.draw_line((cx - arm, cy - arm), (cx + arm, cy + arm), &paint);
+    canvas.draw_line((cx - arm, cy + arm), (cx + arm, cy - arm), &paint);
 }
 
 /// The ring a live activity wears: the whole circle dim, the fraction done
@@ -157,8 +197,68 @@ pub fn draw_pill(
 // Drawing: mini circle
 // ---------------------------------------------------------------------------
 
-/// Mini: just this notification's icon in a circle. There is no count badge —
-/// how many bubbles are stacked behind is what conveys the count.
+/// Space between the icon's circle and the count, and after the count.
+const COUNT_GAP: f32 = 2.0;
+const COUNT_PAD_RIGHT: f32 = 10.0;
+
+/// The count a deck's front bubble reads. Past 99 it reads "99+".
+fn count_label(count: usize) -> String {
+    if count > 99 {
+        "99+".to_string()
+    } else {
+        count.to_string()
+    }
+}
+
+fn count_font() -> otto_kit::skia::Font {
+    TextStyle {
+        family: "Inter",
+        weight: 600,
+        size: 11.0,
+    }
+    .font()
+}
+
+/// Width of a deck's front bubble at rest: its icon's circle, then the count.
+pub fn count_pill_width(count: usize) -> f32 {
+    let (text_w, _) = count_font().measure_str(count_label(count), None);
+    MINI_H + COUNT_GAP + text_w + COUNT_PAD_RIGHT
+}
+
+/// The front of a deck at rest: the icon, as in a Mini bubble, with how many
+/// notifications the deck holds beside it in white. The bubble stretches into
+/// a pill to fit it — see [`count_pill_width`].
+pub fn draw_count_pill(canvas: &Canvas, icon: &str, progress: Option<f64>, count: usize, h: f32) {
+    draw_mini(canvas, icon, progress, h, h);
+    let mut text = Paint::default();
+    text.set_anti_alias(true);
+    text.set_color(Color::WHITE);
+    canvas.draw_str(
+        count_label(count),
+        (h + COUNT_GAP, h / 2.0 + 4.0),
+        &count_font(),
+        &text,
+    );
+}
+
+/// The pile the oldest groups fold into: "+N", the notifications inside.
+pub fn draw_folded(canvas: &Canvas, count: usize, w: f32, h: f32) {
+    let label = format!("+{count}");
+    let font = TextStyle {
+        family: "Inter",
+        weight: 600,
+        size: 11.0,
+    }
+    .font();
+    let (text_w, _) = font.measure_str(&label, None);
+    let mut text = Paint::default();
+    text.set_anti_alias(true);
+    text.set_color(Color::WHITE);
+    canvas.draw_str(&label, ((w - text_w) / 2.0, h / 2.0 + 4.0), &font, &text);
+}
+
+/// Mini: just this notification's icon in a circle. The front of a deck also
+/// shows its count — see [`draw_count_pill`].
 pub fn draw_mini(canvas: &Canvas, icon: &str, progress: Option<f64>, _w: f32, h: f32) {
     // The ring takes the circle's edge and the icon sits well inside it.
     let ring_radius = h / 2.0 - RING_STROKE / 2.0 - 1.0;

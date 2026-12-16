@@ -1211,6 +1211,10 @@ bar-power-balanced = Équilibré
 bar-power-performance = Performances
 bar-power-settings = Réglages d’énergie…
 bar-keyboard-settings = Réglages du clavier…
+bar-notifications-do-not-disturb = Ne pas déranger
+bar-notifications-settings = Réglages des notifications…
+bar-notifications-label = Notifications
+bar-notifications-label-dnd = Notifications, Ne pas déranger activé
 bar-keyboard-layout-label = Disposition du clavier : { $layout }
 bar-otto-menu = Otto
 bar-otto-update-available = Nouvelle version disponible…
@@ -2180,15 +2184,24 @@ polkit-unknown-program = Un programme inconnu
 
 ## Settings › Privacy: what apps were allowed, read from xdg-permission-store.
 
+settings-pane-notifications = Notifications
+notifications-do-not-disturb = Ne pas déranger
+notifications-do-not-disturb-detail = Les nouvelles notifications vont directement dans leur pile sans s’ouvrir, sauf si elles sont urgentes
+notifications-show-in-top-bar = Afficher dans la barre du haut
+notifications-show-in-top-bar-detail = Une cloche avec un menu pour activer ou couper Ne pas déranger
+notifications-group-apps = Apps
+notifications-apps-none = Aucune app n’a encore envoyé de notification
+notifications-delivery-banners = Bannières
+notifications-delivery-stack-only = Pile seulement
+notifications-delivery-off = Désactivées
+
 privacy-applies-to-unsandboxed = s’applique à toutes les apps hors bac à sable
 privacy-app-unsandboxed = Apps hors bac à sable
 privacy-decision-allow = Autoriser
 privacy-decision-ask = Demander
 privacy-decision-deny = Ne pas autoriser
 privacy-forget = Oublier
-privacy-group-notifications = Notifications
 privacy-group-screen = Partage d’écran
-privacy-notifications-none = Aucune app n’a encore demandé à envoyer des notifications
 privacy-reading = Lecture…
 privacy-remembered-by = mémorisé par { $desktop }
 privacy-remote-desktop = Contrôle votre souris et votre clavier et voit votre écran
@@ -2598,6 +2611,10 @@ schema-topbar-show-network-label = Afficher l’état du réseau
 schema-topbar-show-network-description = L’indicateur Wi-Fi et filaire de la barre supérieure, avec un menu pour rejoindre un réseau. Présent là où NetworkManager est lancé.
 schema-topbar-show-sound-label = Afficher le son
 schema-topbar-show-sound-description = Le haut-parleur de la barre supérieure, avec un menu pour le volume, la sortie et l’entrée, et les apps qui jouent du son. Présent là où PipeWire est lancé.
+schema-topbar-show-notifications-label = Afficher les notifications
+schema-topbar-show-notifications-description = Une cloche dans la barre supérieure, avec un menu pour Ne pas déranger et les réglages des notifications.
+schema-notifications-do-not-disturb-label = Ne pas déranger
+schema-notifications-do-not-disturb-description = Les nouvelles notifications vont dans leur pile sans s’ouvrir, sauf les urgentes.
 
 ## otto-mixer: the PipeWire graph as a patchbay (Graph), and the sound
 ## server's rate and buffer size (Engine). A card is about 220 px wide; the

@@ -185,10 +185,21 @@ args = []
 # outputs, the inputs and the apps playing (default true). It appears only
 # where PipeWire runs.
 # show_sound = true
+# Show the notifications bell, with a menu for Do Not Disturb (default false).
+# show_notifications = false
 # A chrono strftime format (https://docs.rs/chrono/latest/chrono/format/strftime/).
 # Empty (the default) uses clock_format from otto-bar.toml if set, otherwise
 # your language's own format.
 # clock_format = "%a %-d %b  %H:%M"
+
+# Notifications. otto-islands reads these from Otto and follows changes live.
+# Settings ▸ Notifications edits them, and the top bar's bell toggles
+# Do Not Disturb.
+#
+# [notifications]
+# New notifications settle into their stack without opening, except critical
+# ones (default false).
+# do_not_disturb = false
 
 # File search: the folders LocalSearch, the file indexer, looks in, and what it
 # leaves out. Otto pushes these to LocalSearch's own settings; a key left

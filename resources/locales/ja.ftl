@@ -1164,6 +1164,10 @@ bar-power-balanced = バランス
 bar-power-performance = パフォーマンス
 bar-power-settings = 電源設定…
 bar-keyboard-settings = キーボード設定…
+bar-notifications-do-not-disturb = おやすみモード
+bar-notifications-settings = 通知の設定…
+bar-notifications-label = 通知
+bar-notifications-label-dnd = 通知、おやすみモード オン
 bar-keyboard-layout-label = キーボードレイアウト: { $layout }
 bar-otto-menu = Otto
 bar-otto-update-available = 新しいバージョンがあります…
@@ -2147,15 +2151,24 @@ polkit-unknown-program = 不明なプログラム
 
 ## Settings › Privacy: what apps were allowed, read from xdg-permission-store.
 
+settings-pane-notifications = 通知
+notifications-do-not-disturb = おやすみモード
+notifications-do-not-disturb-detail = 新しい通知は開かずにそのままスタックに入ります（緊急のものを除く）
+notifications-show-in-top-bar = トップバーに表示
+notifications-show-in-top-bar-detail = おやすみモードをオン・オフできるメニュー付きのベル
+notifications-group-apps = アプリ
+notifications-apps-none = まだ通知を送ったアプリはありません
+notifications-delivery-banners = バナー
+notifications-delivery-stack-only = スタックのみ
+notifications-delivery-off = オフ
+
 privacy-applies-to-unsandboxed = サンドボックス外のすべてのアプリに適用
 privacy-app-unsandboxed = サンドボックス外のアプリ
 privacy-decision-allow = 許可
 privacy-decision-ask = 確認する
 privacy-decision-deny = 許可しない
 privacy-forget = 削除
-privacy-group-notifications = 通知
 privacy-group-screen = 画面共有
-privacy-notifications-none = 通知の送信を求めたアプリはまだありません
 privacy-reading = 読み込み中…
 privacy-remembered-by = { $desktop } が記憶
 privacy-remote-desktop = マウスとキーボードを操作し、画面を見る
@@ -2561,6 +2574,10 @@ schema-topbar-show-network-label = ネットワークの状況を表示
 schema-topbar-show-network-description = 上部バーの Wi-Fi と有線のインジケータ。ネットワークに接続するメニュー付き。NetworkManager が動作している場合に表示されます。
 schema-topbar-show-sound-label = サウンドを表示
 schema-topbar-show-sound-description = 上部バーのスピーカー。音量、出力と入力、再生中のアプリを扱うメニュー付き。PipeWire が動作している場合に表示されます。
+schema-topbar-show-notifications-label = 通知を表示
+schema-topbar-show-notifications-description = 上部バーのベル。おやすみモードと通知の設定を扱うメニュー付き。
+schema-notifications-do-not-disturb-label = おやすみモード
+schema-notifications-do-not-disturb-description = 新しい通知は開かずにスタックに入ります。緊急のものは除きます。
 
 ## otto-mixer: the PipeWire graph as a patchbay (Graph), and the sound
 ## server's rate and buffer size (Engine). A card is about 220 px wide; the

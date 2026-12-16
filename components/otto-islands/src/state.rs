@@ -13,6 +13,9 @@ pub struct IslandState {
     next_id: ActivityId,
     pub activities: Vec<Activity>,
     pub dirty: bool,
+    /// Settings › Notifications' Do Not Disturb: arrivals settle straight
+    /// into their stack instead of opening, except critical ones.
+    pub do_not_disturb: bool,
     next_dialog_id: DialogId,
     /// Pending Access-style dialogs, presented one at a time in arrival order.
     pub dialogs: Vec<DialogRequest>,
@@ -24,6 +27,7 @@ impl IslandState {
             next_id: 1,
             activities: Vec::new(),
             dirty: false,
+            do_not_disturb: false,
             next_dialog_id: 1,
             dialogs: Vec::new(),
         }
@@ -59,6 +63,7 @@ impl IslandState {
             live,
             quiet,
             created_at: Instant::now(),
+            posted_at: std::time::SystemTime::now(),
             expired: false,
             actions: Vec::new(),
             default_action: None,
@@ -66,6 +71,7 @@ impl IslandState {
             image_path: None,
             transient: false,
             resident: false,
+            banner: true,
             notification_id: None,
             source: ActivitySource::DBus,
         });
@@ -89,6 +95,7 @@ impl IslandState {
         image_path: Option<String>,
         transient: bool,
         resident: bool,
+        banner: bool,
         default_action: Option<String>,
     ) -> (ActivityId, u32) {
         // If replaces_id > 0, update existing notification
@@ -106,11 +113,13 @@ impl IslandState {
                 activity.category = category;
                 activity.image_path = image_path;
                 activity.default_action = default_action;
-                if timeout_ms > 0 {
-                    activity.timeout_ms = timeout_ms;
-                    activity.created_at = Instant::now();
-                    activity.expired = false;
-                }
+                activity.transient = transient;
+                activity.resident = resident;
+                activity.banner = banner;
+                activity.timeout_ms = timeout_ms;
+                activity.created_at = Instant::now();
+                activity.posted_at = std::time::SystemTime::now();
+                activity.expired = false;
                 self.dirty = true;
                 return (activity.id, replaces_id);
             }
@@ -131,6 +140,7 @@ impl IslandState {
             live: false,
             quiet: false,
             created_at: Instant::now(),
+            posted_at: std::time::SystemTime::now(),
             expired: false,
             actions,
             default_action,
@@ -138,11 +148,53 @@ impl IslandState {
             image_path,
             transient,
             resident,
+            banner,
             notification_id: Some(notification_id),
             source: ActivitySource::Notification,
         });
         self.dirty = true;
         (id, notification_id)
+    }
+
+    /// Put back the notifications a previous run kept, oldest first.
+    ///
+    /// They return as they were left, settled in their stacks: no banner, and
+    /// no actions, since the app that offered them may not be running. Each
+    /// gets a fresh notification id; the old ones meant nothing to anyone
+    /// once the daemon that issued them had gone.
+    pub fn restore(&mut self, saved: Vec<crate::saved::Saved>) {
+        let now = Instant::now();
+        for s in saved {
+            let age = s.posted_at.elapsed().unwrap_or_default();
+            let notification_id =
+                NEXT_NOTIFICATION_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let id = self.next_activity_id();
+            self.activities.push(Activity {
+                id,
+                app_id: s.app_id,
+                title: s.title,
+                body: s.body,
+                icon: s.icon,
+                progress: None,
+                timeout_ms: 0,
+                priority: s.priority,
+                live: false,
+                quiet: false,
+                created_at: now.checked_sub(age).unwrap_or(now),
+                posted_at: s.posted_at,
+                expired: false,
+                actions: Vec::new(),
+                default_action: None,
+                category: s.category,
+                image_path: s.image_path,
+                transient: false,
+                resident: false,
+                banner: false,
+                notification_id: Some(notification_id),
+                source: ActivitySource::Notification,
+            });
+        }
+        self.dirty = true;
     }
 
     /// Dismiss a notification by its org.freedesktop.Notifications ID.
@@ -209,10 +261,9 @@ impl IslandState {
         }
     }
 
-    /// Mark expired activities instead of removing them.
-    /// This triggers a refocus: the expired activity shrinks and the
-    /// previous one expands.
-    pub fn check_expired_refocus(&mut self) {
+    /// Retain ordinary expired activities, but remove temporary notifications.
+    /// Return notification IDs that need a closed signal with reason expired.
+    pub fn check_expired_refocus(&mut self) -> Vec<u32> {
         let now = Instant::now();
         for activity in &mut self.activities {
             // A running task ends when the app says it has ended, whatever
@@ -229,6 +280,20 @@ impl IslandState {
                 self.dirty = true;
             }
         }
+        let mut closed = Vec::new();
+        self.activities.retain(|activity| {
+            if activity.expired && activity.transient && !activity.live {
+                if let Some(id) = activity.notification_id {
+                    closed.push(id);
+                    return false;
+                }
+            }
+            true
+        });
+        if !closed.is_empty() {
+            self.dirty = true;
+        }
+        closed
     }
 
     // -----------------------------------------------------------------------
@@ -305,5 +370,72 @@ impl IslandState {
         } else {
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn notify(state: &mut IslandState, replaces: u32, transient: bool, timeout: u32) -> u32 {
+        state
+            .create_notification(
+                "test".into(),
+                replaces,
+                String::new(),
+                "Saved".into(),
+                String::new(),
+                Vec::new(),
+                Priority::Normal,
+                timeout,
+                None,
+                None,
+                transient,
+                false,
+                true,
+                None,
+            )
+            .1
+    }
+
+    #[test]
+    fn expiry_removes_only_temporary_notifications_and_signals_once() {
+        let mut state = IslandState::new();
+        let temporary = notify(&mut state, 0, true, 1);
+        let ordinary = notify(&mut state, 0, false, 1);
+        let persistent = notify(&mut state, 0, true, 0);
+        for activity in &mut state.activities {
+            activity.created_at = Instant::now() - Duration::from_secs(1);
+        }
+        state.dirty = false;
+        assert_eq!(state.check_expired_refocus(), vec![temporary]);
+        assert!(state.dirty);
+        assert_eq!(state.activities.len(), 2);
+        assert!(state
+            .activities
+            .iter()
+            .any(|a| a.notification_id == Some(ordinary) && a.expired));
+        assert!(state
+            .activities
+            .iter()
+            .any(|a| a.notification_id == Some(persistent) && !a.expired));
+        state.dirty = false;
+        assert!(state.check_expired_refocus().is_empty());
+        assert!(!state.dirty);
+    }
+
+    #[test]
+    fn replacement_refreshes_transience_and_can_cancel_expiry() {
+        let mut state = IslandState::new();
+        let id = notify(&mut state, 0, true, 1);
+        state.activities[0].created_at = Instant::now() - Duration::from_secs(1);
+        assert_eq!(notify(&mut state, id, false, 0), id);
+        assert!(!state.activities[0].transient);
+        assert_eq!(state.activities[0].timeout_ms, 0);
+        assert!(state.check_expired_refocus().is_empty());
+        assert_eq!(notify(&mut state, id, true, 1), id);
+        state.activities[0].created_at = Instant::now() - Duration::from_secs(1);
+        assert_eq!(state.check_expired_refocus(), vec![id]);
     }
 }

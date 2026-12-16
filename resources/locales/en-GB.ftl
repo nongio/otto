@@ -1448,6 +1448,16 @@ bar-power-performance = Performance
 bar-power-settings = Power Settings…
 bar-keyboard-settings = Keyboard Settings…
 
+## Top bar — notifications
+
+# The switch in the bell's menu. Ticked while it is on.
+bar-notifications-do-not-disturb = Do Not Disturb
+# Last entry in the bell's menu.
+bar-notifications-settings = Notification Settings…
+# What a screen reader calls the bell.
+bar-notifications-label = Notifications
+bar-notifications-label-dnd = Notifications, Do Not Disturb on
+
 ## Top bar — network
 
 # The Wi-Fi switch at the top of the network menu.
@@ -1651,6 +1661,10 @@ schema-topbar-show-network-label = Show network status
 schema-topbar-show-network-description = The Wi-Fi and wired indicator in the top bar, with a menu to join a network. Shown where NetworkManager runs.
 schema-topbar-show-sound-label = Show sound
 schema-topbar-show-sound-description = The speaker in the top bar, with a menu for the volume, the output and input, and the apps playing. Shown where PipeWire runs.
+schema-topbar-show-notifications-label = Show notifications
+schema-topbar-show-notifications-description = A bell in the top bar, with a menu for Do Not Disturb and notification settings.
+schema-notifications-do-not-disturb-label = Do Not Disturb
+schema-notifications-do-not-disturb-description = New notifications settle into their stack without opening, except critical ones.
 schema-topbar-clock-format-label = Clock format
 schema-topbar-clock-format-description = How the top bar writes the date and time, as a strftime format. Empty follows your language.
 schema-topbar-show-app-menu-label = Show application menus
@@ -2677,6 +2691,21 @@ authorize-path-in = { $name } (in { $dir })
 # In place of the program's name when the program that asked cannot be found.
 polkit-unknown-program = An unknown program
 
+## Settings › Notifications: Do Not Disturb, the top bar's bell, and what
+## each app's notifications do.
+
+settings-pane-notifications = Notifications
+notifications-do-not-disturb = Do Not Disturb
+notifications-do-not-disturb-detail = New notifications go straight into their stack without opening, unless they're urgent
+notifications-show-in-top-bar = Show in the top bar
+notifications-show-in-top-bar-detail = A bell with a menu to turn Do Not Disturb on and off
+notifications-group-apps = Apps
+notifications-apps-none = No app has sent a notification yet
+# What an app's notifications do, picked per app.
+notifications-delivery-banners = Banners
+notifications-delivery-stack-only = Stack Only
+notifications-delivery-off = Off
+
 ## Settings › Privacy: what apps were allowed, read from xdg-permission-store.
 
 privacy-applies-to-unsandboxed = applies to every app outside a sandbox
@@ -2685,9 +2714,7 @@ privacy-decision-allow = Allow
 privacy-decision-ask = Ask
 privacy-decision-deny = Don't Allow
 privacy-forget = Forget
-privacy-group-notifications = Notifications
 privacy-group-screen = Screen sharing
-privacy-notifications-none = No app has asked to send notifications yet
 privacy-reading = Reading…
 privacy-remembered-by = remembered by { $desktop }
 privacy-remote-desktop = Controls your mouse and keyboard and sees your screen

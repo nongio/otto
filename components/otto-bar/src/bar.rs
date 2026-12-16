@@ -29,6 +29,9 @@ pub struct RightLayout {
     pub sound_x: f32,
     /// Zero while the sound indicator is hidden.
     pub sound_width: f32,
+    pub notifications_x: f32,
+    /// Zero while the notifications bell is hidden.
+    pub notifications_width: f32,
     pub keyboard_x: f32,
     /// Zero while the keyboard layout indicator is hidden.
     pub keyboard_width: f32,
@@ -52,6 +55,9 @@ pub struct RightPanel {
     /// Whether the sound menu is open, which draws the pill behind the
     /// sound indicator.
     pub sound_active: bool,
+    /// Whether the notifications menu is open, which draws the pill behind
+    /// the bell.
+    pub notifications_active: bool,
     pub width: f32,
     pub height: f32,
 }
@@ -364,6 +370,7 @@ impl RightPanel {
             keyboard_active: false,
             network_active: false,
             sound_active: false,
+            notifications_active: false,
             width: RIGHT_WIDTH as f32,
             height: BAR_HEIGHT as f32,
         }
@@ -395,20 +402,23 @@ impl RightPanel {
         let battery_width = crate::battery::width();
         let network_width = crate::network::width();
         let sound_width = crate::sound::width();
+        let notifications_width = crate::notifications::width();
         let keyboard_width = crate::keyboard_layout::width();
         let tray_width = MenuBarRenderer::measure_width(&self.tray_menu_state, &self.tray_style);
 
-        let [_, battery_x, network_x, sound_x, keyboard_x, tray_x] = pack_right_to_left(
-            self.width - BAR_PADDING_H,
-            [
-                self.clock_text_width(),
-                battery_width,
-                network_width,
-                sound_width,
-                keyboard_width,
-                tray_width,
-            ],
-        );
+        let [_, battery_x, network_x, sound_x, notifications_x, keyboard_x, tray_x] =
+            pack_right_to_left(
+                self.width - BAR_PADDING_H,
+                [
+                    self.clock_text_width(),
+                    battery_width,
+                    network_width,
+                    sound_width,
+                    notifications_width,
+                    keyboard_width,
+                    tray_width,
+                ],
+            );
 
         RightLayout {
             battery_x,
@@ -417,6 +427,8 @@ impl RightPanel {
             network_width,
             sound_x,
             sound_width,
+            notifications_x,
+            notifications_width,
             keyboard_x,
             keyboard_width,
             tray_x,
@@ -461,6 +473,15 @@ impl RightPanel {
                 color,
                 self.sound_active,
             );
+        }
+
+        if layout.notifications_width > 0.0 {
+            let color = if self.notifications_active {
+                self.draw_pill(canvas, self.notifications_pill_rect())
+            } else {
+                theme.text_primary
+            };
+            crate::notifications::draw(canvas, layout.notifications_x, self.height, color);
         }
 
         if layout.keyboard_width > 0.0 {
@@ -510,6 +531,7 @@ impl RightPanel {
             crate::battery::width(),
             crate::network::width(),
             crate::sound::width(),
+            crate::notifications::width(),
             crate::keyboard_layout::width(),
             MenuBarRenderer::measure_width(&self.tray_menu_state, &self.tray_style),
         ]) + BAR_PADDING_H * 2.0;
@@ -627,6 +649,28 @@ impl RightPanel {
     /// from.
     pub fn sound_pill_rect(&self) -> Option<(f32, f32, f32, f32)> {
         self.sound_rect().map(pill_rect)
+    }
+
+    /// Whether `x` (in panel coords) is on the notifications bell.
+    pub fn notifications_at(&self, x: f32) -> bool {
+        let layout = self.layout();
+        slot_at(x, layout.notifications_x, layout.notifications_width)
+    }
+
+    /// The notifications bell's bounding box in surface-local coords.
+    pub fn notifications_rect(&self) -> Option<(f32, f32, f32, f32)> {
+        let layout = self.layout();
+        slot_rect(
+            layout.notifications_x,
+            layout.notifications_width,
+            self.height,
+        )
+    }
+
+    /// The pill an open notifications menu draws behind the bell, and hangs
+    /// from.
+    pub fn notifications_pill_rect(&self) -> Option<(f32, f32, f32, f32)> {
+        self.notifications_rect().map(pill_rect)
     }
 
     pub fn tray_item_at(&self, x: f32) -> Option<usize> {
