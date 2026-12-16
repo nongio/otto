@@ -80,6 +80,7 @@ pub fn is_applied_live(id: &str) -> bool {
             | "input.caps_lock_dictation"
             | "desk.enabled"
             | "canvas.width"
+            | "canvas.show_in_expose"
             | "desktop.widget"
             | "topbar.show_app_menu"
             | "topbar.show_clock"
@@ -425,6 +426,9 @@ pub fn apply_live<B: Backend + 'static>(state: &mut Otto<B>, id: &str) -> Result
             state.canvas_config_changed();
             Ok(())
         }
+        // Read when exposé opens (`canvas_enter_expose` and the overlay fade),
+        // so the next exposé follows it.
+        "canvas.show_in_expose" => Ok(()),
         // ewwii is a process the compositor owns too: the setting swaps the
         // window it shows, or starts or stops it.
         "desktop.widget" => {

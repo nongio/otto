@@ -2526,6 +2526,22 @@ impl Workspaces {
                 .map(|ows| ows.expose_layer.clone())
                 .collect();
 
+            // With the canvas out of exposé (`canvas.show_in_expose` off) it
+            // fades with the layer shell overlay. It shows over fullscreen
+            // windows too, so it otherwise rests fully opaque.
+            let canvas_in_expose = Config::with(|c| c.canvas.show_in_expose);
+            let canvas_planes: Vec<Layer> = self
+                .output_workspaces
+                .values()
+                .map(|ows| ows.canvas_plane.clone())
+                .collect();
+            if !canvas_in_expose {
+                let canvas_fade_opacity = (1.0_f32 - delta).clamp(0.0, 1.0);
+                for plane in &canvas_planes {
+                    plane.set_opacity(canvas_fade_opacity, transition.clone());
+                }
+            }
+
             // Collect all output workspaces_layers so the on_finish callback can restore them
             let all_workspaces_layers: Vec<Layer> = self
                 .output_workspaces
@@ -2682,6 +2698,13 @@ impl Workspaces {
                         } else {
                             // Fullscreen: keep layers hidden and transparent
                             layer_shell_top_ref.set_hidden(true);
+                        }
+
+                        for plane in &canvas_planes {
+                            plane.set_opacity(
+                                if show_all && !canvas_in_expose { 0.0_f32 } else { 1.0_f32 },
+                                None,
+                            );
                         }
 
                         show_all_ref.store(show_all, std::sync::atomic::Ordering::Relaxed);

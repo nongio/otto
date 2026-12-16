@@ -113,6 +113,15 @@ pub fn build() -> Pane {
             ),
             super::desk::group_rows(),
             group(
+                otto_kit::t!("settings-group-side-canvas"),
+                vec![Row::new(
+                    otto_kit::t!("settings-canvas-show-in-expose"),
+                    Control::Toggle(true),
+                )
+                .detail(otto_kit::t!("settings-canvas-show-in-expose-detail"))
+                .id("canvas.show_in_expose")],
+            ),
+            group(
                 otto_kit::t!("settings-group-pointer-and-icons"),
                 vec![
                     Row::new(

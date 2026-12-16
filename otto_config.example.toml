@@ -511,6 +511,7 @@ sound_enabled = true
 width = 400   # column width, 200 to 1200
 margin = 12   # space between the column and the edges of the usable area
 gap = 12      # space between two panels
+show_in_expose = true  # show the canvas in exposé; off fades it out
 
 [dock]
 size = 1.0  # Dock size multiplier (0.5 - 2.0, default: 1.0)

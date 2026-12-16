@@ -204,6 +204,11 @@ one swipe away and out of the way the rest of the time.
 
 ### Exposé
 
+- `canvas.show_in_expose` (default on) turns all of this off. Off, the canvas
+  is not part of exposé: it fades out with the layer-shell overlay as exposé
+  opens, takes no input while exposé is up, and fades back in when exposé
+  closes. The rest of this section describes the setting on.
+
 - While exposé is up and the canvas has at least one item, the canvas shows
   as a column at the right edge of the output it is on, or the one it would
   open on (under the pointer, else the primary output). Its right edge, width

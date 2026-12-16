@@ -1828,6 +1828,11 @@ pub struct CanvasConfig {
     pub margin: u32,
     /// Space between two items.
     pub gap: u32,
+    /// Make the canvas part of exposé: the column shows at the right of its
+    /// output and takes the pointer once exposé has settled. Off, the canvas
+    /// fades out with the rest of the overlay chrome and takes no input
+    /// until exposé closes.
+    pub show_in_expose: bool,
 }
 
 impl CanvasConfig {
@@ -1848,6 +1853,7 @@ impl Default for CanvasConfig {
             width: 400,
             margin: 12,
             gap: 12,
+            show_in_expose: true,
         }
     }
 }
