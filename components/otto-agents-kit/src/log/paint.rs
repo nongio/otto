@@ -273,6 +273,13 @@ impl LogPainter {
                         row += 1;
                     }
                 }
+                // Closed, a run of tool calls is a summary to open, not words
+                // to copy: only the open ones are selectable.
+                Kind::Steps {
+                    lines: words,
+                    expanded: false,
+                    ..
+                } => row += words.len(),
                 Kind::Steps { lines: words, .. } => {
                     let font = self.font(Style::Note);
                     let height = Style::Note.line_h();

@@ -40,6 +40,9 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
     Anchor, KeyboardInteractivity,
 };
 
+/// `BTN_RIGHT` from `linux/input-event-codes.h`.
+const BTN_RIGHT: u32 = 0x111;
+
 use otto_agents_kit::chat::{Ask, Terminal};
 use otto_agents_kit::dictation::{DictationKey, FieldDictation, Vocabulary};
 use otto_agents_kit::item::{rank, Item, Origin};
@@ -141,6 +144,8 @@ struct Launcher {
     /// The selection is the pointer's: it follows the row under the pointer
     /// as the list glides, with no event to say so. Cleared by the keyboard.
     follow_pointer: bool,
+    /// Whether the pointer is over the log, which is where Select All goes.
+    over_log: bool,
     /// The card is being dragged: where the pointer took hold of it, in the
     /// card's coordinates.
     dragging: Option<(f32, f32)>,
@@ -187,6 +192,8 @@ struct Launcher {
     /// The ask log, laid out for the card at [`LOG_W`], with what the pointer
     /// and the keys are doing to it.
     chat: ChatView,
+    /// The right-click menu of the log.
+    chat_menu: otto_agents_kit::log::menu::ChatMenu,
     /// The log keeps its end in view as it grows. Scrolling up stops that,
     /// and scrolling back to the end starts it again.
     log_following: bool,
@@ -353,6 +360,7 @@ impl Launcher {
             list_revision: 0,
             list_busy: false,
             follow_pointer: false,
+            over_log: false,
             dragging: None,
             card_placed: (0.0, 0.0),
             shift: false,
@@ -371,6 +379,7 @@ impl Launcher {
             dictation: FieldDictation::default(),
             ask,
             chat: ChatView::new(dark()),
+            chat_menu: otto_agents_kit::log::menu::ChatMenu::new(),
             log_following: true,
             log_pane: None,
             log_busy: false,
@@ -2007,6 +2016,15 @@ impl App for Launcher {
             return;
         }
 
+        // Cmd+A or Ctrl+A with the pointer over the log selects the log.
+        let select_all = (modifiers.logo || modifiers.ctrl)
+            && !modifiers.alt
+            && matches!(event.keysym, Keysym::a | Keysym::A);
+        if select_all && self.over_log && self.chat.select_all() {
+            self.dirty = true;
+            return;
+        }
+
         // In the list of sessions, Ctrl+Backspace or Cmd+Backspace removes the
         // highlighted session for good; Delete with the same modifier too.
         let delete_key = matches!(event.keysym, Keysym::BackSpace | Keysym::Delete)
@@ -2149,7 +2167,9 @@ impl App for Launcher {
         // This is also how a click outside the card closes the launcher now
         // that the card is the only thing it takes input over: the press lands
         // on the window or the dock icon under it, and the keyboard follows.
-        if self.engaged {
+        // The right-click menu takes the keyboard while it is up; that is
+        // not something else taking it.
+        if self.engaged && !self.chat_menu.is_open() {
             self.close();
         }
     }
@@ -2208,6 +2228,7 @@ impl App for Launcher {
                 // repaints nothing.
                 PointerEventKind::Motion { .. } if on_card => {
                     self.follow_pointer = true;
+                    self.over_log = self.log_point(x, y).is_some();
                     if let Some(list) = self.list.as_mut() {
                         list.pointer_motion(otto_kit::skia::Point::new(x, y));
                     }
@@ -2259,6 +2280,20 @@ impl App for Launcher {
                     }
                     if let Some(row) = self.list_row_at(x, y) {
                         self.selected = row;
+                    }
+                }
+                // A right press on the log opens its menu.
+                PointerEventKind::Press { button, serial, .. }
+                    if button == BTN_RIGHT && on_card && self.log_point(x, y).is_some() =>
+                {
+                    self.engaged = true;
+                    if let Some(layer) = self.surface.as_ref().map(|s| s.layer_surface()) {
+                        self.chat_menu.open(
+                            otto_agents_kit::log::menu::MenuParent::Layer(&layer),
+                            (screen_x, screen_y),
+                            serial,
+                            self.chat.selected_text().is_some(),
+                        );
                     }
                 }
                 PointerEventKind::Press { .. } => {
@@ -2442,6 +2477,18 @@ impl App for Launcher {
     }
 
     fn on_update(&mut self, _ctx: &AppContext) {
+        if let Some((pick, serial)) = self.chat_menu.take_picked() {
+            match pick {
+                otto_agents_kit::log::menu::ChatMenuPick::Copy => {
+                    self.chat.copy(serial);
+                }
+                otto_agents_kit::log::menu::ChatMenuPick::SelectAll => {
+                    if self.chat.select_all() {
+                        self.dirty = true;
+                    }
+                }
+            }
+        }
         if self
             .linger_until
             .is_some_and(|until| Instant::now() >= until)

@@ -298,8 +298,12 @@ across lines and through an answer's own formatting; a second press takes the
 word under it, a third the line. The selection is painted as the accent behind
 the words, faint enough to read through. Ctrl+C or Cmd+C copies it — before the
 same key means stop the turn, because a selection on screen says which was
-meant — and Ctrl+A with nothing typed selects the whole log. Escape puts the
-selection down before it closes the launcher. Copied text keeps the log's line
+meant — and Ctrl+A or Cmd+A with the pointer over the log selects the whole
+log. A right-click on the log opens a menu with Copy, which is dimmed with
+nothing selected, and Select All. A run of tool calls that is closed is a
+summary to open rather than words to copy, so a selection passes over it; once
+opened, its calls are selectable. Escape puts the selection down before it
+closes the launcher. Copied text keeps the log's line
 breaks, and the gaps a layout leaves inside a line, such as after a list's
 bullet, come out as spaces. The card is still moved by dragging the field or
 the log's background; its words are text now, not a handle.

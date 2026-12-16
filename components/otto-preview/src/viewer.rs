@@ -103,6 +103,9 @@ pub struct Viewer {
     pub stamp: Option<Stamp>,
     /// Whether the chat shows beside the document.
     pub chat_open: bool,
+    /// Whether the chat has text selected, for the Copy menu item. Kept up
+    /// to date by the window, which owns the chat.
+    pub chat_selection: bool,
     /// Whether the keyboard shortcuts sheet is over the window; see
     /// [`crate::shortcuts`].
     pub shortcuts_open: bool,
@@ -255,6 +258,7 @@ impl Viewer {
             thumbs: HashMap::new(),
             thumbs_pending: HashSet::new(),
             chat_open: false,
+            chat_selection: false,
             shortcuts_open: false,
             marks: Marks::default(),
             marking: false,

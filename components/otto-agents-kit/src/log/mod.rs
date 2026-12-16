@@ -7,6 +7,7 @@
 //! into the launcher's card and into a plain otto-kit window.
 
 mod layout;
+pub mod menu;
 pub mod paint;
 pub mod selection;
 pub mod view;

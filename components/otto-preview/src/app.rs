@@ -98,6 +98,7 @@ struct Doc {
     signature_menu: otto_kit::components::dropdown::DropdownMenu,
     /// The row picked from it, waiting for the loop.
     signature_picked: Rc<RefCell<Option<String>>>,
+    chat_menu: Rc<otto_agents_kit::log::menu::ChatMenu>,
     /// "Save changes?", built with the window for the same reason.
     confirm: crate::confirm::ConfirmPopup,
     /// The tips of the header's buttons and the markup strip's tools.
@@ -273,8 +274,17 @@ impl Doc {
         let pointed_chat = Rc::clone(&chat);
         let pointed_tip = Rc::clone(&tooltip);
         let handle = window.clone();
+        let chat_menu = Rc::new(otto_agents_kit::log::menu::ChatMenu::new());
+        let pointed_menu = Rc::clone(&chat_menu);
         window.on_pointer_event(move |events| {
-            handle_pointer(&pointed, &pointed_chat, &pointed_tip, &handle, events)
+            handle_pointer(
+                &pointed,
+                &pointed_chat,
+                &pointed_tip,
+                &handle,
+                &pointed_menu,
+                events,
+            )
         });
 
         // The compositor's close (the dock's, a shortcut's) closes this
@@ -301,6 +311,7 @@ impl Doc {
             chosen: Rc::new(std::cell::Cell::new(None)),
             signature_menu: otto_kit::components::dropdown::DropdownMenu::new(),
             signature_picked: Rc::new(RefCell::new(None)),
+            chat_menu,
             confirm: crate::confirm::ConfirmPopup::new(),
             tooltip,
             answered: Rc::new(std::cell::Cell::new(None)),
@@ -329,7 +340,11 @@ impl Doc {
                 }
             }
             commands::Command::Copy => {
-                if let Some(text) = viewer.selected_text() {
+                let chat_text = viewer
+                    .chat_open
+                    .then(|| self.chat.borrow().selected_text())
+                    .flatten();
+                if let Some(text) = chat_text.or_else(|| viewer.selected_text()) {
                     otto_kit::clipboard::set_text(&text, serial);
                 }
             }
@@ -357,6 +372,21 @@ impl Doc {
         self.redraw();
     }
 
+    /// Run what was picked from the chat's right-click menu.
+    fn follow_chat_menu(&self) {
+        use otto_agents_kit::log::menu::ChatMenuPick;
+        let Some((pick, serial)) = self.chat_menu.take_picked() else {
+            return;
+        };
+        match pick {
+            ChatMenuPick::Copy => self.run(commands::Command::Copy, serial),
+            ChatMenuPick::SelectAll => {
+                self.chat.borrow_mut().select_all();
+                self.redraw();
+            }
+        }
+    }
+
     /// Keep the menus saying what the window can do now, and run what was
     /// picked from them.
     fn follow_menu(&self) {
@@ -374,7 +404,11 @@ impl Doc {
                 self.run(command, AppContext::last_input_serial());
             }
         }
-        menu.set(commands::menus(&self.viewer.lock().unwrap()));
+        let chat_selection = self.chat.borrow().selected_text().is_some();
+        let mut viewer = self.viewer.lock().unwrap();
+        viewer.chat_selection = viewer.chat_open && chat_selection;
+        menu.set(commands::menus(&viewer));
+        drop(viewer);
         self.menu_at.set(Instant::now());
     }
 
@@ -822,12 +856,16 @@ fn dark() -> bool {
     otto_kit::color_scheme::current_color_scheme() == otto_kit::theme::ColorScheme::Dark
 }
 
+/// The evdev code of the secondary button.
+const BTN_RIGHT: u32 = 0x111;
+
 /// Everything the pointer does over the window.
 fn handle_pointer(
     viewer: &Mutex<Viewer>,
     chat: &RefCell<Chat>,
     tooltip: &Tooltip,
     window: &Window,
+    chat_menu: &otto_agents_kit::log::menu::ChatMenu,
     events: &[PointerEvent],
 ) {
     let mut redraw = false;
@@ -919,6 +957,21 @@ fn handle_pointer(
                 if v.shortcuts_open {
                     v.shortcuts_open = false;
                     redraw = true;
+                    continue;
+                }
+                if *button == BTN_RIGHT && in_chat {
+                    let text = chat.borrow().selected_text();
+                    if let Some(parent) = window
+                        .surface()
+                        .map(|surface| surface.xdg_window().xdg_surface().clone())
+                    {
+                        chat_menu.open(
+                            otto_agents_kit::log::menu::MenuParent::Window(&parent),
+                            (at.x, at.y),
+                            *serial,
+                            text.is_some(),
+                        );
+                    }
                     continue;
                 }
                 if *button != BTN_LEFT {
@@ -1531,6 +1584,36 @@ impl App for PreviewApp {
                 doc.redraw();
                 return;
             }
+            // Text selected in the chat is what Cmd+C copies, whoever has the
+            // keyboard, before the key means a copy in the document or a stop.
+            if (modifiers.ctrl || modifiers.logo)
+                && !modifiers.alt
+                && !modifiers.shift
+                && matches!(event.keysym, Keysym::c | Keysym::C)
+                && viewer.chat_open
+                && doc.chat.borrow().copy_selected(serial)
+            {
+                return;
+            }
+            // Select All with the pointer over the log selects the log, whoever
+            // has the keyboard.
+            if (modifiers.ctrl || modifiers.logo)
+                && !modifiers.alt
+                && !modifiers.shift
+                && matches!(event.keysym, Keysym::a | Keysym::A)
+                && viewer.chat_open
+            {
+                let over = viewer
+                    .pointer
+                    .zip(viewer.chat_rect())
+                    .is_some_and(|(at, panel)| doc.chat.borrow().over_log(panel, at));
+                if over {
+                    doc.chat.borrow_mut().select_all();
+                    drop(viewer);
+                    doc.redraw();
+                    return;
+                }
+            }
             // Text typed into the document, and the keys for what is
             // selected on it, before any of the window's own.
             if !in_chat && !viewer.shortcuts_open && viewer.edit_key(event, serial) {
@@ -1570,7 +1653,7 @@ impl App for PreviewApp {
                         doc.redraw();
                         return;
                     }
-                } else if modifiers.ctrl
+                } else if (modifiers.ctrl || modifiers.logo)
                     && matches!(event.keysym, Keysym::c | Keysym::C)
                     && chat.copy(serial)
                 {
@@ -1691,6 +1774,7 @@ impl App for PreviewApp {
         for doc in &self.docs {
             doc.update();
             doc.follow_menu();
+            doc.follow_chat_menu();
             {
                 let mut viewer = doc.viewer.lock().unwrap();
                 if viewer.edit_tick(delta) && std::mem::take(&mut viewer.dirty) {
