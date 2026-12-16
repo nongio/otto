@@ -7607,7 +7607,7 @@ checksum = "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/nongio/smithay?rev=9341e4d190db994690b4af91ac86f83b5597e9b2#9341e4d190db994690b4af91ac86f83b5597e9b2"
+source = "git+https://github.com/nongio/smithay?rev=3407a2cc3f1f4c15189fd19885410b40775a4ab8#3407a2cc3f1f4c15189fd19885410b40775a4ab8"
 dependencies = [
  "aliasable",
  "appendlist",
@@ -7692,7 +7692,7 @@ dependencies = [
 [[package]]
 name = "smithay-drm-extras"
 version = "0.1.0"
-source = "git+https://github.com/nongio/smithay?rev=9341e4d190db994690b4af91ac86f83b5597e9b2#9341e4d190db994690b4af91ac86f83b5597e9b2"
+source = "git+https://github.com/nongio/smithay?rev=3407a2cc3f1f4c15189fd19885410b40775a4ab8#3407a2cc3f1f4c15189fd19885410b40775a4ab8"
 dependencies = [
  "drm",
  "libdisplay-info",
