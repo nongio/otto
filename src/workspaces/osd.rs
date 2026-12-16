@@ -234,34 +234,43 @@ pub fn view_osd(state: &OsdViewState, _view: &View<OsdViewState>) -> LayerTree {
             );
         }
 
-        // Progress bar dimensions and position (centered at bottom)
-        // Calculate to occupy 80% of width with gap = 0.5 * rect_width
-        let rect_width = (w * 0.75) / (max_level as f32 + 0.5 * (max_level - 1) as f32);
-        let rect_gap = rect_width * 0.4;
-        let rect_height = rect_width * 0.9;
-        let bar_width = max_level as f32 * (rect_width + rect_gap) - rect_gap;
-        let bar_x = (w - bar_width) / 2.0;
-        let bar_y = icon_y + icon_size + h * 0.1;
+        // Level steps: a row of rounded segments spanning the card, inset
+        // from the sides by the same margin that sits below them. Filled
+        // steps use the icon colour, the rest the same colour faded, so the
+        // row reads at any output scale.
+        let inset = w * 0.12;
+        let seg_gap = w * 0.011;
+        let seg_height = w * 0.06;
+        let seg_radius = otto_kit::corners::radius(seg_gap);
+        let steps = max_level.max(1);
+        let seg_width = (w - 2.0 * inset - seg_gap * (steps - 1) as f32) / steps as f32;
+        let seg_y = icon_y + icon_size + h * 0.1;
 
-        let filled_squares = level as usize;
+        let mut on_paint = skia::Paint::new(text_color, None);
+        on_paint.set_anti_alias(true);
+        let mut off_paint = skia::Paint::new(
+            skia::Color4f::new(
+                text_color.r,
+                text_color.g,
+                text_color.b,
+                text_color.a * 0.25,
+            ),
+            None,
+        );
+        off_paint.set_anti_alias(true);
 
-        // Draw progress squares
-        for i in 0..max_level {
-            let x = bar_x + i as f32 * (rect_width + rect_gap);
-            let y = bar_y;
-
-            let mut paint = layers::skia::Paint::new(text_color, None);
-            paint.set_anti_alias(true);
-
-            if i < filled_squares {
-                paint.set_style(skia::PaintStyle::Fill);
+        for i in 0..steps {
+            let x = inset + i as f32 * (seg_width + seg_gap);
+            let rect = skia::Rect::from_xywh(x, seg_y, seg_width, seg_height);
+            let paint = if i < level as usize {
+                &on_paint
             } else {
-                paint.set_style(skia::PaintStyle::Stroke);
-                paint.set_stroke_width(1.0);
-            }
-
-            let rect = skia::Rect::from_xywh(x, y, rect_width, rect_height);
-            canvas.draw_rect(rect, &paint);
+                &off_paint
+            };
+            canvas.draw_rrect(
+                skia::RRect::new_rect_xy(rect, seg_radius, seg_radius),
+                paint,
+            );
         }
 
         skia::Rect::from_xywh(0.0, 0.0, w, h)

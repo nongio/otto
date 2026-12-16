@@ -18,8 +18,8 @@ use super::{
 /// The panel and its children are rebuilt declaratively; the `View` engine
 /// diffs the tree and only applies changed properties, so this is efficient.
 pub fn render_appswitcher(state: &AppSwitcherModel, view: &View<AppSwitcherModel>) -> LayerTree {
-    let (w, h, available_icon_size, icon_padding, gap, _, _) = layout_metrics(state);
-    let slot_size = available_icon_size + icon_padding * 2.0;
+    let layout = layout_metrics(state);
+    let slot_size = layout.slot_px;
     // The switcher mirrors the same untinted icon sources the dock does, so it
     // has to re-apply the dock's tint to keep a themed desktop consistent —
     // unless the user opted the switcher out. The colour and strength still
@@ -47,7 +47,7 @@ pub fn render_appswitcher(state: &AppSwitcherModel, view: &View<AppSwitcherModel
             let identifier = app.identifier.clone();
             let view_ref = view.clone();
             let scale = if BASE_ICON_SIZE > 0.0 {
-                (slot_size * 0.8) / BASE_ICON_SIZE
+                layout.icon_box_px / BASE_ICON_SIZE
             } else {
                 1.0
             };
@@ -102,10 +102,12 @@ pub fn render_appswitcher(state: &AppSwitcherModel, view: &View<AppSwitcherModel
             display: taffy::Display::Flex,
             justify_content: Some(taffy::JustifyContent::Center),
             align_items: Some(taffy::AlignItems::Center),
-            gap: taffy::Size::<taffy::LengthPercentage>::from_length(gap),
+            gap: taffy::Size::<taffy::LengthPercentage>::from_length(layout.gap_px),
+            // The icon row only: the label band below it is drawn by the
+            // panel's overlay.
             size: taffy::Size {
-                width: taffy::Dimension::Length(w),
-                height: taffy::Dimension::Length(h),
+                width: taffy::Dimension::Length(layout.width_px),
+                height: taffy::Dimension::Length(slot_size + 2.0 * layout.padding_px),
             },
             ..Default::default()
         })
@@ -124,7 +126,8 @@ pub fn render_appswitcher_panel(
     state: &AppSwitcherModel,
     view: &View<AppSwitcherModel>,
 ) -> LayerTree {
-    let (w, h, _, _, _, _, _) = layout_metrics(state);
+    let layout = layout_metrics(state);
+    let (w, h) = (layout.width_px, layout.height_px);
     let overlay = draw_appswitcher_overlay(state);
     let apps_tree = render_appswitcher(state, view);
 
@@ -138,13 +141,13 @@ pub fn render_appswitcher_panel(
             Some(layers::engine::animation::Transition::spring(0.4, 0.0)),
         ))
         .border_corner_radius((
-            BorderRadius::new_single(otto_kit::corners::radius(h / 8.0)),
+            BorderRadius::new_single(otto_kit::corners::radius(layout.panel_radius_px)),
             None,
         ))
         .layout_style(taffy::Style {
             display: taffy::Display::Flex,
             justify_content: Some(taffy::JustifyContent::Center),
-            align_items: Some(taffy::AlignItems::Center),
+            align_items: Some(taffy::AlignItems::FlexStart),
             ..Default::default()
         })
         .content(Some(overlay))
