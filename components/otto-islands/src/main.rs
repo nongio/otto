@@ -745,7 +745,7 @@ impl IslandApp {
                     _ if island.is_music() => music::MusicActivityRenderer::mode_size(
                         island.mode,
                         &title_of(island),
-                        self.music_has_the_row(),
+                        self.music_is_wide(),
                     ),
                     _ if island.is_dictation() => {
                         DictationMonitor::mode_size(island.mode, &title_of(island), &island.body)
@@ -795,6 +795,19 @@ impl IslandApp {
                     // in place, so a huge group can't stretch the row.
                     x += (w - overlap).max(0.0);
                 }
+            }
+
+            // Music widened by the pointer grows to the right over the end
+            // of the row, which keeps the width it has at rest: nothing else
+            // moves under the pointer.
+            let lead = &self.islands[members[0]];
+            if lead.is_music() && self.music_is_wide() && !self.music_has_the_row() {
+                let title = title_of(lead);
+                let rest =
+                    music::MusicActivityRenderer::mode_size(IslandMode::Compact, &title, false).0;
+                let wide =
+                    music::MusicActivityRenderer::mode_size(IslandMode::Compact, &title, true).0;
+                group_w -= (wide - rest).max(0.0);
             }
 
             group_widths.push(group_w);
@@ -1984,13 +1997,23 @@ impl IslandApp {
             .music_pressed
             .filter(|(_, at)| at.elapsed().as_millis() < PRESS_FEEDBACK_MS)
             .map(|(action, _)| action);
-        mr.wide = self.music_has_the_row();
+        mr.wide = self.music_is_wide();
         Some(mr)
     }
 
     /// Whether no notification is in the row, so the music pill can be wide.
     fn music_has_the_row(&self) -> bool {
         self.islands.iter().all(|i| i.is_running())
+    }
+
+    /// Whether the music pill is the wide one: alone in the row, or pointed at.
+    fn music_is_wide(&self) -> bool {
+        self.music_has_the_row()
+            || self.islands.iter().any(|i| {
+                i.is_music()
+                    && i.mode == IslandMode::Compact
+                    && self.hovered_island == Some(i.activity_id)
+            })
     }
 
     /// Whether a track is playing and its island is on screen.
