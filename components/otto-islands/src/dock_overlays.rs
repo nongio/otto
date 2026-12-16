@@ -220,6 +220,7 @@ mod tests {
             live: false,
             quiet: false,
             created_at: Instant::now(),
+            posted_at: std::time::SystemTime::now(),
             expired: false,
             actions: Vec::new(),
             default_action: None,

@@ -63,6 +63,7 @@ impl IslandState {
             live,
             quiet,
             created_at: Instant::now(),
+            posted_at: std::time::SystemTime::now(),
             expired: false,
             actions: Vec::new(),
             default_action: None,
@@ -117,6 +118,7 @@ impl IslandState {
                 activity.banner = banner;
                 activity.timeout_ms = timeout_ms;
                 activity.created_at = Instant::now();
+                activity.posted_at = std::time::SystemTime::now();
                 activity.expired = false;
                 self.dirty = true;
                 return (activity.id, replaces_id);
@@ -138,6 +140,7 @@ impl IslandState {
             live: false,
             quiet: false,
             created_at: Instant::now(),
+            posted_at: std::time::SystemTime::now(),
             expired: false,
             actions,
             default_action,
@@ -151,6 +154,47 @@ impl IslandState {
         });
         self.dirty = true;
         (id, notification_id)
+    }
+
+    /// Put back the notifications a previous run kept, oldest first.
+    ///
+    /// They return as they were left, settled in their stacks: no banner, and
+    /// no actions, since the app that offered them may not be running. Each
+    /// gets a fresh notification id; the old ones meant nothing to anyone
+    /// once the daemon that issued them had gone.
+    pub fn restore(&mut self, saved: Vec<crate::saved::Saved>) {
+        let now = Instant::now();
+        for s in saved {
+            let age = s.posted_at.elapsed().unwrap_or_default();
+            let notification_id =
+                NEXT_NOTIFICATION_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let id = self.next_activity_id();
+            self.activities.push(Activity {
+                id,
+                app_id: s.app_id,
+                title: s.title,
+                body: s.body,
+                icon: s.icon,
+                progress: None,
+                timeout_ms: 0,
+                priority: s.priority,
+                live: false,
+                quiet: false,
+                created_at: now.checked_sub(age).unwrap_or(now),
+                posted_at: s.posted_at,
+                expired: false,
+                actions: Vec::new(),
+                default_action: None,
+                category: s.category,
+                image_path: s.image_path,
+                transient: false,
+                resident: false,
+                banner: false,
+                notification_id: Some(notification_id),
+                source: ActivitySource::Notification,
+            });
+        }
+        self.dirty = true;
     }
 
     /// Dismiss a notification by its org.freedesktop.Notifications ID.

@@ -18,7 +18,6 @@
 ## Non-Goals
 
 - Notification grouping or threading — each notification is an independent activity. The compositor stacks them in the dismissed stack.
-- Notification persistence across daemon restarts (defer to a later version).
 - Sound playback — the daemon may delegate to an audio service or ignore the `sound-file` hint for now.
 - Replacing the island protocol — this daemon is a regular Wayland client; it has no special compositor privileges beyond its permission grant.
 
@@ -121,7 +120,7 @@ drop_target = false
 - **Missing icon:** if `app_icon` is empty or not found in the icon theme, the daemon uses a generic notification icon.
 - **Markup sanitization:** the daemon strips unsupported HTML tags from `body`. Only `<b>`, `<i>`, `<u>`, and `<a>` are rendered.
 - **`replaces_id`:** when a notification is replaced, the daemon updates the existing activity's surface in-place (no new activity created). If the replaced notification is in the dismissed stack, it stays there with updated content.
-- **Daemon crash recovery:** if the daemon restarts, all previous activities are lost. The island clears the badge. Apps may re-send notifications on reconnect (app-side responsibility).
+- **Restarts:** notifications still in the row are kept in `$XDG_STATE_HOME/otto/notifications.json`, rewritten (atomically) whenever they change, newest `KEPT` (100) at most. On start the daemon puts them back before it takes the bus name: settled in their stacks with no banner, with their original age, and with fresh notification ids. Transient notifications and running tasks are not kept, and neither are actions or the default action, since the app that offered them may be gone; clicking a restored notification focuses its app. A damaged entry is skipped rather than losing the file.
 - **Multiple notification daemons:** only one process can own the `org.freedesktop.Notifications` D-Bus name. If another daemon is running, this one fails to start and logs an error.
 
 ## Rationale

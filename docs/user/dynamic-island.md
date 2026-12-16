@@ -94,6 +94,11 @@ A notification's timeout only stops it announcing itself — it settles into its
 deck rather than disappearing. An unread notification stays until you dismiss it
 or the sending application withdraws it.
 
+They also outlast a restart or a new session: whatever was still in the row comes
+back, quietly, in its stack. A notification brought back this way has lost its
+buttons, since the app that offered them may not be running any more; clicking it
+opens the app. They are kept in `~/.local/state/otto/notifications.json`.
+
 Notifications the sender marks transient, like a "Screenshot saved" toast, are
 the exception: they leave when their timeout runs out, and never badge the dock.
 
@@ -245,8 +250,6 @@ desktop's portal Access backend has to be running to render the consent dialog.
 ## Not yet supported
 
 - A notification history
-- Persisting notifications across restarts (the daemon advertises the
-  `persistence` capability, but does not implement it)
 - Configuration file: position, sizes and timeouts are all compiled in
 - Multi-monitor: the island shows on the primary monitor only
 - Media player integration: nothing populates the island from MPRIS

@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 pub type ActivityId = u64;
 
@@ -69,6 +69,9 @@ pub struct Activity {
     /// watched.
     pub quiet: bool,
     pub created_at: Instant,
+    /// When it was posted, by the wall clock: what survives a restart, where
+    /// `created_at` does not.
+    pub posted_at: SystemTime,
     pub expired: bool,
     pub actions: Vec<NotificationAction>,
     pub default_action: Option<String>,

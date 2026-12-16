@@ -11,6 +11,7 @@ mod music;
 mod notification_permission;
 mod notifications;
 mod renderer;
+mod saved;
 mod shell_windows;
 mod state;
 
@@ -327,6 +328,8 @@ struct IslandApp {
     dialog_circle_x: f32,
     /// Unread-notification counts published onto the dock icons.
     dock_overlays: DockOverlays,
+    /// Writes the notifications down as they change, for the next run.
+    saved: saved::Store,
     /// MPRIS playback and the audio level behind the music island.
     music_monitor: MusicMonitor,
     /// otto-stt, behind the Dictation island.
@@ -340,7 +343,12 @@ struct IslandApp {
 }
 
 impl IslandApp {
-    fn new(state: SharedState, music_monitor: MusicMonitor, dictation: DictationMonitor) -> Self {
+    fn new(
+        state: SharedState,
+        saved: saved::Store,
+        music_monitor: MusicMonitor,
+        dictation: DictationMonitor,
+    ) -> Self {
         Self {
             state,
             layer_surface: None,
@@ -366,6 +374,7 @@ impl IslandApp {
             shift_held: false,
             dialog_circle_x: LAYER_W as f32 / 2.0,
             dock_overlays: DockOverlays::new(),
+            saved,
             music_monitor,
             dictation,
             music_pressed: None,
@@ -2361,6 +2370,9 @@ impl App for IslandApp {
 
         let dirty = state.dirty;
         if dirty {
+            self.saved.save(&state.activities);
+        }
+        if dirty {
             state.dirty = false;
         }
         drop(state);
@@ -2746,7 +2758,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // the catalogue is chosen once, for the life of the process.
     otto_kit::i18n::init_from_desktop();
 
-    let state: SharedState = Arc::new(Mutex::new(IslandState::new()));
+    // What was still in the row when the last run ended comes back first,
+    // before any app can post.
+    let kept = saved::load();
+    let saved_store = saved::Store::new(&kept);
+    let mut island_state = IslandState::new();
+    if !kept.is_empty() {
+        tracing::info!(count = kept.len(), "restoring kept notifications");
+        island_state.restore(kept);
+    }
+    let state: SharedState = Arc::new(Mutex::new(island_state));
 
     // Spawn org.otto.Island1 + org.otto.Dialog1 D-Bus services
     let dbus_state = state.clone();
@@ -2838,7 +2859,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         audio_route::AudioStreams::start(),
     );
 
-    let app = IslandApp::new(state, music_monitor, DictationMonitor::start());
+    let app = IslandApp::new(state, saved_store, music_monitor, DictationMonitor::start());
     AppRunner::new(app).run()?;
 
     Ok(())
