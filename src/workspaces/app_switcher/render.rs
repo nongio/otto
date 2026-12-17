@@ -48,6 +48,8 @@ pub struct SwitcherLayout {
     pub label_baseline_px: f32,
     /// Closest the app name may come to either side of the panel.
     pub label_margin_px: f32,
+    /// Width of the panel's lit edge.
+    pub hairline_px: f32,
 }
 
 /// Computes the panel geometry for the apps in `state`.
@@ -113,6 +115,7 @@ pub fn layout_metrics(state: &AppSwitcherModel) -> SwitcherLayout {
         font_size_px,
         label_baseline_px: label_top_px + font_size_px,
         label_margin_px,
+        hairline_px: otto_kit::theme::Theme::HAIRLINE_WIDTH * draw_scale,
     }
 }
 
@@ -172,7 +175,19 @@ pub fn draw_appswitcher_overlay(state: &AppSwitcherModel) -> ContentDrawFunction
             canvas.draw_str(&app_name, (text_x, text_y), &font, &text_paint);
         }
 
-        layers::skia::Rect::from_xywh(0.0, 0.0, w, h)
+        // The lit edge menus and windows wear: on a backdrop the frost
+        // happens to match, it is what tells the panel apart.
+        let rect = layers::skia::Rect::from_wh(w, h);
+        otto_kit::components::control_edge::draw(
+            canvas,
+            rect,
+            otto_kit::corners::radius(layout.panel_radius_px),
+            layout.hairline_px,
+            1.0,
+            &crate::theme::kit_theme(),
+        );
+
+        rect
     };
     draw.into()
 }
