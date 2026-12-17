@@ -4279,7 +4279,7 @@ dependencies = [
 [[package]]
 name = "laye-rs"
 version = "1.19.2"
-source = "git+https://github.com/nongio/layers?branch=fix%2Ffrost-light-backdrop#47982770cb7c4242eb1ff1fda9ed3bce37db83ba"
+source = "git+https://github.com/nongio/layers?branch=fix%2Ffrost-light-backdrop#511b18302ddb378b1900645201d4e4a081ed9c01"
 dependencies = [
  "bezier_easing",
  "bitflags 1.3.2",
@@ -4313,7 +4313,7 @@ dependencies = [
 [[package]]
 name = "layers-debug-server"
 version = "0.3.0"
-source = "git+https://github.com/nongio/layers?branch=fix%2Ffrost-light-backdrop#47982770cb7c4242eb1ff1fda9ed3bce37db83ba"
+source = "git+https://github.com/nongio/layers?branch=fix%2Ffrost-light-backdrop#511b18302ddb378b1900645201d4e4a081ed9c01"
 dependencies = [
  "futures",
  "serde",
