@@ -52,6 +52,9 @@ pub struct SwitcherLayout {
     pub hairline_px: f32,
 }
 
+/// Strength of the panel's lit edge, against the kit's full one.
+const EDGE_OPACITY: f32 = 0.4;
+
 /// Computes the panel geometry for the apps in `state`.
 pub fn layout_metrics(state: &AppSwitcherModel) -> SwitcherLayout {
     // Scale of the output the panel is on; falls back to the configured
@@ -175,15 +178,15 @@ pub fn draw_appswitcher_overlay(state: &AppSwitcherModel) -> ContentDrawFunction
             canvas.draw_str(&app_name, (text_x, text_y), &font, &text_paint);
         }
 
-        // The lit edge menus and windows wear: on a backdrop the frost
-        // happens to match, it is what tells the panel apart.
+        // The lit edge menus and windows wear, softer: on a backdrop the
+        // frost happens to match, it is what tells the panel apart.
         let rect = layers::skia::Rect::from_wh(w, h);
         otto_kit::components::control_edge::draw(
             canvas,
             rect,
             otto_kit::corners::radius(layout.panel_radius_px),
             layout.hairline_px,
-            1.0,
+            EDGE_OPACITY,
             &crate::theme::kit_theme(),
         );
 
