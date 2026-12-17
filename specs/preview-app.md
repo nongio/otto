@@ -228,6 +228,10 @@ Underneath it is still `otto-preview` (the program, its app id and the
   the window beside it again.
 - Return sends. Up and Down pick an answer while one is waited for; Return
   or a click gives it. Ctrl+C stops a running turn, or copies the selection.
+  Cmd+C or Ctrl+C copies what the chat has selected, whoever has the keyboard,
+  and Cmd+A or Ctrl+A with the pointer over the log selects the whole log. A
+  right-click on the log opens Copy and Select All, and Edit > Copy takes the
+  chat's selection too.
 - A press in the panel gives it the keyboard; a press on the document, or
   Escape in the field, gives the keyboard back to the document. Ctrl+C with
   text selected in the log copies it, wherever the keyboard is.

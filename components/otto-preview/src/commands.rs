@@ -267,7 +267,7 @@ impl Command {
     /// Whether it can run on `viewer` now.
     fn enabled(self, viewer: &Viewer) -> bool {
         match self {
-            Self::Copy => viewer.has_selection(),
+            Self::Copy => viewer.has_selection() || viewer.chat_selection,
             Self::DeleteMark => !viewer.marks.pending().is_empty(),
             Self::DeleteSelection => viewer
                 .editing

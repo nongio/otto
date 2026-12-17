@@ -588,6 +588,46 @@ impl Chat {
         moved
     }
 
+    /// What is selected in the field while it has the focus, else in the log:
+    /// what Copy takes from the chat.
+    pub fn selected_text(&self) -> Option<String> {
+        if self.focused {
+            if let Some(text) = self.field.state.selected_text() {
+                return Some(text.to_string());
+            }
+        }
+        self.view.selected_text()
+    }
+
+    /// Copy what the chat has selected, the field's text first. Says whether
+    /// there was any.
+    pub fn copy_selected(&self, serial: u32) -> bool {
+        match self.selected_text() {
+            Some(text) => {
+                otto_agents_kit::keys::copy_to_clipboard(&text, serial);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Put down what is selected in the log.
+    pub fn clear_selection(&mut self) -> bool {
+        self.view.set_selection(None)
+    }
+
+    /// Whether `at` is over the log, in a chat panel of `panel`.
+    pub fn over_log(&self, panel: Rect, at: Point) -> bool {
+        Layout::new(panel, self.answers().len(), self.noting())
+            .log
+            .contains(at)
+    }
+
+    /// Select the whole log, ready to be copied.
+    pub fn select_all(&mut self) {
+        self.view.select_all();
+    }
+
     /// Copy the log's selection, for Ctrl+C with the document focused.
     pub fn copy(&self, serial: u32) -> bool {
         self.view.copy(serial)
