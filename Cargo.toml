@@ -56,7 +56,7 @@ laye-rs.workspace = true
 [dependencies.smithay-drm-extras]
 # fork: upstream master + dmabuf-scanout + xwm focus + the Vulkan device layer
 git = "https://github.com/nongio/smithay"
-rev = "9341e4d190db994690b4af91ac86f83b5597e9b2" # feat/vulkan-device; keep in step with smithay below
+rev = "3407a2cc3f1f4c15189fd19885410b40775a4ab8" # feat/vulkan-device; keep in step with smithay below
 # local development: path = "../smithay-latest/smithay-drm-extras"
 optional = true
 
@@ -275,7 +275,7 @@ smithay-client-toolkit = { version = "0.21", default-features = false }
 # Fork: upstream master + dmabuf-scanout + xwm focus + the Vulkan device layer.
 # Local development: smithay = { path = "../smithay-latest", default-features = false }
 # Pinned by rev (from branch feat/vulkan-device) so `cargo update` cannot move it.
-smithay = { git = "https://github.com/nongio/smithay", rev = "9341e4d190db994690b4af91ac86f83b5597e9b2", default-features = false }
+smithay = { git = "https://github.com/nongio/smithay", rev = "3407a2cc3f1f4c15189fd19885410b40775a4ab8", default-features = false }
 strsim = "0.10"
 taffy = "0.5"
 tempfile = "3.13"
