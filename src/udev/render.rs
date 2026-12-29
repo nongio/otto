@@ -128,20 +128,30 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             // `mode.refresh` is in millihertz.
             surface.frame_period_us = 1_000_000_000f32 / mode.refresh as f32;
         }
+        let flipped_at = metadata.as_ref().and_then(|metadata| match metadata.time {
+            smithay::backend::drm::DrmEventTime::Monotonic(tp) => Some(tp),
+            smithay::backend::drm::DrmEventTime::Realtime(_) => None,
+        });
+        crate::render_phase_stats::record_flip(
+            surface
+                .frame_due
+                .take()
+                .zip(flipped_at)
+                .map(|(due, flipped)| {
+                    super::schedule::missed_refreshes(due, flipped, surface.frame_period_us)
+                })
+                .unwrap_or(0),
+        );
         let schedule_render =
             match surface.compositor.frame_submitted() {
                 Ok(user_data) => {
                     if let Some(mut feedback) = user_data.flatten() {
-                        let tp = metadata.as_ref().and_then(|metadata| match metadata.time {
-                            smithay::backend::drm::DrmEventTime::Monotonic(tp) => Some(tp),
-                            smithay::backend::drm::DrmEventTime::Realtime(_) => None,
-                        });
                         let seq = metadata
                             .as_ref()
                             .map(|metadata| metadata.sequence)
                             .unwrap_or(0);
 
-                        let (clock, flags) = if let Some(tp) = tp {
+                        let (clock, flags) = if let Some(tp) = flipped_at {
                             (
                                 tp.into(),
                                 wp_presentation_feedback::Kind::Vsync
@@ -332,6 +342,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 return;
             }
             surface.frame_scheduled = true;
+            surface.frame_due = flipped_at;
 
             // ── Frame-pipeline Phase 2: schedule the draw at the deadline ─────
             //
@@ -1064,7 +1075,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 .load(std::sync::atomic::Ordering::Relaxed),
         );
 
-        crate::render_phase_stats::log_if_due();
+        crate::render_phase_stats::log_if_due(|| self.scene_element.scene_counts());
         let captured_ids = crate::screenshare::screencast_window_ids(
             &self.screenshare_sessions,
             &self.workspaces,
@@ -1918,6 +1929,8 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                     surface.avg_render_time_us * 0.9 + render_time_us * 0.1;
                 if was_rendered {
                     surface.has_rendered_once = true;
+                } else {
+                    surface.frame_due = None;
                 }
                 if result.is_ok() {
                     surface.rendered_damage_gen = frame_gen;

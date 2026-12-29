@@ -199,7 +199,7 @@ cargo run --features dev -- --winit
 | `debug-kms` | Extra KMS/plane logging; opt in explicitly |
 | `profile` | Puffin profiling (compositor + lay-rs) |
 | `profile-with-tracy`, `profile-with-tracy-mem` | Tracy profiling, optionally with memory tracking |
-| `perf-counters` | Extra per-frame statistics logging |
+| `perf-counters` | Extra per-frame statistics logging (see [Render Baseline](render-baseline.md)) |
 | `ticker` | On-screen FPS counter |
 | `metrics` | Render metrics collection |
 

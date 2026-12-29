@@ -162,6 +162,10 @@ pub struct SurfaceData {
     /// VBlank rhythm (`schedule::wake_delay_us`).
     pub(super) last_vblank: Option<std::time::Instant>,
     pub(super) frame_period_us: f32,
+    /// DRM timestamp of the VBlank that scheduled the frame now on its way,
+    /// for `schedule::missed_refreshes`. `None` when no frame was due at the
+    /// last VBlank, or the pass found nothing to show.
+    pub(super) frame_due: Option<std::time::Duration>,
     /// A draw pass is on its way: a deadline timer is inserted, or a frame
     /// is queued and its VBlank decides the next one. While set, nothing
     /// else schedules a pass for this surface — the pending one sees every

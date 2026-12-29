@@ -12,6 +12,8 @@
 //! be tested: content at 30 fps costs 30 passes a second, an idle desktop
 //! none, and a request that lands while a frame is in flight is never lost.
 
+use std::time::Duration;
+
 /// What the VBlank handler knows once the flipped frame is acknowledged.
 pub(super) struct VblankInputs {
     /// The scene tick run at this VBlank reported damage.
@@ -110,6 +112,24 @@ pub(super) fn wake_delay_us(
     } else {
         frame_period_us - phase + draw_delay_us
     }
+}
+
+/// Refreshes that passed without a flip while a frame was due.
+///
+/// `due` is the VBlank that scheduled the frame and `flipped` the one that
+/// showed it, both DRM timestamps: showing it on the very next VBlank misses
+/// none. This counts what the eye sees, so a pass whose budget only fits
+/// every second VBlank misses one each time although it lands where it aimed.
+///
+/// A gap of a second or more is a session that was switched away or a
+/// display that slept, not a slow frame, and counts as none.
+pub(super) fn missed_refreshes(due: Duration, flipped: Duration, frame_period_us: f32) -> u32 {
+    let gap = flipped.saturating_sub(due);
+    if frame_period_us <= 0.0 || gap >= Duration::from_secs(1) {
+        return 0;
+    }
+    let refreshes = (gap.as_secs_f32() * 1_000_000.0 / frame_period_us).round() as u32;
+    refreshes.saturating_sub(1)
 }
 
 /// The running estimate of a pass's GPU time after a new measurement.
@@ -258,6 +278,23 @@ mod tests {
         }
         assert_eq!(sim.flips, 300);
         assert_eq!(sim.passes, 300, "every pass should flip");
+    }
+
+    #[test]
+    fn only_refreshes_beyond_the_next_vblank_are_missed() {
+        const PERIOD_US: f32 = 8_333.3;
+        let due = Duration::from_secs(100);
+        let missed = |periods: f64| {
+            let gap = Duration::from_secs_f64(periods * f64::from(PERIOD_US) / 1e6);
+            missed_refreshes(due, due + gap, PERIOD_US)
+        };
+        assert_eq!(missed(1.0), 0);
+        assert_eq!(missed(1.03), 0, "timestamp jitter is no miss");
+        assert_eq!(missed(2.0), 1);
+        assert_eq!(missed(4.98), 4);
+        assert_eq!(missed(600.0), 0, "a session switch is no slow frame");
+        assert_eq!(missed_refreshes(due, due, PERIOD_US), 0);
+        assert_eq!(missed_refreshes(due, due + due, 0.0), 0);
     }
 
     #[test]

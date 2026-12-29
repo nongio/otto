@@ -18,7 +18,7 @@ use smithay::{
     utils::{Buffer, Physical, Point, Rectangle, Scale},
 };
 
-use crate::renderer::FrameSurface;
+use crate::{render_phase_stats::SceneCounts, renderer::FrameSurface};
 
 #[derive(Clone)]
 pub struct SceneElement {
@@ -219,9 +219,9 @@ impl SceneElement {
                 );
                 local.intersection(output)
             };
-            let mut rects: Vec<Rectangle<i32, Physical>> = self
-                .engine
-                .damage_rects()
+            let damage_rects = self.engine.damage_rects();
+            crate::render_phase_stats::record_damage_rects(damage_rects.len());
+            let mut rects: Vec<Rectangle<i32, Physical>> = damage_rects
                 .into_iter()
                 .filter(|r| !r.is_empty())
                 .filter_map(to_local)
@@ -246,6 +246,37 @@ impl SceneElement {
         self.engine
             .scene_root()
             .and_then(|id| self.engine.get_layer(&id))
+    }
+    /// Counts the scene's layers for the `perf-counters` log. Walks every
+    /// layer, so it is for a sample now and then, not for every frame.
+    pub fn scene_counts(&self) -> SceneCounts {
+        self.engine.scene().with_arena(|arena| {
+            let mut counts = SceneCounts {
+                layers: arena
+                    .iter_node_ids()
+                    .filter(|id| arena.get(*id).is_some_and(|n| !n.is_removed()))
+                    .count(),
+                ..SceneCounts::default()
+            };
+            // The nodes the engine's occlusion walk visits: hidden and fully
+            // transparent subtrees are left out whole.
+            let mut pending: Vec<_> = self.engine.scene_root().map(|r| r.0).into_iter().collect();
+            while let Some(id) = pending.pop() {
+                let Some(node) = arena.get(id).filter(|n| !n.is_removed()) else {
+                    continue;
+                };
+                let layer = node.get().render_layer();
+                if node.get().hidden() || layer.premultiplied_opacity <= 0.0 {
+                    continue;
+                }
+                counts.shown += 1;
+                if layer.is_fully_opaque() && !layer.global_transformed_bounds.is_empty() {
+                    counts.occluders += 1;
+                }
+                pending.extend(id.children(arena));
+            }
+            counts
+        })
     }
     pub fn set_size(&mut self, width: f32, height: f32) {
         self.engine.scene_set_size(width, height);
@@ -722,5 +753,48 @@ impl SceneElement {
         });
         crate::render_phase_stats::record_scene_draw(scene_draw_t.elapsed());
         rects
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use layers::{
+        taffy,
+        types::{Color, Size},
+    };
+
+    #[test]
+    fn scene_counts_tell_shown_and_opaque_layers_apart() {
+        let engine = Engine::create(100.0, 100.0);
+        let layer = |alpha: f32| {
+            let layer = engine.new_layer();
+            layer.set_layout_style(taffy::Style {
+                position: taffy::Position::Absolute,
+                ..Default::default()
+            });
+            layer.set_size(Size::points(10.0, 10.0), None);
+            layer.set_background_color(Color::new_rgba(1.0, 0.0, 0.0, alpha), None);
+            layer
+        };
+        let root = layer(0.0);
+        engine.scene_set_root(root.clone());
+        let hidden = layer(1.0);
+        for child in [&layer(1.0), &layer(0.5), &hidden] {
+            root.add_sublayer(child).unwrap();
+        }
+        hidden.add_sublayer(&layer(1.0)).unwrap();
+        hidden.set_hidden(true);
+
+        let mut element = SceneElement::with_engine(engine, || true);
+        element.update();
+        assert_eq!(
+            element.scene_counts(),
+            SceneCounts {
+                layers: 5,
+                shown: 3,
+                occluders: 1,
+            }
+        );
     }
 }

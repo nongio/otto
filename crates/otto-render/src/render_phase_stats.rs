@@ -13,8 +13,14 @@
 //!    implicit waits)
 //!
 //! Phases (3) and (4) are recorded from shared rendering code and only
-//! drained/logged from the udev path. The recording is a single relaxed
-//! atomic add per phase per frame.
+//! drained/logged from the udev path. The recording is a few relaxed atomic
+//! adds per phase per frame.
+//!
+//! Besides the readable means and maxima (`otto::perf.compose`), every window
+//! logs one `otto::perf.frame` line: each phase's histogram, the flips and
+//! missed refreshes, and the size of the scene. Histograms add up across
+//! windows, so `scripts/render-baseline.py` gets the percentiles of a whole
+//! run out of them, which no mean of means can give.
 
 #[cfg(feature = "perf-counters")]
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,6 +34,24 @@ struct Phase {
     total_ns: AtomicU64,
     count: AtomicU64,
     max_ns: AtomicU64,
+    /// Samples per bucket since the last `drain_histogram`.
+    buckets: [AtomicU64; BUCKETS],
+}
+
+/// Histogram buckets per doubling of the duration: each is about 4% wide.
+#[cfg(feature = "perf-counters")]
+const BUCKETS_PER_OCTAVE: f32 = 16.0;
+/// Covers 1 µs to about one second; what lies outside lands in the first or
+/// the last bucket.
+#[cfg(feature = "perf-counters")]
+const BUCKETS: usize = 320;
+
+/// The histogram bucket of a duration: bucket `i` starts at `2^(i/16)` µs.
+/// `scripts/render-baseline.py` maps the index back to a duration.
+#[cfg(feature = "perf-counters")]
+fn bucket_of(ns: u64) -> usize {
+    let us = (ns as f32 / 1_000.0).max(1.0);
+    ((us.log2() * BUCKETS_PER_OCTAVE) as usize).min(BUCKETS - 1)
 }
 
 #[cfg(feature = "perf-counters")]
@@ -37,12 +61,14 @@ impl Phase {
             total_ns: AtomicU64::new(0),
             count: AtomicU64::new(0),
             max_ns: AtomicU64::new(0),
+            buckets: [const { AtomicU64::new(0) }; BUCKETS],
         }
     }
 
     fn record(&self, ns: u64) {
         self.total_ns.fetch_add(ns, Ordering::Relaxed);
         self.count.fetch_add(1, Ordering::Relaxed);
+        self.buckets[bucket_of(ns)].fetch_add(1, Ordering::Relaxed);
         // Lock-free max via CAS.
         let mut current = self.max_ns.load(Ordering::Relaxed);
         while ns > current {
@@ -64,6 +90,25 @@ impl Phase {
         let count = self.count.swap(0, Ordering::Relaxed);
         let max = self.max_ns.swap(0, Ordering::Relaxed);
         (count, total, max)
+    }
+
+    /// Atomically read and reset the histogram, as `bucket:samples` pairs
+    /// joined by commas; `-` when nothing was recorded.
+    fn drain_histogram(&self) -> String {
+        let pairs: Vec<String> = self
+            .buckets
+            .iter()
+            .enumerate()
+            .filter_map(|(i, bucket)| {
+                let samples = bucket.swap(0, Ordering::Relaxed);
+                (samples > 0).then(|| format!("{i}:{samples}"))
+            })
+            .collect();
+        if pairs.is_empty() {
+            "-".to_string()
+        } else {
+            pairs.join(",")
+        }
     }
 }
 
@@ -184,6 +229,57 @@ pub fn record_draw_delay(delay: Duration) {
 #[inline]
 pub fn record_draw_delay(_delay: std::time::Duration) {}
 
+/// The size of the scene, sampled once per logged window
+/// (`SceneElement::scene_counts`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SceneCounts {
+    /// Layers in the engine, hidden ones included.
+    pub layers: usize,
+    /// Layers in a shown subtree: what the engine's occlusion walk visits.
+    pub shown: usize,
+    /// Shown layers that can hide what is behind them.
+    pub occluders: usize,
+}
+
+/// Completed page flips, and refreshes that passed without one although a
+/// frame was due (`schedule::missed_refreshes` in the udev backend).
+#[cfg(feature = "perf-counters")]
+static FLIPS: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "perf-counters")]
+static MISSED: AtomicU64 = AtomicU64::new(0);
+
+/// Rectangles the engine reported per tick with damage. One per damaged
+/// layer, plus removed areas and blur shapes repainted whole.
+#[cfg(feature = "perf-counters")]
+static DAMAGE_TICKS: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "perf-counters")]
+static DAMAGE_RECTS: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "perf-counters")]
+static DAMAGE_RECTS_MAX: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(feature = "perf-counters")]
+#[inline]
+pub fn record_flip(missed_refreshes: u32) {
+    FLIPS.fetch_add(1, Ordering::Relaxed);
+    MISSED.fetch_add(missed_refreshes.into(), Ordering::Relaxed);
+}
+
+#[cfg(not(feature = "perf-counters"))]
+#[inline]
+pub fn record_flip(_missed_refreshes: u32) {}
+
+#[cfg(feature = "perf-counters")]
+#[inline]
+pub(crate) fn record_damage_rects(rects: usize) {
+    DAMAGE_TICKS.fetch_add(1, Ordering::Relaxed);
+    DAMAGE_RECTS.fetch_add(rects as u64, Ordering::Relaxed);
+    DAMAGE_RECTS_MAX.fetch_max(rects as u64, Ordering::Relaxed);
+}
+
+#[cfg(not(feature = "perf-counters"))]
+#[inline]
+pub(crate) fn record_damage_rects(_rects: usize) {}
+
 #[cfg(feature = "perf-counters")]
 static LAST_LOG: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -232,22 +328,44 @@ pub fn record_skia_flush(_elapsed: std::time::Duration) {}
 
 /// If at least `LOG_INTERVAL` has passed since the previous log, drain the
 /// counters and emit a single `tracing::debug!` line summarising each phase
-/// over that window. Cheap to call every frame.
+/// over that window. Cheap to call every frame: `scene_counts` walks the
+/// whole scene, so it is only called when a line is due.
 #[cfg(feature = "perf-counters")]
-pub fn log_if_due() {
+pub fn log_if_due(scene_counts: impl FnOnce() -> SceneCounts) {
     let mut last = LAST_LOG.lock().unwrap();
     let now = Instant::now();
-    let due = match *last {
-        Some(t) => now.duration_since(t) >= LOG_INTERVAL,
-        None => {
-            *last = Some(now);
-            false
-        }
+    let Some(started) = *last else {
+        *last = Some(now);
+        return;
     };
-    if !due {
+    let window = now.duration_since(started);
+    if window < LOG_INTERVAL {
         return;
     }
     *last = Some(now);
+
+    let scene = scene_counts();
+    // `key=value` pairs read by scripts/render-baseline.py: rename there too.
+    tracing::debug!(
+        target: "otto::perf.frame",
+        window_ms = window.as_millis() as u64,
+        flips = FLIPS.swap(0, Ordering::Relaxed),
+        missed = MISSED.swap(0, Ordering::Relaxed),
+        layers = scene.layers,
+        shown = scene.shown,
+        occluders = scene.occluders,
+        damage_ticks = DAMAGE_TICKS.swap(0, Ordering::Relaxed),
+        damage_rects = DAMAGE_RECTS.swap(0, Ordering::Relaxed),
+        damage_rects_max = DAMAGE_RECTS_MAX.swap(0, Ordering::Relaxed),
+        engine_update = %ENGINE_UPDATE.drain_histogram(),
+        render_frame = %RENDER_FRAME.drain_histogram(),
+        scene_draw = %SCENE_DRAW.drain_histogram(),
+        skia_flush = %SKIA_FLUSH.drain_histogram(),
+        plane_sync = %PLANE_SYNC.drain_histogram(),
+        gpu_time = %GPU_TIME.drain_histogram(),
+        draw_delay = %DRAW_DELAY.drain_histogram(),
+        "frame window",
+    );
 
     let (eu_n, eu_total, eu_max) = ENGINE_UPDATE.drain();
     let (rf_n, rf_total, rf_max) = RENDER_FRAME.drain();
@@ -320,4 +438,29 @@ pub fn log_if_due() {
 
 #[cfg(not(feature = "perf-counters"))]
 #[inline]
-pub fn log_if_due() {}
+pub fn log_if_due(_scene_counts: impl FnOnce() -> SceneCounts) {}
+
+#[cfg(all(test, feature = "perf-counters"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buckets_are_sixteenths_of_an_octave_from_one_microsecond() {
+        assert_eq!(bucket_of(0), 0);
+        assert_eq!(bucket_of(1_000), 0);
+        assert_eq!(bucket_of(2_000), 16);
+        assert_eq!(bucket_of(1_024_000), 160);
+        assert_eq!(bucket_of(u64::MAX), BUCKETS - 1);
+    }
+
+    #[test]
+    fn a_histogram_drains_once() {
+        let phase = Phase::new();
+        assert_eq!(phase.drain_histogram(), "-");
+        phase.record(1_024_000);
+        phase.record(1_024_000);
+        phase.record(2_000);
+        assert_eq!(phase.drain_histogram(), "16:1,160:2");
+        assert_eq!(phase.drain_histogram(), "-");
+    }
+}

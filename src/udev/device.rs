@@ -688,6 +688,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 avg_gpu_time_us: 0.0,
                 last_vblank: None,
                 frame_period_us: 0.0,
+                frame_due: None,
                 frame_scheduled: false,
                 powered_off: false,
                 seen_redraw_gen: 0,

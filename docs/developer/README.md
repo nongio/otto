@@ -23,6 +23,7 @@ is the place to start.
 | [Architecture Rules](architecture.md) | Crate layers and module boundaries, and how CI checks them |
 | [Rendering](rendering.md) | Scene graph → render elements → Skia → screen |
 | [Render Loop](render_loop.md) | When Otto wakes up, when it renders, damage tracking |
+| [Render Baseline](render-baseline.md) | Measuring frame times, GPU load and power on real hardware |
 | [Wayland Protocols](wayland.md) | Every protocol Otto serves, `xdg_*` included, with version, availability and handler, and how dispatch is wired |
 | [XDG Specifications](xdg-specifications.md) | The freedesktop/XDG file and D-Bus standards and system services Otto uses, and where |
 | [Text Rendering](text-rendering.md) | How Otto rasterises its own text, per-output subpixel layout, and the font settings it publishes to GTK, Qt and X11 |

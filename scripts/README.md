@@ -115,6 +115,17 @@ PLAYER=ffplay ./scripts/test-screenshare.sh eDP-1
 PLAYER=none ./scripts/test-screenshare.sh eDP-1
 ```
 
+### `render-baseline.py`
+Measure frame times, missed refreshes, GPU load and package power in five
+fixed scenarios, on real hardware. See
+[Render Baseline](../docs/developer/render-baseline.md).
+
+```bash
+sudo -v
+scripts/render-baseline.py run --name baseline
+scripts/render-baseline.py report render-baseline/baseline.json
+```
+
 ### `test-otto-setup.sh`
 Run `otto-setup` on a clean Debian-family image (Ubuntu 24.04 by default)
 and check what it says when nothing is installed, when the distribution's

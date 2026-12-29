@@ -33,6 +33,9 @@ pkg/
 *.tar.zst
 specs/tmp/
 
+# Results of scripts/render-baseline.py
+/render-baseline/
+
 # Perf scratch — raw profiler data (large binary, not committed)
 perf.data
 perf.data.old
