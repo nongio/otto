@@ -60,9 +60,22 @@ so a preview samples the wallpaper where the preview sits, not where the real
 window sits (which is what seeding the external backdrop by the leader's global
 bounds would have given).
 
-The cost is one extra full-screen wallpaper draw per exposé frame. Only the
-on-screen workspace pays it. The other workspaces' selector roots are laid out
-side by side beyond the output edge and are clipped away.
+On the composite path the background plane's own copy is then never drawn:
+exposé has an opaque floor (`expose_backdrop`) as wide as all its workspaces,
+its `SceneElement` reports that as an opaque region (`hiding_what_is_below`),
+and the damage tracker skips the elements below. Without planes the subtrees
+are stacked by `render::expose_scene_stack`, for every backend.
+
+On the plane path the cost is one extra full-screen wallpaper draw per exposé
+frame. Only the on-screen workspace pays it. The other workspaces' selector
+roots are laid out side by side beyond the output edge and are clipped away.
+
+To see what a part of an exposé frame costs, build with `debug-hooks`, compare
+GPU time with and without one of these files, and remove it afterwards:
+`/tmp/otto-skip-switcher`, `/tmp/otto-skip-overlay` (the frosted strip, the
+dock and the bar) and `/tmp/otto-skip-expose` leave a subtree out of the
+composite; `/tmp/otto-no-expose-fade` hides the bar and the widgets at once
+instead of fading them.
 
 The same limitation still applies to a preview dragged onto the workspace strip:
 it is reparented into the drag overlay, in the *overlay* plane, whose buffer has

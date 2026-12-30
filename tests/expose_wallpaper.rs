@@ -70,6 +70,68 @@ mod expose_wallpaper_tests {
         handle.settle(200);
     }
 
+    /// Whether exposé claims to fill the output, and whether what it paints is
+    /// the same on a white canvas as on a magenta one.
+    fn hides_what_is_below(handle: &HeadlessHandle) -> (bool, bool) {
+        use layers::skia;
+        use smithay::{backend::renderer::element::Element, utils::Rectangle};
+        handle.query(|state| {
+            let ows = state.workspaces.output_workspaces.values().next().unwrap();
+            let output = Rectangle::from_size((1920, 1080).into());
+            let stack = otto::render::expose_scene_stack(&state.scene_element, ows, false);
+            let Some(expose) = stack
+                .iter()
+                .find(|element| element.opaque_regions(1.0.into()).contains(&output))
+            else {
+                return (false, false);
+            };
+            let paint = |below: skia::Color| {
+                let mut surface = skia::surfaces::raster_n32_premul((1920, 1080)).unwrap();
+                surface.canvas().clear(below);
+                expose.draw_scene(surface.canvas(), output, &[output]);
+                let image = surface.image_snapshot();
+                let pixels = image.peek_pixels().unwrap();
+                pixels.bytes().unwrap().to_vec()
+            };
+            let same = paint(skia::Color::WHITE) == paint(skia::Color::MAGENTA);
+            (true, same)
+        })
+    }
+
+    /// The background under exposé is not drawn, so it must never be seen,
+    /// at rest or on the way there.
+    #[test]
+    #[serial]
+    fn nothing_below_expose_shows_through() {
+        let handle = HeadlessHandle::start(HeadlessConfig::default());
+        handle.settle(200);
+        let mut client = otto_kit::testing::TestClient::connect(&handle.socket_name).unwrap();
+        for title in ["one", "two"] {
+            client.create_toplevel_with_app_id(title, "otto-test", 700, 500);
+        }
+        handle.wait(std::time::Duration::from_millis(200));
+        client.roundtrip().unwrap();
+        handle.settle(200);
+        handle.decorate_window("two");
+        assert_eq!(hides_what_is_below(&handle), (false, false), "closed");
+
+        handle.swipe_begin();
+        for step in 0..8 {
+            handle.swipe_update(0.0, -20.0);
+            handle.tick(0.008);
+            if step > 0 {
+                assert_eq!(hides_what_is_below(&handle), (true, true), "step {step}");
+            }
+        }
+        handle.swipe_end();
+        handle.settle(400);
+        assert_eq!(hides_what_is_below(&handle), (true, true), "open");
+        handle.toggle_expose();
+        handle.settle(600);
+        assert_eq!(hides_what_is_below(&handle), (false, false), "closed again");
+        handle.stop();
+    }
+
     #[test]
     #[serial]
     fn the_expose_backdrop_shows_a_wallpaper_set_while_it_was_closed() {

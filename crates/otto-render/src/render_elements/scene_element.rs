@@ -12,7 +12,7 @@ use layers::{
 use smithay::{
     backend::renderer::{
         element::{Element, Id, RenderElement},
-        utils::{CommitCounter, DamageBag, DamageSet},
+        utils::{CommitCounter, DamageBag, DamageSet, OpaqueRegions},
         RendererSuper,
     },
     utils::{Buffer, Physical, Point, Rectangle, Scale},
@@ -41,6 +41,8 @@ pub struct SceneElement {
     /// the root's scene position (workspace scroll) is re-applied, minus
     /// the output's static origin. See `SceneDmabufElement` for the model.
     pub subtree_origin: Option<(f32, f32)>,
+    /// See [`SceneElement::hiding_what_is_below`].
+    hides_what_is_below: bool,
     /// Asked once per frame whether to cull occluded layers, so a config
     /// reload takes effect on the next frame. The compositor hands in its
     /// `occlusion_culling` setting; the renderer does not read configuration.
@@ -92,6 +94,7 @@ impl SceneElement {
             damage: Rc::new(RefCell::new(DamageBag::new(5))),
             output_root: None,
             subtree_origin: None,
+            hides_what_is_below: false,
             occlusion_culling,
             kept_blur_inputs: Rc::new(RefCell::new(KeptBlurInputs::new())),
             #[cfg(feature = "perf-counters")]
@@ -121,6 +124,55 @@ impl SceneElement {
         clone.output_root = Some(layer.id);
         clone.subtree_origin = Some(origin);
         clone
+    }
+
+    /// Lets this plane subtree tell the damage tracker when an opaque layer in
+    /// it fills the output, so the elements below are not drawn at all.
+    ///
+    /// Opt-in, for a subtree whose blurs only ever show what it painted
+    /// itself: one that blurs the elements below still needs them.
+    pub fn hiding_what_is_below(mut self) -> Self {
+        self.hides_what_is_below = true;
+        self
+    }
+
+    /// Whether a layer of this plane subtree fills the output with opaque
+    /// pixels. The output is the subtree root's own size, at the origin.
+    fn fills_output(&self) -> Option<Rectangle<i32, Physical>> {
+        let (ox, oy) = self.subtree_origin?;
+        let root = self.engine.get_layer(&self.output_root?)?;
+        let size = root.render_size();
+        if size.x <= 0.0 || size.y <= 0.0 {
+            return None;
+        }
+        let filled = self.engine.scene().with_arena(|arena| {
+            let mut pending = vec![root.id.0];
+            while let Some(id) = pending.pop() {
+                let Some(node) = arena.get(id).filter(|n| !n.is_removed()) else {
+                    continue;
+                };
+                let layer = node.get().render_layer();
+                if node.get().hidden() || layer.premultiplied_opacity <= 0.0 {
+                    continue;
+                }
+                let covers = |bounds: &layers::skia::Rect| {
+                    bounds.left <= ox
+                        && bounds.top <= oy
+                        && bounds.right >= ox + size.x
+                        && bounds.bottom >= oy + size.y
+                };
+                if layer.is_fully_opaque() && covers(&layer.global_transformed_bounds) {
+                    return true;
+                }
+                // Nothing inside a clip that leaves part of the output bare
+                // can fill it.
+                if !layer.clip_children || covers(&layer.global_transformed_bounds) {
+                    pending.extend(id.children(arena));
+                }
+            }
+            false
+        });
+        filled.then(|| Rectangle::from_size((size.x as i32, size.y as i32).into()))
     }
     #[profiling::function]
     pub fn update(&mut self) -> bool {
@@ -420,6 +472,14 @@ impl Element for SceneElement {
             // Nothing changed — Smithay can safely skip this element.
             _ => DamageSet::default(),
         }
+    }
+    fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        if !self.hides_what_is_below {
+            return OpaqueRegions::default();
+        }
+        self.fills_output()
+            .map(|output| OpaqueRegions::from_slice(&[output]))
+            .unwrap_or_default()
     }
     fn alpha(&self) -> f32 {
         1.0
@@ -763,6 +823,53 @@ mod tests {
         taffy,
         types::{Color, Size},
     };
+
+    /// A subtree hides what is below it only while an opaque layer in it fills
+    /// the whole output, and only when asked to.
+    #[test]
+    fn an_opaque_floor_hides_what_is_below() {
+        let engine = Engine::create(100.0, 100.0);
+        let layer = |size: f32| {
+            let layer = engine.new_layer();
+            layer.set_layout_style(taffy::Style {
+                position: taffy::Position::Absolute,
+                ..Default::default()
+            });
+            layer.set_size(Size::points(size, size), None);
+            layer
+        };
+        let scene_root = layer(100.0);
+        engine.scene_set_root(scene_root.clone());
+        let subtree = layer(100.0);
+        scene_root.add_sublayer(&subtree).unwrap();
+        let floor = layer(300.0);
+        floor.set_position((-100.0, -100.0), None);
+        floor.set_background_color(Color::new_rgba(0.0, 0.0, 0.0, 1.0), None);
+        subtree.add_sublayer(&floor).unwrap();
+
+        let mut scene = SceneElement::with_engine(engine.clone(), || true);
+        scene.update();
+        let plain = scene.for_plane_subtree(&subtree, (0.0, 0.0));
+        let element = plain.clone().hiding_what_is_below();
+        let regions = |e: &SceneElement| e.opaque_regions(Scale::from(1.0)).to_vec();
+        let output = Rectangle::from_size((100, 100).into());
+        assert_eq!(regions(&element), vec![output]);
+        assert!(regions(&plain).is_empty());
+
+        floor.set_position((10.0, -100.0), None);
+        scene.update();
+        assert!(regions(&element).is_empty(), "a strip is bare");
+
+        floor.set_position((-100.0, -100.0), None);
+        floor.set_opacity(0.5_f32, None);
+        scene.update();
+        assert!(regions(&element).is_empty(), "the floor is see-through");
+
+        floor.set_opacity(1.0_f32, None);
+        subtree.set_hidden(true);
+        scene.update();
+        assert!(regions(&element).is_empty(), "the subtree is hidden");
+    }
 
     #[test]
     fn scene_counts_tell_shown_and_opaque_layers_apart() {

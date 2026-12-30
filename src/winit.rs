@@ -606,27 +606,11 @@ pub fn run_winit() {
                     let scene_stack: Vec<crate::render_elements::scene_element::SceneElement> =
                         match ows {
                             Some(ows) if expose_active => {
-                                let pos = ows.output_layer.render_position();
-                                let origin = (pos.x, pos.y);
                                 // The lock plane stays in the stack rather than
                                 // replacing it (as the virtual-output path does):
                                 // it is hidden while unlocked, and a lock can
                                 // come down on an exposé that is already open.
-                                vec![
-                                    state.scene_element.for_plane_subtree(&ows.lock_plane, origin),
-                                    state
-                                        .scene_element
-                                        .for_plane_subtree(&ows.switcher_plane, origin),
-                                    state
-                                        .scene_element
-                                        .for_plane_subtree(&ows.overlay_plane, origin),
-                                    state
-                                        .scene_element
-                                        .for_plane_subtree(&ows.expose_layer, origin),
-                                    state
-                                        .scene_element
-                                        .for_plane_subtree(&ows.background_plane, origin),
-                                ]
+                                crate::render::expose_scene_stack(&state.scene_element, ows, true)
                             }
                             Some(ows) => {
                                 vec![state.scene_element.for_output_layer(&ows.output_layer)]

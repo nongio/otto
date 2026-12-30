@@ -85,3 +85,39 @@ where
 
     result
 }
+
+/// Exposé composited without planes: the subtrees of one output, top to
+/// bottom, with the windows left out because exposé shows them itself.
+///
+/// The tree render cannot show it (exposé sits under a layer it hides), and
+/// the plane path has no use for it. Exposé covers the output with an opaque
+/// floor, so the background at the bottom costs nothing while it does; it
+/// stays in the stack for the moments the floor is not there.
+///
+/// With `debug-hooks`, `touch /tmp/otto-skip-<name>` leaves a subtree out,
+/// to measure what it costs.
+pub fn expose_scene_stack(
+    scene: &crate::render_elements::scene_element::SceneElement,
+    output: &crate::workspaces::OutputWorkspaces,
+    with_lock: bool,
+) -> Vec<crate::render_elements::scene_element::SceneElement> {
+    let pos = output.output_layer.render_position();
+    let subtree = |layer| scene.for_plane_subtree(layer, (pos.x, pos.y));
+    let skipped = |name: &str| crate::debug_hooks::toggle(&format!("/tmp/otto-skip-{name}"));
+
+    let mut stack = Vec::with_capacity(5);
+    if with_lock {
+        stack.push(subtree(&output.lock_plane));
+    }
+    if !skipped("switcher") {
+        stack.push(subtree(&output.switcher_plane));
+    }
+    if !skipped("overlay") {
+        stack.push(subtree(&output.overlay_plane));
+    }
+    if !skipped("expose") {
+        stack.push(subtree(&output.expose_layer).hiding_what_is_below());
+    }
+    stack.push(subtree(&output.background_plane));
+    stack
+}

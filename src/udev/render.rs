@@ -1338,24 +1338,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
         let expose_scene_stack: Vec<crate::render_elements::scene_element::SceneElement> =
             match self.workspaces.output_workspaces.get(&output.name()) {
                 Some(ows) if expose_active => {
-                    let pos = ows.output_layer.render_position();
-                    let origin = (pos.x, pos.y);
-                    let lock = lock_on_screen.then(|| {
-                        self.scene_element
-                            .for_plane_subtree(&ows.lock_plane, origin)
-                    });
-                    lock.into_iter()
-                        .chain([
-                            self.scene_element
-                                .for_plane_subtree(&ows.switcher_plane, origin),
-                            self.scene_element
-                                .for_plane_subtree(&ows.overlay_plane, origin),
-                            self.scene_element
-                                .for_plane_subtree(&ows.expose_layer, origin),
-                            self.scene_element
-                                .for_plane_subtree(&ows.background_plane, origin),
-                        ])
-                        .collect()
+                    crate::render::expose_scene_stack(&self.scene_element, ows, lock_on_screen)
                 }
                 _ => Vec::new(),
             };
@@ -2224,16 +2207,18 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                     if locked {
                         return vec![scene_element.for_plane_subtree(&ows.lock_plane, origin)];
                     }
-                    let mut stack = vec![
-                        scene_element.for_plane_subtree(&ows.switcher_plane, origin),
-                        scene_element.for_plane_subtree(&ows.overlay_plane, origin),
-                        scene_element.for_plane_subtree(&ows.expose_layer, origin),
-                    ];
-                    if !expose_active {
-                        stack.push(scene_element.for_plane_subtree(&ows.windows_plane, origin));
+                    if expose_active {
+                        return crate::render::expose_scene_stack(&scene_element, ows, false);
                     }
-                    stack.push(scene_element.for_plane_subtree(&ows.background_plane, origin));
-                    stack
+                    [
+                        &ows.switcher_plane,
+                        &ows.overlay_plane,
+                        &ows.expose_layer,
+                        &ows.windows_plane,
+                        &ows.background_plane,
+                    ]
+                    .map(|plane| scene_element.for_plane_subtree(plane, origin))
+                    .into()
                 })
                 .unwrap_or_else(|| {
                     warn!(

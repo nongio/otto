@@ -2482,7 +2482,12 @@ impl Workspaces {
                 .unwrap_or(false);
             let layer_shell_resting_opacity = if current_ws_fullscreen { 0.0 } else { 1.0 };
             let layer_shell_fade_opacity = layer_shell_resting_opacity.interpolate(&0.0, delta);
-            let layer_shell_fade_opacity = layer_shell_fade_opacity.clamp(0.0, 1.0);
+            let mut layer_shell_fade_opacity = layer_shell_fade_opacity.clamp(0.0, 1.0);
+            // Debug (`/tmp/otto-no-expose-fade`): the chrome is gone at once,
+            // to measure what fading it costs.
+            if delta > 0.0 && crate::debug_hooks::toggle("/tmp/otto-no-expose-fade") {
+                layer_shell_fade_opacity = 0.0;
+            }
 
             // Set overlay opacity to match the workspace selector opacity (fade in as we enter expose)
 
