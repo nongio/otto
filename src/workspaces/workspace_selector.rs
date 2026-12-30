@@ -1401,10 +1401,11 @@ fn render_workspace_selector_view(
                         // 2880×1920 output) to show a thumbnail. This wrapper is the
                         // thumbnail's own size, so the cache is too.
                         //
-                        // Cached for the workspaces that are not on screen: nothing in
-                        // them commits, so the copy is painted once and reused. The
-                        // current one changes with every commit of every window in it,
-                        // and drawn straight in it costs the thumbnail's own pixels.
+                        // Cached for the current workspace too, or every frame of
+                        // the exposé animation drew all its windows a second time,
+                        // for pictures that had not changed. A commit still
+                        // repaints the cache, which costs what drawing straight in
+                        // did, at the thumbnail's size.
                         Some(
                             LayerTreeBuilder::with_key(format!(
                                 "workspace_selector_desktop_mirrors_{}",
@@ -1416,7 +1417,7 @@ fn render_workspace_selector_view(
                             })
                             .position(Point::new(0.0, 0.0))
                             .size((geometry::layer_size(geom.preview), None))
-                            .image_cache(!current)
+                            .image_cache(true)
                             .children::<LayerTree>(vec![
                                 // The wallpaper lives in the shared background_plane (own KMS
                                 // plane), outside the windows subtree mirrored below — mirror

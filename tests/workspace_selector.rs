@@ -1139,4 +1139,51 @@ mod workspace_selector_tests {
 
         handle.stop();
     }
+
+    /// The picture kept for the thumbnail of workspace `index`: whether there
+    /// is one, and a count that goes up whenever it is drawn again.
+    fn thumbnail_cache(handle: &HeadlessHandle, index: usize) -> (bool, usize) {
+        let key = format!("workspace_selector_desktop_mirrors_{index}");
+        handle.query(move |state| {
+            state.layers_engine.scene().with_arena(|arena| {
+                arena
+                    .iter_node_ids()
+                    .filter_map(|id| arena.get(id))
+                    .filter(|node| !node.is_removed())
+                    .find(|node| node.get().render_layer().key == key)
+                    .map(|node| (node.get().is_image_cached(), node.get().frame_number()))
+                    .expect("the workspace has a thumbnail")
+            })
+        })
+    }
+
+    /// The thumbnail of the workspace on screen keeps a picture of its
+    /// windows, drawn again when one of them commits and not before.
+    #[test]
+    #[serial]
+    fn the_current_thumbnail_is_drawn_again_only_for_a_commit() {
+        let handle = open_selector_with_workspaces();
+        let current = handle.query(|state| state.workspaces.with_model(|m| m.current_workspace));
+        let index = workspace_indices(&handle)[current];
+        let mut client = TestClient::connect(&handle.socket_name).expect("client");
+        let window = client.create_toplevel_with_app_id("Shown", "org.otto.Shown", 400, 300);
+        handle.wait(Duration::from_millis(100));
+        let _ = client.roundtrip();
+        handle.settle(300);
+
+        let (cached, before) = thumbnail_cache(&handle, index);
+        assert!(cached, "the current workspace's thumbnail keeps no picture");
+        for _ in 0..10 {
+            handle.tick(1.0 / 60.0);
+        }
+        assert_eq!(thumbnail_cache(&handle, index).1, before);
+
+        window.lock().unwrap().commit_frame();
+        let _ = client.roundtrip();
+        handle.settle(20);
+        assert!(
+            thumbnail_cache(&handle, index).1 > before,
+            "the thumbnail did not follow the window's commit"
+        );
+    }
 }
