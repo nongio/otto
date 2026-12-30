@@ -289,7 +289,7 @@ impl<BackendData: Backend> XdgShellHandler for Otto<BackendData> {
         // Cascade destroy all sc-layers attached to this window
         if let Some(layers) = self.surfaces_style.remove(&id) {
             for layer in layers {
-                self.layers_engine.mark_for_delete(layer.layer.id());
+                self.delete_layer(layer.layer.id());
                 tracing::info!(
                     "Cascade destroyed sc-layer {:?} with parent window {:?}",
                     layer.wl_style.id(),
@@ -2522,6 +2522,29 @@ impl<BackendData: Backend> Otto<BackendData> {
         );
     }
 
+    fn layer_has_parent(&self, layer: layers::engine::NodeRef) -> bool {
+        self.layers_engine.scene().with_arena(|arena| {
+            arena
+                .get(layer.into())
+                .is_some_and(|node| !node.is_removed() && node.parent().is_some())
+        })
+    }
+
+    /// Delete a layer, whether or not it is in the scene's tree.
+    ///
+    /// The engine only frees deleted layers it finds below the scene root, so
+    /// `mark_for_delete` on a layer that never got a parent keeps it for the
+    /// whole session. Such a layer is put under the root, hidden, first.
+    pub(crate) fn delete_layer(&self, layer: layers::engine::NodeRef) {
+        if !self.layer_has_parent(layer) {
+            if let Some(orphan) = self.layers_engine.get_layer(&layer) {
+                orphan.set_hidden(true);
+                let _ = self.layers_engine.append_layer(&layer, None);
+            }
+        }
+        self.layers_engine.mark_for_delete(layer);
+    }
+
     /// Destroy the layer associated with a surface
     /// Removes from surface_layers hashmap and marks for deletion in layers_engine
     ///
@@ -2536,16 +2559,12 @@ impl<BackendData: Backend> Otto<BackendData> {
         surface_id: &smithay::reexports::wayland_server::backend::ObjectId,
     ) {
         if let Some(layer) = self.surface_layers.remove(surface_id) {
-            let in_a_window = self.layers_engine.scene().with_arena(|arena| {
-                arena
-                    .get(layer.id.into())
-                    .is_some_and(|node| node.parent().is_some())
-            });
+            let in_a_window = self.layer_has_parent(layer.id);
             let fades_out = in_a_window
                 && (self.workspaces.is_closing_surface(surface_id)
                     || self.is_dying_window_surface(surface_id));
             if !fades_out {
-                self.layers_engine.mark_for_delete(layer.id);
+                self.delete_layer(layer.id);
             }
         }
         self.surface_layer_parents.remove(surface_id);

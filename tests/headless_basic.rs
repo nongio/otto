@@ -1382,13 +1382,18 @@ mod headless_tests {
         (toplevel, sub)
     }
 
-    /// Every layer in the scene, whatever tree it is in. Unlike
-    /// `scene_node_count` this sees below the roots.
+    /// Every layer the engine holds, whatever tree it is in. Not taken from a
+    /// scene snapshot, which leaves out layers that are marked for deletion:
+    /// one the engine never gets round to freeing has to count.
     fn layer_count(handle: &HeadlessHandle) -> usize {
-        fn count(node: &layers::engine::scene::SceneNodeSnapshot) -> usize {
-            1 + node.children.iter().map(count).sum::<usize>()
-        }
-        handle.scene_snapshot().nodes.iter().map(count).sum()
+        handle.query(|state| {
+            state.layers_engine.scene().with_arena(|arena| {
+                arena
+                    .iter_node_ids()
+                    .filter(|id| arena.get(*id).is_some_and(|node| !node.is_removed()))
+                    .count()
+            })
+        })
     }
 
     /// A window, its subsurfaces and its dock icon take all their layers with
@@ -1425,6 +1430,31 @@ mod headless_tests {
         let settled = open_and_close(1);
         assert_eq!(open_and_close(1), settled);
         assert_eq!(open_and_close(3), settled);
+
+        handle.stop();
+    }
+
+    /// A style is put on the layer its surface already has, so styling a
+    /// window adds none.
+    #[test]
+    #[serial]
+    fn styling_a_surface_adds_no_layer() {
+        let handle = start_compositor();
+        let mut client = connect_client(&handle);
+        let toplevel = client.create_toplevel("styled", 400, 300);
+        handle.wait(Duration::from_millis(60));
+        let _ = client.roundtrip();
+        let surface = toplevel.lock().unwrap().surface.clone();
+        handle.settle(300);
+        let before = layer_count(&handle);
+
+        let _style = client.request_rounded(&surface);
+        let _ = client.roundtrip();
+        toplevel.lock().unwrap().commit_frame();
+        let _ = client.roundtrip();
+        handle.wait(Duration::from_millis(60));
+        handle.settle(300);
+        assert_eq!(layer_count(&handle), before);
 
         handle.stop();
     }

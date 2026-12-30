@@ -247,7 +247,10 @@ impl<BackendData: Backend> SurfaceStyleHandler for Otto<BackendData> {
         let surface_id = layer.surface.id();
 
         if let Some(rendering_layer) = self.surface_layers.get(&surface_id).cloned() {
-            layer.layer = rendering_layer.clone();
+            // The surface's own layer takes the style; the one made for it is
+            // spare.
+            let spare = std::mem::replace(&mut layer.layer, rendering_layer.clone());
+            self.delete_layer(spare.id);
             self.surface_layers
                 .insert(surface_id.clone(), rendering_layer);
         } else {
