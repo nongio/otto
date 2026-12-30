@@ -203,7 +203,7 @@ pub fn record_plane_sync(elapsed: Duration) {
 pub fn record_plane_sync(_elapsed: std::time::Duration) {}
 
 /// GPU time of a pass's composite after it was submitted, as the udev loop
-/// measures it from the primary fence (`watch_gpu_time`), and the delay the
+/// measures it from the primary fence (`watch_pass`), and the delay the
 /// loop then chose for the next draw after the VBlank (`draw_delay_us`).
 /// Together they say whether the scheduler's picture of the GPU matches the
 /// phases above.
@@ -211,6 +211,13 @@ pub fn record_plane_sync(_elapsed: std::time::Duration) {}
 static GPU_TIME: Phase = Phase::new();
 #[cfg(feature = "perf-counters")]
 static DRAW_DELAY: Phase = Phase::new();
+/// From a VBlank to the start of the pass it scheduled, and from a frame's
+/// GPU work ending to the VBlank that shows it. With the pass itself they
+/// account for the whole way from one flip to the next.
+#[cfg(feature = "perf-counters")]
+static PASS_START: Phase = Phase::new();
+#[cfg(feature = "perf-counters")]
+static FLIP_WAIT: Phase = Phase::new();
 
 #[cfg(feature = "perf-counters")]
 #[inline]
@@ -231,6 +238,26 @@ pub fn record_draw_delay(delay: Duration) {
 #[cfg(not(feature = "perf-counters"))]
 #[inline]
 pub fn record_draw_delay(_delay: std::time::Duration) {}
+
+#[cfg(feature = "perf-counters")]
+#[inline]
+pub fn record_pass_start(since_vblank: Duration) {
+    PASS_START.record(since_vblank.as_nanos() as u64);
+}
+
+#[cfg(not(feature = "perf-counters"))]
+#[inline]
+pub fn record_pass_start(_since_vblank: std::time::Duration) {}
+
+#[cfg(feature = "perf-counters")]
+#[inline]
+pub fn record_flip_wait(elapsed: Duration) {
+    FLIP_WAIT.record(elapsed.as_nanos() as u64);
+}
+
+#[cfg(not(feature = "perf-counters"))]
+#[inline]
+pub fn record_flip_wait(_elapsed: std::time::Duration) {}
 
 /// The size of the scene, sampled once per logged window
 /// (`SceneElement::scene_counts`).
@@ -511,6 +538,8 @@ pub fn log_if_due(scene_counts: impl FnOnce() -> SceneCounts) {
         plane_sync = %PLANE_SYNC.drain_histogram(),
         gpu_time = %GPU_TIME.drain_histogram(),
         draw_delay = %DRAW_DELAY.drain_histogram(),
+        pass_start = %PASS_START.drain_histogram(),
+        flip_wait = %FLIP_WAIT.drain_histogram(),
         "frame window",
     );
 

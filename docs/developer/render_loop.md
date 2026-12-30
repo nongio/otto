@@ -165,7 +165,8 @@ This is the production loop, and the only one with real VBlank timing.
      budget fits, at least 1 ms (`schedule::draw_delay_us`). The budget is
      what recent passes really took: the slowest of the last 16, the single
      slowest left out, plus 1 ms (`schedule::PassTimes`), so a steady pass
-     gets a thin margin and an uneven one a wide one. The GPU part is
+     gets a thin margin and an uneven one a wide one. The delay counts from
+     the VBlank's own timestamp, so Phase 1 is part of it. The GPU part is
      measured without blocking: each pass exports its primary fence as a
      sync file and the event loop notes when it becomes readable
      (`watch_pass`). A budget that fits one period aims at the next VBlank;

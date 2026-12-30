@@ -77,6 +77,11 @@ pub(super) fn draw_delay_us(frame_period_us: f32, budget_us: f32) -> f32 {
     (periods * frame_period_us - budget_us).max(MIN_DRAW_DELAY_US)
 }
 
+/// What is left of a delay that began at the VBlank, `since_vblank` ago.
+pub(super) fn remaining_delay(delay_us: f32, since_vblank: Duration) -> Duration {
+    Duration::from_micros(delay_us as u64).saturating_sub(since_vblank)
+}
+
 /// How long a surface's recent passes took, CPU and GPU together, and so how
 /// long to give the next one.
 ///
@@ -103,7 +108,7 @@ impl PassTimes {
     /// late and the commit itself.
     const MARGIN_US: f32 = 1_000.0;
 
-    /// Records a finished pass: its CPU time plus the GPU time that followed.
+    /// Records a finished pass, from its start to the end of its GPU work.
     pub(super) fn record(&mut self, pass_us: f32) {
         if self.samples_us.len() == Self::KEPT {
             self.samples_us.pop_front();
@@ -452,6 +457,14 @@ mod tests {
         // Exactly whole periods would start at the VBlank itself.
         assert_eq!(draw_delay_us(at_120, at_120), MIN_DRAW_DELAY_US);
         assert!(draw_delay_us(at_120, 32_000.0) < at_120);
+    }
+
+    /// The scene update after a VBlank does not push the draw back.
+    #[test]
+    fn the_delay_counts_from_the_vblank() {
+        let us = Duration::from_micros;
+        assert_eq!(remaining_delay(6_300.0, us(1_300)), us(5_000));
+        assert_eq!(remaining_delay(1_000.0, us(1_800)), Duration::ZERO);
     }
 
     fn passes(samples_us: impl IntoIterator<Item = f32>) -> PassTimes {

@@ -35,7 +35,8 @@ next VBlank with little latency.
   latest start at which the pass, CPU and GPU, still lands before the next
   VBlank. The time it is given is the slowest of its last 16 passes, the
   single slowest left out, plus 1 ms. A pass that does not fit one period
-  aims at the first VBlank it can make.
+  aims at the first VBlank it can make. The start counts from the VBlank
+  itself, not from when the scene update after it is done.
 - Frame callbacks are sent from the VBlank handler, as early in the period as
   possible, to every window and layer surface on the output, each with its
   visibility throttle.

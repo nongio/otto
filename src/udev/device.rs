@@ -686,6 +686,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 render_metrics: Some(self.render_metrics.clone()),
                 pass_times: Default::default(),
                 last_vblank: None,
+                gpu_done: None,
                 frame_period_us: 0.0,
                 frame_due: None,
                 frame_scheduled: false,

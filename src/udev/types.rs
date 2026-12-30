@@ -152,10 +152,12 @@ pub struct SurfaceData {
     /// How long recent passes took, CPU and GPU, which sets when the next one
     /// starts (`schedule::PassTimes`).
     pub(super) pass_times: super::schedule::PassTimes,
-    /// When the last VBlank was acknowledged and how long its period is,
+    /// When the last VBlank happened and how long its period is,
     /// so a pass asked for while the surface idles can be placed on the
     /// VBlank rhythm (`schedule::wake_delay_us`).
     pub(super) last_vblank: Option<std::time::Instant>,
+    /// When the GPU finished the frame waiting to be flipped.
+    pub(super) gpu_done: Option<std::time::Instant>,
     pub(super) frame_period_us: f32,
     /// DRM timestamp of the VBlank that scheduled the frame now on its way,
     /// for `schedule::missed_refreshes`. `None` when no frame was due at the

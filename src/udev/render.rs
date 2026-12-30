@@ -123,7 +123,6 @@ impl<A: RendererApi> Otto<UdevData<A>> {
         if crate::debug_hooks::toggle("/tmp/otto-slow") {
             tracing::info!(target: "otto::planes", "SLOW vblank on {crtc:?}");
         }
-        surface.last_vblank = Some(Instant::now());
         if let Some(mode) = output.current_mode() {
             // `mode.refresh` is in millihertz.
             surface.frame_period_us = 1_000_000_000f32 / mode.refresh as f32;
@@ -132,6 +131,20 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             smithay::backend::drm::DrmEventTime::Monotonic(tp) => Some(tp),
             smithay::backend::drm::DrmEventTime::Realtime(_) => None,
         });
+        // The VBlank itself, not the moment this handler got to run.
+        let handled_at = Instant::now();
+        let handled_late = flipped_at.map(|at| Duration::from(self.clock.now()).saturating_sub(at));
+        surface.last_vblank = handled_late
+            .and_then(|late| handled_at.checked_sub(late))
+            .or(Some(handled_at));
+        if let Some(gpu_done) = surface.gpu_done.take() {
+            crate::render_phase_stats::record_flip_wait(
+                surface
+                    .last_vblank
+                    .map(|flipped| flipped.saturating_duration_since(gpu_done))
+                    .unwrap_or_default(),
+            );
+        }
         crate::render_phase_stats::record_flip(surface.frame_due.take().zip(flipped_at).map(
             |(due, flipped)| {
                 super::schedule::missed_refreshes(due, flipped, surface.frame_period_us)
@@ -354,6 +367,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             // have no reliable estimate for the copy duration, so we fire
             // immediately and accept the slightly-wider timing window.
             let is_multi_gpu = self.backend_data.primary_gpu != surface.render_node;
+            let vblank = surface.last_vblank;
             let timer = if is_multi_gpu {
                 Timer::immediate()
             } else {
@@ -368,13 +382,19 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                     "scheduling draw phase on {:?}",
                     crtc
                 );
-                let delay = Duration::from_micros(draw_delay_us as u64);
+                // The delay counts from the VBlank. The scene update above
+                // has used part of it already.
+                let since_vblank = vblank.map(|at| at.elapsed()).unwrap_or_default();
+                let delay = super::schedule::remaining_delay(draw_delay_us, since_vblank);
                 crate::render_phase_stats::record_draw_delay(delay);
                 Timer::from_duration(delay)
             };
 
             self.handle
                 .insert_source(timer, move |_, _, data| {
+                    if let Some(vblank) = vblank {
+                        crate::render_phase_stats::record_pass_start(vblank.elapsed());
+                    }
                     data.render(dev_id, Some(crtc));
                     TimeoutAction::Drop
                 })
@@ -450,6 +470,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
 
     pub(super) fn render_surface(&mut self, node: DrmNode, crtc: crtc::Handle) {
         profiling::scope!("render_surface", &format!("{crtc:?}"));
+        let start = Instant::now();
 
         // The display is powered off (`SurfaceData::powered_off`): a commit
         // would light the CRTC back up. Left idle, so the redraw that powers
@@ -905,8 +926,6 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 tracing::warn!(?err, "Deferred GPU fence wait failed");
             }
         }
-
-        let start = Instant::now();
 
         let render_node = surface.render_node;
         let primary_gpu = self.backend_data.primary_gpu;
@@ -1910,7 +1929,6 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             self.update_dnd();
         }
 
-        let render_time_us = start.elapsed().as_micros() as f32;
         let has_animations = self.scene_element.has_pending_animations();
         let was_rendered = result.as_ref().map(|o| o.rendered).unwrap_or(false);
         let (frame_scheduled, reschedule) =
@@ -1929,7 +1947,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             }
         }
         if was_rendered {
-            self.watch_pass(node, crtc, render_time_us);
+            self.watch_pass(node, crtc, start);
         }
 
         if reschedule {
@@ -1961,9 +1979,6 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                     TimeoutAction::Drop
                 })
                 .expect("failed to schedule frame timer");
-        } else {
-            let _elapsed = start.elapsed();
-            //tracing::trace!(?elapsed, "rendered surface");
         }
 
         // Multi-output damage lifecycle: engine damage can only be cleared
@@ -3371,23 +3386,25 @@ impl<A: RendererApi> Otto<UdevData<A>> {
 }
 
 impl<A: RendererApi> Otto<UdevData<A>> {
-    /// Records how long the pass just finished on `crtc` took: `cpu_us`, plus
-    /// the GPU time still to come.
+    /// Records how long the pass on `crtc` that began at `started` takes, up to
+    /// the end of the GPU work it just submitted.
     ///
     /// The primary fence signals when the composite is done; its sync file
     /// becomes readable then, and the event loop reports it without anyone
-    /// blocking. The next deadline is set from these totals (see
-    /// `schedule::PassTimes`). A fence that cannot be exported leaves the CPU
-    /// time to stand for the pass.
-    fn watch_pass(&mut self, node: DrmNode, crtc: crtc::Handle, cpu_us: f32) {
-        let record = move |data: &mut Self, gpu_us: f32| {
+    /// blocking. The next deadline is set from these times (see
+    /// `schedule::PassTimes`). Without a fence to export, the pass counts as
+    /// done now.
+    fn watch_pass(&mut self, node: DrmNode, crtc: crtc::Handle, started: Instant) {
+        let record = move |data: &mut Self, done: Instant| {
             if let Some(surface) = data
                 .backend_data
                 .backends
                 .get_mut(&node)
                 .and_then(|d| d.surfaces.get_mut(&crtc))
             {
-                surface.pass_times.record(cpu_us + gpu_us);
+                let pass = done.saturating_duration_since(started);
+                surface.pass_times.record(pass.as_micros() as f32);
+                surface.gpu_done = Some(done);
             }
         };
         #[cfg(feature = "renderer_sync")]
@@ -3402,9 +3419,9 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 let submitted = Instant::now();
                 let source = Generic::new(fd, Interest::READ, Mode::Level);
                 let inserted = self.handle.insert_source(source, move |_, _, data| {
-                    let gpu_time = submitted.elapsed();
-                    crate::render_phase_stats::record_gpu_time(gpu_time);
-                    record(data, gpu_time.as_micros() as f32);
+                    let done = Instant::now();
+                    crate::render_phase_stats::record_gpu_time(done - submitted);
+                    record(data, done);
                     Ok(PostAction::Remove)
                 });
                 match inserted {
@@ -3413,6 +3430,6 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 }
             }
         }
-        record(self, 0.0);
+        record(self, Instant::now());
     }
 }
