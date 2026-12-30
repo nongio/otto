@@ -1606,7 +1606,7 @@ impl HeadlessHandle {
 
     /// Whether the server-side titlebar is drawn in its focused look — the
     /// state the bar's view was last given, which is what it is painted and
-    /// its material faded from. `None` when the window has no view.
+    /// its material chosen from. `None` when the window has no view.
     pub fn window_decoration_active(&self, title: &str) -> Option<bool> {
         let title = title.to_string();
         self.query(move |state| {

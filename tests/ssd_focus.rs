@@ -163,4 +163,71 @@ mod ssd_focus_tests {
 
         handle.stop();
     }
+
+    /// The bar's material on screen: how opaque its tint is, and whether it
+    /// blurs what is behind it.
+    fn material(handle: &HeadlessHandle, title: &'static str) -> (f32, bool) {
+        handle.query(move |state| {
+            let window = state
+                .workspaces
+                .spaces_elements()
+                .find(|w| w.xdg_title() == title)
+                .cloned()
+                .expect("the window is mapped");
+            let view = state
+                .workspaces
+                .get_window_view(&window.id())
+                .expect("the window has a view");
+            let bar = view.decoration_layer.id();
+            state.layers_engine.scene().with_arena(|arena| {
+                let node = arena.get(bar.into()).expect("the bar is in the scene");
+                let layer = node.get().render_layer();
+                let layers::types::PaintColor::Solid { color } = layer.background_color else {
+                    panic!("the bar's tint is a solid colour");
+                };
+                (
+                    color.alpha,
+                    layer.blend_mode == layers::types::BlendMode::BackgroundBlur,
+                )
+            })
+        })
+    }
+
+    /// Focus changes a bar's material in one frame: a fade would redraw
+    /// everything that shows the window for as long as it ran.
+    #[test]
+    #[serial]
+    fn the_material_changes_in_one_frame() {
+        let handle = HeadlessHandle::start(HeadlessConfig::default());
+        handle.settle(200);
+        let mut client = TestClient::connect(&handle.socket_name).expect("connect");
+        let _toplevel = client.create_toplevel("snap", 500, 300);
+        let _ = client.roundtrip();
+        handle.settle(300);
+        handle.decorate_window("snap");
+        handle.settle(500);
+
+        for (active, blurred) in [(false, false), (true, true)] {
+            handle.with_state(move |state| {
+                let window = state
+                    .workspaces
+                    .spaces_elements()
+                    .find(|w| w.xdg_title() == "snap")
+                    .cloned()
+                    .expect("the window is mapped");
+                state
+                    .workspaces
+                    .get_window_view(&window.id())
+                    .expect("the window has a view")
+                    .set_active(active);
+            });
+            handle.tick(0.001);
+            let first = material(&handle, "snap");
+            assert_eq!(first.1, blurred, "active {active}: {first:?}");
+            assert_eq!(first.0 < 1.0, blurred, "active {active}: {first:?}");
+            handle.tick(0.5);
+            assert_eq!(material(&handle, "snap"), first, "active {active}");
+        }
+        handle.stop();
+    }
 }

@@ -16,18 +16,6 @@ use super::{
     render::{decoration_for, view_window_decoration, view_window_shadow},
 };
 
-/// How long the titlebar takes to fade between its frosted and its opaque
-/// form. Matches otto-kit's `MATERIAL_FADE`: a window the compositor
-/// decorates and one that draws its own bar should not fade at different
-/// speeds.
-const MATERIAL_FADE: f32 = 0.3;
-
-/// How long a tile's hairline takes to fade between the accent colour and the
-/// neutral one when focus moves. Shorter than the titlebar's material fade:
-/// nothing else on a borderless tile marks the focus, so it should keep up
-/// with the keystroke rather than trail it.
-const TILE_BORDER_FADE: f32 = 0.15;
-
 /// How long a closing window takes to fade out, in seconds. Short enough
 /// that a burst of closing windows reads as snappy rather than as a queue.
 pub const CLOSE_FADE: f32 = 0.18;
@@ -224,8 +212,8 @@ impl WindowView {
     /// With no bar there is nothing to tell one tile from the next, and
     /// nothing to say which one has the focus — so the frame itself carries
     /// it: the accent colour while focused, the theme's neutral hairline
-    /// otherwise (`specs/tiling.md`, *Decorations*). The colour animates, so
-    /// focus moving between tiles reads as a short fade rather than a jump.
+    /// otherwise (`specs/tiling.md`, *Decorations*). It changes at once,
+    /// like the rest of what the compositor draws around a window.
     ///
     /// It rides on a layer of its own rather than on the titlebar's: the two
     /// never appear together, but the bar's layer carries a material, a blur
@@ -258,13 +246,7 @@ impl WindowView {
             .set_size(layers::types::Size::points(w_px, h_px), None);
         // A hairline is one logical point, whatever the output scale.
         self.border_layer.set_border_width(scale.max(1.0), None);
-        if !was {
-            // Nothing to fade from: the tile has only just lost its bar.
-            self.border_layer.set_border_color(color, None);
-            return;
-        }
-        self.border_layer
-            .set_border_color(color, Transition::ease_out_quad(TILE_BORDER_FADE));
+        self.border_layer.set_border_color(color, None);
     }
 
     /// The lit edge around a framed window, or none.
@@ -388,20 +370,14 @@ impl WindowView {
         }
     }
 
-    /// Fade the titlebar's material between its frosted and its opaque form.
+    /// Give the titlebar its frosted or its opaque material.
     ///
     /// The bar is translucent over a blurred backdrop while the window is
     /// focused and filled in when it is not, and both the tint and the blur
-    /// belong to the layer rather than to the paint — so this is one colour
-    /// animation, not a repaint per frame.
-    ///
-    /// The blend mode is switched at the *opaque* end in both directions, so
-    /// the frost never appears or disappears in view: gaining focus turns the
-    /// blur on while the opaque tint still covers it and then thins the tint
-    /// to reveal it; losing focus thickens the tint back to opaque and only
-    /// drops the blur once nothing can be seen through it. Same sequence
-    /// otto-kit's `Window` runs for a client that draws its own bar.
-    fn fade_decoration_material(&self, model: &WindowDecorationModel, animate: bool) {
+    /// belong to the layer rather than to the paint. They change together and
+    /// at once: a fade repainted everything that shows the window — its
+    /// exposé preview, the workspace thumbnail — on each of its frames.
+    fn set_decoration_material(&self, model: &WindowDecorationModel) {
         // Frosted while focused — and only while the desktop frosts its
         // chrome at all (`frosting`); otherwise the bar wears the opaque form
         // whether focused or not.
@@ -409,34 +385,12 @@ impl WindowView {
         let tint = decoration_for(model).material_tint(frosted);
         let color = skia::Color4f::from(tint);
         let color = layers::types::Color::new_rgba(color.r, color.g, color.b, color.a);
-
-        if frosted {
-            // Blur on first, under a tint that is still opaque.
-            self.decoration_layer
-                .set_blend_mode(layers::types::BlendMode::BackgroundBlur);
-        }
-
-        if !animate {
-            self.decoration_layer.set_background_color(color, None);
-            if !frosted {
-                self.decoration_layer
-                    .set_blend_mode(layers::types::BlendMode::Normal);
-            }
-            return;
-        }
-
-        let transaction = self
-            .decoration_layer
-            .set_background_color(color, Transition::ease_out_quad(MATERIAL_FADE));
-        if !frosted {
-            // A full-window-width gaussian per frame, for a window nobody is
-            // looking at, buys nothing — but it has to run until the bar is
-            // opaque, or the frost is seen going away.
-            transaction.on_finish(
-                move |l: &Layer, _| l.set_blend_mode(layers::types::BlendMode::Normal),
-                true,
-            );
-        }
+        self.decoration_layer.set_background_color(color, None);
+        self.decoration_layer.set_blend_mode(if frosted {
+            layers::types::BlendMode::BackgroundBlur
+        } else {
+            layers::types::BlendMode::Normal
+        });
     }
 
     /// Push new titlebar state. No-op when nothing changed: this runs on every
@@ -444,12 +398,8 @@ impl WindowView {
     /// the bar at the client's frame rate.
     pub fn update_decoration(&self, model: WindowDecorationModel) {
         let current = self.view_decoration.get_state();
-        // Focus is the one change that fades rather than lands: everything
-        // else about the bar is redrawn, but the material moves. Done before
-        // the equality check below, since a change of focus alone still has to
-        // reach the layer.
         // `first` is the very first state a bar is given: the window has just
-        // appeared, and there is no previous material to fade from.
+        // appeared.
         let first = current.width == 0.0;
         if first || current.corner_radius != model.corner_radius || current.scale != model.scale {
             // The tint is the layer's background now, so the layer has to
@@ -468,7 +418,7 @@ impl WindowView {
             );
         }
         if first || current.active != model.active || current.dark != model.dark {
-            self.fade_decoration_material(&model, !first);
+            self.set_decoration_material(&model);
         }
         if current.width == model.width
             && current.height == model.height

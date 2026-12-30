@@ -1243,10 +1243,6 @@ struct FilesWindow {
     /// second rather than on every pass.
     app_menu_at: std::time::Instant,
     state: Arc<Mutex<Browser>>,
-    /// The panel materials' fade, which the scene runs and this drains: the
-    /// blur it wants switched, and whether it is still running. Held here
-    /// because the window is — see `scene::FrostState`.
-    frost: Option<Arc<scene::FrostState>>,
     /// The window's opaque region as last declared, so it is only sent again
     /// when the file area actually moves.
     opaque_region: Option<Rect>,
@@ -1583,7 +1579,6 @@ impl FilesWindow {
             info_window: Rc::new(RefCell::new(None)),
             open_with_window: Rc::new(RefCell::new(None)),
             state: Arc::new(Mutex::new(browser)),
-            frost: None,
             opaque_region: None,
             material_dark: None,
             modifiers: Arc::new(Mutex::new(Modifiers::default())),

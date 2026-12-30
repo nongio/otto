@@ -2744,7 +2744,7 @@ impl App for SettingsApp {
         }
         // The material's colour goes on the compositor's layer, not into the
         // buffer: `BackgroundBlur` blurs what is behind the layer and tints
-        // the result with this colour, and the window fades that tint between
+        // the result with this colour, and the window switches that tint between
         // its translucent and opaque forms as focus comes and goes. A ground
         // painted into the buffer — even a translucent one — would sit on top
         // of all of it, which is why `render_ground` leaves the sidebar to

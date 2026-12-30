@@ -45,15 +45,6 @@ type CanvasDrawFn = Arc<Mutex<Option<Box<dyn FnMut(&skia_safe::Canvas) + Send>>>
 /// The presses on the title bar, counted into double clicks.
 type PressMark = Arc<Mutex<crate::input::Clicks>>;
 
-/// How long the material takes to fade between its frosted and opaque forms,
-/// in seconds.
-///
-/// The blend mode is switched at the opaque end of that fade, in both
-/// directions, so the frost never appears or disappears in view — what the eye
-/// follows is the tint thinning or thickening, and the toggle underneath it is
-/// always hidden by a fully opaque cover.
-const MATERIAL_FADE: f64 = 0.3;
-
 /// Window component using ToplevelSurface
 ///
 /// This is a high-level window component that uses ToplevelSurface for
@@ -91,7 +82,7 @@ pub struct Window {
     /// The colour the window's material is tinted with while it is frosted.
     ///
     /// Held here rather than pushed straight at the style because the window
-    /// has to fade between it and its opaque form as focus comes and goes —
+    /// has to switch between it and its opaque form as focus comes and goes —
     /// see [`Window::update_material`]. `None` means the application never
     /// asked for a material and the background is whatever
     /// [`Window::set_background`] last set.
@@ -100,9 +91,6 @@ pub struct Window {
     /// of focus can tell which way it is going. Not the same as
     /// `blur_wanted`: this follows activation too.
     frosted: Arc<AtomicBool>,
-    /// The application fades its own materials, and so owns the moment the
-    /// frost may be switched — see [`Window::set_fades_own_material`].
-    fades_own_material: Arc<AtomicBool>,
     /// When and where the last press on the titlebar landed, for the double
     /// click that zooms the window — see [`Window::titlebar_press`].
     last_titlebar_press: PressMark,
@@ -215,7 +203,6 @@ impl Window {
             blur_wanted: Arc::new(AtomicBool::new(false)),
             material: Arc::new(RwLock::new(None)),
             frosted: Arc::new(AtomicBool::new(false)),
-            fades_own_material: Arc::new(AtomicBool::new(false)),
             last_titlebar_press: Arc::new(Mutex::new(crate::input::Clicks::default())),
             frame_variant: Arc::new(AtomicU8::new(variant_code(
                 crate::components::titlebar::DecorationVariant::Floating,
@@ -436,27 +423,13 @@ impl Window {
     /// application doing anything.
     pub fn set_background_blur(&self, enabled: bool) {
         self.blur_wanted.store(enabled, Ordering::Relaxed);
-        self.update_material(false);
+        self.update_material();
     }
 
     /// Whether the application asked for a blurred backdrop, regardless of
     /// whether the window is focused right now.
     pub fn background_blur(&self) -> bool {
         self.blur_wanted.load(Ordering::Relaxed)
-    }
-
-    /// Hand the frost's timing to the application.
-    ///
-    /// A window told its material by [`Window::set_material`] fades that
-    /// material itself and hides the blur toggle under the opaque end of the
-    /// fade, so focus is all it needs to know. An application that composites
-    /// its *own* materials — panels on its own scene, the way otto-files does
-    /// — owns that fade, and so owns the only moment the toggle is invisible.
-    /// With this set the window stops following focus and waits to be told:
-    /// [`Window::set_frost`] before the panels start to thin, and again once
-    /// they have finished filling in.
-    pub fn set_fades_own_material(&self, fades: bool) {
-        self.fades_own_material.store(fades, Ordering::Relaxed);
     }
 
     /// Tell the compositor where this window paints opaque pixels, in points.
@@ -537,30 +510,9 @@ impl Window {
         region.destroy();
     }
 
-    /// Turn the compositor's backdrop blur on or off now, for a window that
-    /// has taken the timing over with [`Window::set_fades_own_material`].
-    ///
-    /// Still subject to the application having asked for a blurred backdrop at
-    /// all: under a compositor that carries no surface style, or with the blur
-    /// switched off, this does nothing.
-    pub fn set_frost(&self, frosted: bool) {
-        let frosted = frosted && self.blur_wanted.load(Ordering::Relaxed);
-        let Some(style) = self.surface_style() else {
-            if self.frosted.swap(frosted, Ordering::Relaxed) != frosted {
-                self.set_effect_blur(frosted);
-            }
-            return;
-        };
-        let frosted = frosted && crate::frosting::enabled();
-        if self.frosted.swap(frosted, Ordering::Relaxed) == frosted {
-            return;
-        }
-        self.set_blend_mode(&style, frosted);
-    }
-
     /// The frost on a compositor without Otto's surface style, through
-    /// `ext_background_effect_v1` where it is offered. There is no tint and no
-    /// fade on that side: the application's materials are painted into the
+    /// `ext_background_effect_v1` where it is offered. There is no tint
+    /// on that side: the application's materials are painted into the
     /// buffer, so the blur is all there is to switch.
     ///
     /// Committed here, because the region only lands with a commit and a
@@ -583,7 +535,7 @@ impl Window {
     ///
     /// Give it the *translucent* material — the colour the window should have
     /// while it is frosted. What it looks like unfocused is derived from it
-    /// (the same hue, fully opaque), so the two ends of the fade always agree.
+    /// (the same hue, fully opaque), so the two always agree.
     ///
     /// This has to go through the window rather than straight at the surface
     /// style: the window is what knows whether it is focused, and therefore
@@ -592,7 +544,7 @@ impl Window {
         if let Ok(mut material) = self.material.write() {
             *material = Some(color.into());
         }
-        self.update_material(false);
+        self.update_material();
     }
 
     /// The material's opaque form: the same hue with nothing behind it.
@@ -603,101 +555,37 @@ impl Window {
         skia_safe::Color::from_argb(0xFF, color.r(), color.g(), color.b())
     }
 
-    /// Bring the surface's frost and tint in line with the window's state,
-    /// fading between them when `animate` is set.
+    /// Bring the surface's frost and tint in line with the window's state.
     ///
-    /// The order matters in both directions, and it is not symmetric:
-    ///
-    /// - **Losing focus**: keep the blur, fade the tint to opaque, and only
-    ///   when that has finished take the blur away. Dropping it first would
-    ///   show the sharp desktop through a still-translucent tint for the whole
-    ///   fade.
-    /// - **Gaining focus**: put the blur on first, then fade the tint back
-    ///   down to translucent. The frost appears behind an opaque cover that
-    ///   thins to reveal it, rather than snapping in.
-    ///
-    /// Either way the opaque tint is the cover the blur is switched under.
-    fn update_material(&self, animate: bool) {
+    /// Both change at once. The blur goes on before the tint thins and comes
+    /// off after it fills in, so the bare desktop never shows through.
+    fn update_material(&self) {
+        let frost = self.wants_frost();
         let Some(style) = self.surface_style() else {
             // The material is painted into the buffer here, so all that
-            // follows focus is the blur, and — for a window that fades its own
-            // materials — only its arrival: the application times the leaving.
-            let frost = self.wants_frost();
-            if frost || !self.fades_own_material.load(Ordering::Relaxed) {
-                self.set_frost(frost);
+            // follows focus is the blur.
+            if self.frosted.swap(frost, Ordering::Relaxed) != frost {
+                self.set_effect_blur(frost);
             }
             return;
         };
-        let Some(material) = self.material.read().ok().and_then(|m| *m) else {
-            let frost = self.wants_frost();
-            if self.fades_own_material.load(Ordering::Relaxed) {
-                // Only the *off* direction is the application's to time.
-                // Turning the frost on is safe at any moment before its
-                // materials start to thin, and a configure always lands
-                // before the frame that thins them — where waiting to be
-                // told would cost a frame of translucent panels over an
-                // unblurred desktop. Turning it off is the opposite: it
-                // waits for them to fill in, and the application says when
-                // with `set_frost`.
-                if frost {
-                    self.set_frost(true);
-                }
-                return;
-            }
-            // No material to fade: the blend mode is all there is to set.
-            self.set_blend_mode(&style, frost);
-            return;
-        };
-
-        let frost = self.wants_frost();
-        if self.frosted.swap(frost, Ordering::Relaxed) == frost && animate {
-            return;
-        }
-
-        let target = if frost {
-            material
-        } else {
-            Self::opaque_material(material)
-        };
-
-        // Gaining the frost: it goes on first, under the opaque cover.
+        self.frosted.store(frost, Ordering::Relaxed);
         if frost {
             self.set_blend_mode(&style, true);
         }
-
-        if !animate {
-            Self::push_color(&style, target);
-            if !frost {
-                self.set_blend_mode(&style, false);
-            }
-            return;
-        }
-
-        let Some(scene) = AppContext::surface_style_manager() else {
-            Self::push_color(&style, target);
-            if !frost {
-                self.set_blend_mode(&style, false);
-            }
-            return;
-        };
-        let qh = AppContext::queue_handle();
-        let transaction = scene.begin_transaction(qh, ());
-        transaction.set_duration(MATERIAL_FADE);
-        Self::push_color(&style, target);
-
-        // Losing the frost: the blur comes off only once the cover is fully
-        // opaque, which is what the completion event is for.
-        if !frost {
-            transaction.enable_completion_event();
-            let style_for_completion = style.clone();
-            AppContext::register_transaction_completion_callback(
-                transaction.id(),
-                Box::new(move || {
-                    style_for_completion.set_blend_mode(otto_surface_style_v1::BlendMode::Normal);
-                }),
+        if let Some(material) = self.material.read().ok().and_then(|m| *m) {
+            Self::push_color(
+                &style,
+                if frost {
+                    material
+                } else {
+                    Self::opaque_material(material)
+                },
             );
         }
-        transaction.commit();
+        if !frost {
+            self.set_blend_mode(&style, false);
+        }
     }
 
     /// Whether the compositor should be frosting the surface right now.
@@ -734,10 +622,11 @@ impl Window {
                 let _ = surface.handle_configure(configure, serial);
             }
         }
-        // The configure is where activation arrives, so the frost follows it —
-        // and fades, since this is the one place it changes for a reason the
-        // user can see.
-        self.update_material(true);
+        // The configure is where activation arrives, so the frost follows it.
+        // Most configures change nothing here: a resize sends one per motion.
+        if self.wants_frost() != self.frosted.load(Ordering::Relaxed) {
+            self.update_material();
+        }
         // Whether the window is tiled arrives here too, and the frame's
         // corners follow the decoration a tile wears.
         self.sync_frame_corners();

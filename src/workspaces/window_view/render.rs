@@ -51,9 +51,8 @@ pub fn decoration_for(state: &WindowDecorationModel) -> WindowDecoration {
         // bar is filled in rather than left translucent over the desktop.
         backdrop_blur: 0.0,
         blurred: state.active && crate::theme::frosting(),
-        // The tint rides on the decoration layer instead of this paint, so
-        // focus can fade it between the frosted and the opaque form without
-        // repainting the bar — see `WindowView::fade_decoration_material`.
+        // The tint rides on the decoration layer instead of this paint, next
+        // to the blur it tints — see `WindowView::set_decoration_material`.
         tint_on_layer: true,
         ..Default::default()
     }
@@ -100,10 +99,10 @@ pub fn view_window_decoration(
             },
             None,
         ))
-        // The blend mode and the tint are not set here: they are animated on
-        // the layer itself when focus changes, and a rebuild of this tree
-        // would snap them back to whatever this said. See
-        // `WindowView::fade_decoration_material`, which owns both.
+        // The blend mode and the tint are not set here: they follow the
+        // focus on the layer itself, and a rebuild of this tree would put them
+        // back to whatever this said. See
+        // `WindowView::set_decoration_material`, which owns both.
         .content(Some(draw))
         .pointer_events(false)
         .build()

@@ -74,15 +74,6 @@ impl FilesWindow {
         // window then draws without its grounds rather than not at all.
         let scene = Arc::new(Mutex::new(window.layer_node().map(scene::Scene::new)));
 
-        // The panels are this client's own layers, so the fade between their
-        // translucent and their filled-in forms is the scene's to run — and
-        // with it the only moment the blur can be switched without being seen
-        // doing it. The window stops following focus and waits to be told; see
-        // `scene::FrostState`, which `on_update` drains.
-        if let Some(scene) = scene.lock().unwrap().as_ref() {
-            self.frost = Some(scene.frost_state());
-        }
-
         // The menus in the top bar, for a browser window; a file dialog
         // belongs to the app that opened it, whose menus stay.
         let menus = {
@@ -361,19 +352,6 @@ impl FilesWindow {
 
     pub(super) fn on_update(&mut self, _ctx: &AppContext) {
         self.follow_app_menu();
-
-        // The scene decides when the compositor's backdrop blur may be
-        // switched — it owns the fade the switch has to hide under — but the
-        // window is what carries the request, so it is applied here.
-        if let (Some(frost), Some(window)) = (self.frost.as_ref(), self.window.as_ref()) {
-            let fading = frost.is_fading();
-            if let Some(frosted) = frost.take_pending() {
-                window.set_frost(frosted);
-            }
-            if fading {
-                window.request_frame();
-            }
-        }
 
         // The file area's paper is opaque whether or not the window is frosted
         // — see `scene::Scene::sync_materials` — so the compositor need not
@@ -663,9 +641,6 @@ impl FilesWindow {
             || browser.opening.is_some()
             // Sidebar rows standing aside for a sort, or easing back.
             || browser.place_shifts_animating()
-            // The panel materials' fade runs on this client's own engine, and
-            // an engine only advances when it is ticked.
-            || self.frost.as_ref().is_some_and(|frost| frost.is_fading())
             // A blinking caret needs the same steady clock, and for the same
             // reason: nothing else is going to ask for the next frame.
             || browser.has_focused_input()

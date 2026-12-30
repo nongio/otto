@@ -80,32 +80,21 @@ whenever there is no blur behind the window — it is unfocused, the application
 never asked for one, or the compositor cannot provide one — every translucent
 panel material is drawn at full opacity in the same colour instead.
 
-**The change is a fade, not a cut.** The material moves between its
-translucent and its filled-in form over about a third of a second rather than
-snapping, and the blur is switched at the *opaque* end of that fade in both
-directions — whether the material belongs to the window, to the compositor's
-own title bar, or to panels an application composites for itself — so the frost is never seen arriving or leaving, only the tint
-thinning to reveal it or thickening to cover it. Losing focus therefore keeps
-blurring until the material is fully opaque; gaining it turns the blur on
-before the material has started to thin. A window the compositor decorates
-fades on the same schedule as one that draws its own bar.
-
-An application that composites its own materials owns their fade, and with it
-the moment the blur may be dropped — it says when. Turning the blur *on* stays
-the window's, since focus is known before the frame in which those materials
-start to thin, and waiting to be told would cost exactly the frame the
-atomicity rule below forbids.
+**The change is a cut, not a fade.** The material and the blur switch together,
+at once — whether the material belongs to the window, to the compositor's own
+title bar, or to panels an application composites for itself. A window the
+compositor decorates switches exactly as one that draws its own bar. The
+focus hairline of a borderless tile switches at once too.
 
 **Restoring.** An application states once that it wants a blurred backdrop. The
 window drops and restores that blur as focus comes and goes, without the
 application asking again.
 
 **Atomicity.** No frame may show a translucent material over an unblurred
-desktop. Where the material changes in one step — a client's own panels
-repainting — that step and the blur change reach the compositor in the same
-commit. Where it fades, the ordering above is what guarantees it instead: the
-blur only ever turns off under a material that has already finished filling
-in, and only ever turns on under one that has not yet started to thin.
+desktop. The material and the blur change reach the compositor together, the
+blur going on before the material thins and coming off after it fills in.
+Panels an application composites itself may follow a frame later: they sit over
+the window's own material, which has already changed.
 
 **Cmd+W closes the focused window.** The toolkit handles it, so every kit
 application gets it without asking. Cmd reaches a client as `logo`, or as
@@ -150,13 +139,11 @@ close, and quitting a bar or an island on Cmd+W would be a surprise.
 
 ## Rationale
 
-- **Why the blur is toggled under an opaque cover.** The toggle itself is a
-  step change — a surface either has a blurred backdrop or it does not, and
-  there is no half a gaussian. Fading the material without moving the toggle
-  to the opaque end of the fade just makes that step visible for longer:
-  the frost pops in against a half-thinned tint. Hiding the step under the
-  one moment when nothing can be seen through the material is what makes the
-  whole transition read as a single fade.
+- **Why a cut.** Until December 2026 the material faded over a third of a
+  second. Everything that shows the window has to be drawn again on each frame
+  of such a fade: its exposé preview, the workspace thumbnail, the blur itself.
+  Focus moves most often just when the compositor is busiest, as exposé or a
+  workspace switch starts, and nobody is watching a titlebar's tint then.
 - **Why drop the blur rather than dim it.** A full-window gaussian every frame
   is the most expensive thing the compositor does on a window's behalf, and it
   is spent on a window nobody is looking at. Dropping it is both the cheaper
