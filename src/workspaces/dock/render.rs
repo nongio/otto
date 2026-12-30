@@ -244,23 +244,14 @@ pub fn setup_progress_layer(layer: &Layer, icon_width: f32) {
     layer.set_position(Point { x: pos_x, y: pos_y }, None);
 }
 
-pub fn setup_app_icon(
-    layer: &Layer,
-    icon_layer: &Layer,
-    application: Application,
-    icon_width: f32,
-    running: bool,
-) {
+/// Lays out an app's slot in the dock. The icon itself is a mirror of the
+/// stack `AppIconsManager` owns, added to the slot by the caller.
+pub fn setup_app_icon(layer: &Layer, application: Application, icon_width: f32) {
     let app_name = application
         .desktop_name()
         .clone()
         .unwrap_or(application.identifier.clone());
 
-    // `draw_app_icon` no longer draws the running indicator; pass `running` here only
-    // to keep the public signature stable — running indicator is a separate layer.
-    let _ = running;
-    let draw_picture = Some(draw_app_icon(&application));
-    let _height_padding = icon_width * 0.20;
     let container_tree = LayerTreeBuilder::default()
         .key(app_name)
         .layout_style(taffy::Style {
@@ -284,30 +275,6 @@ pub fn setup_app_icon(
         .build()
         .unwrap();
     layer.build_layer_tree(&container_tree);
-
-    let icon_tree = LayerTreeBuilder::default()
-        .key("icon")
-        .layout_style(taffy::Style {
-            display: taffy::Display::Block,
-            position: taffy::Position::Relative,
-            ..Default::default()
-        })
-        .size((
-            Size {
-                width: taffy::Dimension::Percent(1.0),
-                height: taffy::Dimension::Percent(1.0),
-            },
-            None, // None
-        ))
-        .pointer_events(false)
-        // EXPERIMENT P4: enable picture+image caching on dock icon layers (icons are static)
-        .picture_cached(true)
-        .image_cache(true)
-        .background_color(Color::new_rgba(1.0, 0.0, 0.0, 0.0))
-        .content(draw_picture)
-        .build()
-        .unwrap();
-    icon_layer.build_layer_tree(&icon_tree);
 }
 
 pub fn setup_miniwindow_icon(layer: &Layer, inner_layer: &Layer, icon_width: f32) {

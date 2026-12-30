@@ -1382,6 +1382,53 @@ mod headless_tests {
         (toplevel, sub)
     }
 
+    /// Every layer in the scene, whatever tree it is in. Unlike
+    /// `scene_node_count` this sees below the roots.
+    fn layer_count(handle: &HeadlessHandle) -> usize {
+        fn count(node: &layers::engine::scene::SceneNodeSnapshot) -> usize {
+            1 + node.children.iter().map(count).sum::<usize>()
+        }
+        handle.scene_snapshot().nodes.iter().map(count).sum()
+    }
+
+    /// A window, its subsurfaces and its dock icon take all their layers with
+    /// them, also those that were never shown. A layer that never got a parent
+    /// is not deleted with the window's and would stay for the session.
+    #[test]
+    #[serial]
+    fn opening_and_closing_windows_leaves_no_layers_behind() {
+        let handle = start_compositor();
+        let open_and_close = |windows: usize| {
+            let mut client = connect_client(&handle);
+            for _ in 0..windows {
+                let toplevel = client.create_toplevel("leaky", 400, 300);
+                handle.wait(Duration::from_millis(60));
+                let _ = client.roundtrip();
+                let surface = toplevel.lock().unwrap().surface.clone();
+                client.create_unmapped_subsurface(&surface);
+                toplevel.lock().unwrap().commit_frame();
+                let _ = client.roundtrip();
+            }
+            handle.settle(300);
+            assert_eq!(handle.window_count(), windows);
+            drop(client);
+            // The windows fade out, then the dock lets go of the app's icon.
+            for _ in 0..4 {
+                handle.wait(Duration::from_millis(300));
+                handle.settle(300);
+            }
+            assert_eq!(handle.window_count(), 0);
+            layer_count(&handle)
+        };
+
+        // The first round creates what the app keeps for good: its icon.
+        let settled = open_and_close(1);
+        assert_eq!(open_and_close(1), settled);
+        assert_eq!(open_and_close(3), settled);
+
+        handle.stop();
+    }
+
     /// Every client that quits destroys its toplevel and its surfaces in one
     /// flush. The window keeps drawing its last frame while it fades, so the
     /// surface layers (root and subsurface) must outlive the surfaces and

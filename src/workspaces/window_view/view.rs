@@ -148,8 +148,10 @@ impl WindowView {
         edge_layer.set_hidden(true);
         edge_layer.set_pointer_events(false);
 
-        // The edge layer is parented by `stack_lit_edge`, into the client's
-        // root surface layer, once the window has one.
+        // `stack_lit_edge` moves the edge layer into the client's root surface
+        // layer. It starts out here because most windows never get a lit edge,
+        // and a layer without a parent would outlive its window.
+        let _ = layers_engine.append_layer(&edge_layer, layer.id());
         let _ = layers_engine.append_layer(&decoration_layer, layer.id());
         let _ = layers_engine.append_layer(&border_layer, layer.id());
 

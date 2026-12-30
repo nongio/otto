@@ -1043,16 +1043,7 @@ impl DockView {
                     // icon_scaler wraps icon_mirror: fixed size, scales to fill the magnified slot
                     let icon_scaler = self.layers_engine.new_layer();
 
-                    // Dummy icon_layer just to set up new_layer's container layout via setup_app_icon.
-                    // The real icon content lives in AppIconsManager.
-                    let dummy_icon_layer = self.layers_engine.new_layer();
-                    setup_app_icon(
-                        &new_layer,
-                        &dummy_icon_layer,
-                        app_copy.clone(),
-                        available_icon_width,
-                        *running,
-                    );
+                    setup_app_icon(&new_layer, app_copy.clone(), available_icon_width);
 
                     // Set up icon_scaler as an absolute-positioned square with a fixed size.
                     // Its scale is animated during magnification to fill the parent slot;

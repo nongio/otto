@@ -638,6 +638,24 @@ impl TestClient {
         (surface, subsurface, buffer)
     }
 
+    /// A subsurface of `parent` that never gets a buffer, so it never shows.
+    /// Terminals and video players keep such surfaces around for overlays.
+    pub fn create_unmapped_subsurface(
+        &mut self,
+        parent: &wl_surface::WlSurface,
+    ) -> (wl_surface::WlSurface, wl_subsurface::WlSubsurface) {
+        let subcompositor = self
+            .state
+            .wl_subcompositor
+            .clone()
+            .expect("wl_subcompositor not bound");
+        let surface = self.create_surface();
+        let subsurface = subcompositor.get_subsurface(&surface, parent, &self.qh, ());
+        parent.commit();
+        let _ = self.roundtrip();
+        (surface, subsurface)
+    }
+
     /// Bring up a layer-shell surface — a panel, the way otto-bar does — with
     /// a `width`x`height` SHM buffer, anchored to the top-left of the output
     /// the compositor picks for it.

@@ -2529,14 +2529,22 @@ impl<BackendData: Backend> Otto<BackendData> {
     /// (see `Otto::hold_frame_of_dying_surface`), is only forgotten here: the
     /// fade still draws it, and it goes with the window layer once
     /// the fade has ended (`Workspaces::reap_closed_windows`).
+    /// A layer without a parent is in no window (a subsurface that was never
+    /// shown), so nothing would take it along: it goes at once.
     pub(crate) fn destroy_layer_for_surface(
         &mut self,
         surface_id: &smithay::reexports::wayland_server::backend::ObjectId,
     ) {
         if let Some(layer) = self.surface_layers.remove(surface_id) {
-            if !self.workspaces.is_closing_surface(surface_id)
-                && !self.is_dying_window_surface(surface_id)
-            {
+            let in_a_window = self.layers_engine.scene().with_arena(|arena| {
+                arena
+                    .get(layer.id.into())
+                    .is_some_and(|node| node.parent().is_some())
+            });
+            let fades_out = in_a_window
+                && (self.workspaces.is_closing_surface(surface_id)
+                    || self.is_dying_window_surface(surface_id));
+            if !fades_out {
                 self.layers_engine.mark_for_delete(layer.id);
             }
         }
