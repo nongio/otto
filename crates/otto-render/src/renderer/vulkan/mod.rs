@@ -74,6 +74,7 @@ use self::{
     sync::{SyncFdSupport, SyncPool},
     texture::{TargetKind, TextureBacking, TextureMemory},
 };
+use crate::render_phase_stats::{FlushStep, FlushTimer};
 use crate::renderer::{skia_surface::surface_props, SkiaSurface};
 
 /// Skia's resource cache budget: room for exposé's scratch targets on a
@@ -453,10 +454,13 @@ impl SkiaVkRenderer {
         &mut self,
         target: &SkiaVkTarget,
     ) -> Result<SyncPoint, SkiaVkError> {
+        let mut timer = FlushTimer::start();
         self.flush_target(target);
         self.ctx().flush(None);
+        timer.finish_step(FlushStep::Draws);
         self.release_sampled();
         self.ctx().submit(None);
+        timer.finish_step(FlushStep::Submit);
         let sync = match self.sync_pool.signal(&self.device, self.sync_fd)? {
             Some(sync) => {
                 if !self.fence_sampled_reads(sync.fd()) {
@@ -472,6 +476,7 @@ impl SkiaVkRenderer {
         // has used for a while (an exposé closed, a window gone) goes back.
         self.ctx()
             .perform_deferred_cleanup(RESOURCE_IDLE_RELEASE, None);
+        timer.finish_step(FlushStep::Sync);
         self.debug_gpu_memory();
         Ok(sync)
     }

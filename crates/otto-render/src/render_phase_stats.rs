@@ -12,6 +12,9 @@
 //!    (Skia resolves and submits GL commands; on EGL this can include
 //!    implicit waits)
 //!
+//! On Vulkan, phase (4) is split further (`FlushStep`), next to the CPU time
+//! the thread spent in it: a flush that takes long but little CPU is waiting.
+//!
 //! Phases (3) and (4) are recorded from shared rendering code and only
 //! drained/logged from the udev path. The recording is a few relaxed atomic
 //! adds per phase per frame.
@@ -326,6 +329,86 @@ pub fn record_skia_flush(elapsed: Duration) {
 #[inline]
 pub fn record_skia_flush(_elapsed: std::time::Duration) {}
 
+/// What the Vulkan renderer does inside a `skia_flush`, in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlushStep {
+    /// Skia turns the recorded draws into command buffers.
+    Draws,
+    /// The command buffers go to the queue.
+    Submit,
+    /// The frame's fence is made and attached, finished work is freed.
+    Sync,
+}
+
+#[cfg(feature = "perf-counters")]
+static FLUSH_DRAWS: Phase = Phase::new();
+#[cfg(feature = "perf-counters")]
+static FLUSH_SUBMIT: Phase = Phase::new();
+#[cfg(feature = "perf-counters")]
+static FLUSH_SYNC: Phase = Phase::new();
+/// CPU time of the thread over all three steps.
+#[cfg(feature = "perf-counters")]
+static FLUSH_CPU: Phase = Phase::new();
+
+/// Times the steps of one flush; free without `perf-counters`.
+#[derive(Debug)]
+pub struct FlushTimer {
+    #[cfg(feature = "perf-counters")]
+    last: Instant,
+    #[cfg(feature = "perf-counters")]
+    cpu_start: Duration,
+}
+
+#[cfg(feature = "perf-counters")]
+fn thread_cpu_time() -> Duration {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `now` is a valid timespec to write to. On failure it stays zero.
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) };
+    Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+}
+
+#[cfg(feature = "perf-counters")]
+impl FlushTimer {
+    #[inline]
+    pub fn start() -> Self {
+        Self {
+            last: Instant::now(),
+            cpu_start: thread_cpu_time(),
+        }
+    }
+
+    /// Ends `step`; the next one starts now.
+    #[inline]
+    pub fn finish_step(&mut self, step: FlushStep) {
+        let now = Instant::now();
+        let phase = match step {
+            FlushStep::Draws => &FLUSH_DRAWS,
+            FlushStep::Submit => &FLUSH_SUBMIT,
+            FlushStep::Sync => &FLUSH_SYNC,
+        };
+        phase.record((now - self.last).as_nanos() as u64);
+        self.last = now;
+        if step == FlushStep::Sync {
+            let cpu = thread_cpu_time().saturating_sub(self.cpu_start);
+            FLUSH_CPU.record(cpu.as_nanos() as u64);
+        }
+    }
+}
+
+#[cfg(not(feature = "perf-counters"))]
+impl FlushTimer {
+    #[inline]
+    pub fn start() -> Self {
+        Self {}
+    }
+
+    #[inline]
+    pub fn finish_step(&mut self, _step: FlushStep) {}
+}
+
 /// If at least `LOG_INTERVAL` has passed since the previous log, drain the
 /// counters and emit a single `tracing::debug!` line summarising each phase
 /// over that window. Cheap to call every frame: `scene_counts` walks the
@@ -410,6 +493,26 @@ pub fn log_if_due(scene_counts: impl FnOnce() -> SceneCounts) {
         "compose phase timings (per-second window)",
     );
 
+    let (fd_n, fd_total, fd_max) = FLUSH_DRAWS.drain();
+    let (fu_n, fu_total, fu_max) = FLUSH_SUBMIT.drain();
+    let (fy_n, fy_total, fy_max) = FLUSH_SYNC.drain();
+    let (fc_n, fc_total, fc_max) = FLUSH_CPU.drain();
+    if fd_n > 0 {
+        tracing::debug!(
+            target: "otto::perf.compose",
+            n = fd_n,
+            draws_mean_us = mean_us(fd_n, fd_total),
+            draws_max_us = max_us(fd_max),
+            submit_mean_us = mean_us(fu_n, fu_total),
+            submit_max_us = max_us(fu_max),
+            sync_mean_us = mean_us(fy_n, fy_total),
+            sync_max_us = max_us(fy_max),
+            cpu_mean_us = mean_us(fc_n, fc_total),
+            cpu_max_us = max_us(fc_max),
+            "flush step timings (per-second window)",
+        );
+    }
+
     // One line per plane that re-rendered in this window. Separate lines
     // rather than fields on the line above: the label set is dynamic, and a
     // plane that never redrew should be absent rather than logged as zero.
@@ -451,6 +554,22 @@ mod tests {
         assert_eq!(bucket_of(2_000), 16);
         assert_eq!(bucket_of(1_024_000), 160);
         assert_eq!(bucket_of(u64::MAX), BUCKETS - 1);
+    }
+
+    #[test]
+    fn a_waiting_flush_uses_little_cpu() {
+        let mut timer = FlushTimer::start();
+        std::thread::sleep(Duration::from_millis(20));
+        timer.finish_step(FlushStep::Draws);
+        timer.finish_step(FlushStep::Submit);
+        timer.finish_step(FlushStep::Sync);
+
+        let (n, wall, _) = FLUSH_DRAWS.drain();
+        assert_eq!(n, 1);
+        assert!(wall >= 20_000_000);
+        let (n, cpu, _) = FLUSH_CPU.drain();
+        assert_eq!(n, 1);
+        assert!(cpu < wall / 2, "slept {wall} ns, counted {cpu} ns of CPU");
     }
 
     #[test]

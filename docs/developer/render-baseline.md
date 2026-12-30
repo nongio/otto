@@ -80,7 +80,10 @@ unless the second is what you are measuring.
 With `perf-counters`, `crates/otto-render/src/render_phase_stats.rs` collects
 each phase's durations and logs once a second, whenever the session draws:
 
-- `otto::perf.compose`, means and maxima for reading by eye;
+- `otto::perf.compose`, means and maxima for reading by eye. On Vulkan, its
+  "flush step timings" line splits `skia_flush` into turning draws into
+  command buffers, submitting them, and fencing. `cpu_mean_us` well below the
+  sum of the three means the flush waits rather than works;
 - `otto::perf.frame`, one line for the script. Timings are histograms
   (`bucket:samples`, sixteen buckets per doubling from 1 µs), because
   histograms add up and percentiles do not.
