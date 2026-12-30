@@ -86,7 +86,10 @@ each phase's durations and logs once a second, whenever the session draws:
   sum of the three means the flush waits rather than works;
 - `otto::perf.frame`, one line for the script. Timings are histograms
   (`bucket:samples`, sixteen buckets per doubling from 1 µs), because
-  histograms add up and percentiles do not.
+  histograms add up and percentiles do not. `flips_after` and `uneven` say how
+  smooth the motion was: flips by how many refreshes after the previous one
+  they came (`4` is four or more), and how many came after a different number
+  than the flip before. Only the log has these two, the script leaves them out.
 
 An idle session logs nothing until it next draws, so a line can cover many
 seconds; `window_ms` says how many. The scene is counted once per line, not

@@ -132,16 +132,11 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             smithay::backend::drm::DrmEventTime::Monotonic(tp) => Some(tp),
             smithay::backend::drm::DrmEventTime::Realtime(_) => None,
         });
-        crate::render_phase_stats::record_flip(
-            surface
-                .frame_due
-                .take()
-                .zip(flipped_at)
-                .map(|(due, flipped)| {
-                    super::schedule::missed_refreshes(due, flipped, surface.frame_period_us)
-                })
-                .unwrap_or(0),
-        );
+        crate::render_phase_stats::record_flip(surface.frame_due.take().zip(flipped_at).map(
+            |(due, flipped)| {
+                super::schedule::missed_refreshes(due, flipped, surface.frame_period_us)
+            },
+        ));
         let schedule_render =
             match surface.compositor.frame_submitted() {
                 Ok(user_data) => {

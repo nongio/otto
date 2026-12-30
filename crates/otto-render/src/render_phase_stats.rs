@@ -250,6 +250,59 @@ pub struct SceneCounts {
 static FLIPS: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "perf-counters")]
 static MISSED: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "perf-counters")]
+static CADENCE: Mutex<Cadence> = Mutex::new(Cadence::new());
+
+/// How evenly frames are shown. A frame rate does not tell: a steady flip on
+/// every second refresh and a mix of one and three add up to the same.
+#[cfg(feature = "perf-counters")]
+struct Cadence {
+    /// Flips by how many refreshes after the previous one they came: one,
+    /// two, three, four or more.
+    after: [u64; 4],
+    /// Flips that came after a different number of refreshes than the flip
+    /// before them.
+    uneven: u64,
+    last: Option<u32>,
+}
+
+#[cfg(feature = "perf-counters")]
+impl Cadence {
+    const fn new() -> Self {
+        Self {
+            after: [0; 4],
+            uneven: 0,
+            last: None,
+        }
+    }
+
+    /// `missed_refreshes` is `None` for a flip nobody was waiting for, the
+    /// first after an idle spell: it says nothing about the rhythm.
+    fn record(&mut self, missed_refreshes: Option<u32>) {
+        let Some(missed) = missed_refreshes else {
+            self.last = None;
+            return;
+        };
+        self.after[(missed as usize).min(3)] += 1;
+        if self.last.is_some_and(|last| last != missed) {
+            self.uneven += 1;
+        }
+        self.last = Some(missed);
+    }
+
+    /// `(refreshes:flips, uneven)`, counting anew from here. The rhythm
+    /// itself carries on into the next window.
+    fn drain(&mut self) -> (String, u64) {
+        let after = std::mem::take(&mut self.after);
+        let after = after
+            .iter()
+            .enumerate()
+            .map(|(i, flips)| format!("{}:{flips}", i + 1))
+            .collect::<Vec<_>>()
+            .join(",");
+        (after, std::mem::take(&mut self.uneven))
+    }
+}
 
 /// Rectangles the engine reported per tick with damage. One per damaged
 /// layer, plus removed areas and blur shapes repainted whole.
@@ -260,16 +313,21 @@ static DAMAGE_RECTS: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "perf-counters")]
 static DAMAGE_RECTS_MAX: AtomicU64 = AtomicU64::new(0);
 
+/// Counts a completed page flip and the refreshes missed before it, `None`
+/// when no frame was due.
 #[cfg(feature = "perf-counters")]
 #[inline]
-pub fn record_flip(missed_refreshes: u32) {
+pub fn record_flip(missed_refreshes: Option<u32>) {
     FLIPS.fetch_add(1, Ordering::Relaxed);
-    MISSED.fetch_add(missed_refreshes.into(), Ordering::Relaxed);
+    MISSED.fetch_add(missed_refreshes.unwrap_or(0).into(), Ordering::Relaxed);
+    if let Ok(mut cadence) = CADENCE.lock() {
+        cadence.record(missed_refreshes);
+    }
 }
 
 #[cfg(not(feature = "perf-counters"))]
 #[inline]
-pub fn record_flip(_missed_refreshes: u32) {}
+pub fn record_flip(_missed_refreshes: Option<u32>) {}
 
 #[cfg(feature = "perf-counters")]
 #[inline]
@@ -428,12 +486,18 @@ pub fn log_if_due(scene_counts: impl FnOnce() -> SceneCounts) {
     *last = Some(now);
 
     let scene = scene_counts();
+    let (flips_after, uneven) = CADENCE
+        .lock()
+        .map(|mut cadence| cadence.drain())
+        .unwrap_or_default();
     // `key=value` pairs read by scripts/render-baseline.py: rename there too.
     tracing::debug!(
         target: "otto::perf.frame",
         window_ms = window.as_millis() as u64,
         flips = FLIPS.swap(0, Ordering::Relaxed),
         missed = MISSED.swap(0, Ordering::Relaxed),
+        flips_after = %flips_after,
+        uneven,
         layers = scene.layers,
         shown = scene.shown,
         occluders = scene.occluders,
@@ -570,6 +634,23 @@ mod tests {
         let (n, cpu, _) = FLUSH_CPU.drain();
         assert_eq!(n, 1);
         assert!(cpu < wall / 2, "slept {wall} ns, counted {cpu} ns of CPU");
+    }
+
+    #[test]
+    fn the_cadence_tells_steady_from_uneven() {
+        let mut steady = Cadence::new();
+        let mut mixed = Cadence::new();
+        for i in 0..10 {
+            steady.record(Some(1));
+            mixed.record(Some(if i % 2 == 0 { 0 } else { 2 }));
+        }
+        assert_eq!(steady.drain(), ("1:0,2:10,3:0,4:0".to_string(), 0));
+        assert_eq!(mixed.drain(), ("1:5,2:0,3:5,4:0".to_string(), 9));
+        // Draining keeps the rhythm; an idle spell ends it.
+        steady.record(Some(0));
+        steady.record(None);
+        steady.record(Some(7));
+        assert_eq!(steady.drain(), ("1:1,2:0,3:0,4:1".to_string(), 1));
     }
 
     #[test]
