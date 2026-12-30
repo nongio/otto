@@ -4279,7 +4279,7 @@ dependencies = [
 [[package]]
 name = "laye-rs"
 version = "1.19.2"
-source = "git+https://github.com/nongio/layers?tag=v1.19.2#bb07c17692345c3548278f29d666939caed390f2"
+source = "git+https://github.com/nongio/layers?rev=87a403536551c2830b3f13a81c98d55f51473b68#87a403536551c2830b3f13a81c98d55f51473b68"
 dependencies = [
  "bezier_easing",
  "bitflags 1.3.2",
@@ -4313,7 +4313,7 @@ dependencies = [
 [[package]]
 name = "layers-debug-server"
 version = "0.3.0"
-source = "git+https://github.com/nongio/layers?tag=v1.19.2#bb07c17692345c3548278f29d666939caed390f2"
+source = "git+https://github.com/nongio/layers?rev=87a403536551c2830b3f13a81c98d55f51473b68#87a403536551c2830b3f13a81c98d55f51473b68"
 dependencies = [
  "futures",
  "serde",

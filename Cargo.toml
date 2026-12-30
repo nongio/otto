@@ -223,10 +223,12 @@ too_many_arguments = "allow"
 # v1.16.0 (#26) keeps the backdrop blur from sampling past a layer's bounds and
 # carries the cancelled-change re-sync (#25). v1.15.0 brought
 # `Layer::set_blur_bounds` (#24).
+# v1.19.2 plus the unreleased branch perf/keep-carried-pictures: image caches
+# and mirrors kept while an ancestor moves them. Back to a tag once released.
 # For local development point this at the checkout — one edit, whole workspace:
 #   laye-rs = { path = "../layers", features = ["export-taffy"] }
 [workspace.dependencies]
-laye-rs = { git = "https://github.com/nongio/layers", tag = "v1.19.2", features = [
+laye-rs = { git = "https://github.com/nongio/layers", rev = "87a403536551c2830b3f13a81c98d55f51473b68", features = [
     "export-taffy",
 ] }
 
