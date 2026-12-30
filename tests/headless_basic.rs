@@ -1429,6 +1429,34 @@ mod headless_tests {
         handle.stop();
     }
 
+    /// A client may destroy a subsurface's `wl_surface` before its
+    /// `wl_subsurface`. The dying surface is then still in its window's tree,
+    /// and must not be given a new layer.
+    #[test]
+    #[serial]
+    fn a_surface_destroyed_before_its_subsurface_leaves_no_layer() {
+        let handle = start_compositor();
+        let mut client = connect_client(&handle);
+        let toplevel = client.create_toplevel("host", 400, 300);
+        handle.wait(Duration::from_millis(60));
+        let _ = client.roundtrip();
+        let parent = toplevel.lock().unwrap().surface.clone();
+        handle.settle(300);
+        let before = layer_count(&handle);
+
+        let (surface, subsurface) = client.create_unmapped_subsurface(&parent);
+        surface.destroy();
+        subsurface.destroy();
+        let _ = client.roundtrip();
+        toplevel.lock().unwrap().commit_frame();
+        let _ = client.roundtrip();
+        handle.wait(Duration::from_millis(60));
+        handle.settle(300);
+        assert_eq!(layer_count(&handle), before);
+
+        handle.stop();
+    }
+
     /// Every client that quits destroys its toplevel and its surfaces in one
     /// flush. The window keeps drawing its last frame while it fades, so the
     /// surface layers (root and subsurface) must outlive the surfaces and

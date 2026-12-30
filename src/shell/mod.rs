@@ -430,8 +430,6 @@ impl<BackendData: Backend> CompositorHandler for Otto<BackendData> {
         // Before the layer goes and smithay releases the textures.
         self.hold_frame_of_dying_surface(surface);
 
-        // Clean up the layer for this surface
-        self.destroy_layer_for_surface(&surface.id());
         self.forget_background_effect(&surface.id());
 
         // A decoration mode stashed for a surface that never became a toplevel
@@ -477,6 +475,11 @@ impl<BackendData: Backend> CompositorHandler for Otto<BackendData> {
             window.on_commit();
             self.update_window_view(&window);
         }
+
+        // Last: a surface destroyed ahead of its `wl_subsurface` is still in
+        // the window's tree here, and the update above would make it a new
+        // layer that nothing ever takes away.
+        self.destroy_layer_for_surface(&surface.id());
     }
 }
 
