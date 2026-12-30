@@ -32,8 +32,10 @@ next VBlank with little latency.
 ## Behavior
 
 - The compositor composes late in the period: `draw_delay_us` picks the
-  latest start at which its measured CPU plus GPU need, doubled for safety,
-  still lands before the next VBlank.
+  latest start at which the pass, CPU and GPU, still lands before the next
+  VBlank. The time it is given is the slowest of its last 16 passes, the
+  single slowest left out, plus 1 ms. A pass that does not fit one period
+  aims at the first VBlank it can make.
 - Frame callbacks are sent from the VBlank handler, as early in the period as
   possible, to every window and layer surface on the output, each with its
   visibility throttle.
@@ -65,6 +67,9 @@ next VBlank with little latency.
 - Sending the callback on every commit without a gap lets a client cycle at
   its own speed; two of its frames then meet one compose and the next finds
   none. Measured as dropped frames, not extra ones.
+- The margin has to follow how much passes vary. Doubling the average cost
+  whole refreshes: a workspace swipe that took a steady 4.6 ms was given
+  9.2 ms, more than a 120 Hz period, and ran at exactly 60.
 - Gating the tick on the compose interval deadlocks at half rate: a client at
   60 fps makes the compositor compose every other period, which reads as
   "not keeping up". The gate is the compositor's measured need instead.

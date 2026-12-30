@@ -161,14 +161,15 @@ This is the production loop, and the only one with real VBlank timing.
      cache whether it produced damage.
    - *Phase 2, at a deadline*: schedule the actual draw so that the pass —
      CPU and the GPU composite it submits — is done by the VBlank it aims
-     at, with the time doubled as margin: `n × frame_period − 2 × (average
-     CPU pass + average GPU composite)`, `n` the first number of periods the
-     budget fits, at least 1 ms (`schedule::draw_delay_us`). The GPU term is
+     at: `n × frame_period − budget`, `n` the first number of periods the
+     budget fits, at least 1 ms (`schedule::draw_delay_us`). The budget is
+     what recent passes really took: the slowest of the last 16, the single
+     slowest left out, plus 1 ms (`schedule::PassTimes`), so a steady pass
+     gets a thin margin and an uneven one a wide one. The GPU part is
      measured without blocking: each pass exports its primary fence as a
      sync file and the event loop notes when it becomes readable
-     (`watch_gpu_time`); the estimate rises fast and falls slowly. A budget
-     that fits one period aims at the next VBlank; one that does not (a
-     120 Hz panel with a few ms of composite) aims at every second VBlank
+     (`watch_pass`). A budget that fits one period aims at the next VBlank;
+     one that does not (exposé on a 120 Hz panel) aims at every second VBlank
      and still starts as late as that allows, so the output holds a cadence
      and clients keep most of a period to paint. Multi-GPU paths need a
      buffer copy after rendering with no reliable duration estimate, so they

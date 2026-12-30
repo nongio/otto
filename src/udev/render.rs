@@ -253,7 +253,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                             .map(|surface| {
                                 (
                                     surface.last_frame_pacing.clone().unwrap_or_default(),
-                                    surface.avg_render_time_us + surface.avg_gpu_time_us,
+                                    surface.pass_times.expected_us(),
                                 )
                             })
                         else {
@@ -350,10 +350,10 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             // VBlank as possible (minimises input latency) while still leaving
             // enough margin for the GPU command recording to finish on time.
             //
-            // Target = frame_period − 2×(avg CPU pass + avg GPU composite),
-            // at least 1 ms — see `schedule::draw_delay_us`. The GPU term is
-            // what keeps a 120 Hz panel at 120: the flip only lands once the
-            // composite is done, and that part is invisible to the CPU clock.
+            // Target = frame_period − what recent passes took, CPU and GPU —
+            // see `schedule::PassTimes`. The GPU part counts because the flip
+            // only lands once the composite is done, and the CPU clock does
+            // not see it.
             //
             // For multi-GPU paths a buffer copy is needed after rendering; we
             // have no reliable estimate for the copy duration, so we fire
@@ -364,14 +364,12 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             } else {
                 // output_refresh is in millihertz (mHz); convert to µs/frame.
                 let frame_period_us = 1_000_000_000f32 / output_refresh as f32;
-                let avg_us = surface.avg_render_time_us;
-                let gpu_us = surface.avg_gpu_time_us;
-                let draw_delay_us = super::schedule::draw_delay_us(frame_period_us, avg_us, gpu_us);
+                let budget_us = surface.pass_times.budget_us();
+                let draw_delay_us = super::schedule::draw_delay_us(frame_period_us, budget_us);
                 trace!(
                     draw_delay_us,
                     frame_period_us,
-                    avg_us,
-                    gpu_us,
+                    budget_us,
                     "scheduling draw phase on {:?}",
                     crtc
                 );
@@ -1917,7 +1915,6 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             self.update_dnd();
         }
 
-        // Update the running average of render time (EMA with α=0.1)
         let render_time_us = start.elapsed().as_micros() as f32;
         let has_animations = self.scene_element.has_pending_animations();
         let was_rendered = result.as_ref().map(|o| o.rendered).unwrap_or(false);
@@ -1925,8 +1922,6 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             super::schedule::after_pass(was_rendered, reschedule, has_animations);
         if let Some(device) = self.backend_data.backends.get_mut(&node) {
             if let Some(surface) = device.surfaces.get_mut(&crtc) {
-                surface.avg_render_time_us =
-                    surface.avg_render_time_us * 0.9 + render_time_us * 0.1;
                 if was_rendered {
                     surface.has_rendered_once = true;
                 } else {
@@ -1939,7 +1934,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             }
         }
         if was_rendered {
-            self.watch_gpu_time(node, crtc);
+            self.watch_pass(node, crtc, render_time_us);
         }
 
         if reschedule {
@@ -1949,19 +1944,19 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             };
             // Schedule the next render early enough to finish — CPU pass and
             // GPU composite — before the next VBlank; see
-            // `schedule::draw_delay_us` for the margin and the 1 ms floor.
+            // `schedule::draw_delay_us` and its 1 ms floor.
             //
             // `output_refresh` is in millihertz (mHz), so the frame period in
             // microseconds is 1_000_000_000 / refresh_mHz (not 1_000_000).
             let frame_period_us = 1_000_000_000f32 / output_refresh as f32;
-            let (avg_us, gpu_us) = self
+            let budget_us = self
                 .backend_data
                 .backends
                 .get(&node)
                 .and_then(|d| d.surfaces.get(&crtc))
-                .map(|s| (s.avg_render_time_us, s.avg_gpu_time_us))
-                .unwrap_or((2000.0, 0.0));
-            let delay_us = super::schedule::draw_delay_us(frame_period_us, avg_us, gpu_us);
+                .map(|s| s.pass_times.budget_us())
+                .unwrap_or_else(|| super::schedule::PassTimes::default().budget_us());
+            let delay_us = super::schedule::draw_delay_us(frame_period_us, budget_us);
             let delay = Duration::from_micros(delay_us as u64);
             crate::render_phase_stats::record_draw_delay(delay);
             let timer = Timer::from_duration(delay);
@@ -3349,13 +3344,8 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 let last = s.last_vblank?;
                 (s.frame_period_us > 0.0).then(|| {
                     let since = last.elapsed().as_micros() as f32;
-                    let gpu_us = s.avg_gpu_time_us;
-                    let delay = super::schedule::draw_delay_us(
-                        s.frame_period_us,
-                        s.avg_render_time_us,
-                        gpu_us,
-                    );
-                    let budget = super::schedule::draw_budget_us(s.avg_render_time_us, gpu_us);
+                    let budget = s.pass_times.budget_us();
+                    let delay = super::schedule::draw_delay_us(s.frame_period_us, budget);
                     super::schedule::wake_delay_us(since, s.frame_period_us, delay, budget)
                 })
             });
@@ -3386,49 +3376,48 @@ impl<A: RendererApi> Otto<UdevData<A>> {
 }
 
 impl<A: RendererApi> Otto<UdevData<A>> {
-    /// Times the GPU side of the pass just finished on `crtc`.
+    /// Records how long the pass just finished on `crtc` took: `cpu_us`, plus
+    /// the GPU time still to come.
     ///
     /// The primary fence signals when the composite is done; its sync file
     /// becomes readable then, and the event loop reports it without anyone
-    /// blocking. The time from now to that moment feeds `avg_gpu_time_us`,
-    /// which the next deadline counts (see `schedule::draw_delay_us`).
-    /// A fence that cannot be exported leaves the average as it was.
-    fn watch_gpu_time(&mut self, node: DrmNode, crtc: crtc::Handle) {
+    /// blocking. The next deadline is set from these totals (see
+    /// `schedule::PassTimes`). A fence that cannot be exported leaves the CPU
+    /// time to stand for the pass.
+    fn watch_pass(&mut self, node: DrmNode, crtc: crtc::Handle, cpu_us: f32) {
+        let record = move |data: &mut Self, gpu_us: f32| {
+            if let Some(surface) = data
+                .backend_data
+                .backends
+                .get_mut(&node)
+                .and_then(|d| d.surfaces.get_mut(&crtc))
+            {
+                surface.pass_times.record(cpu_us + gpu_us);
+            }
+        };
         #[cfg(feature = "renderer_sync")]
         {
-            let fd = self
+            let fence = self
                 .backend_data
                 .backends
                 .get(&node)
                 .and_then(|d| d.surfaces.get(&crtc))
                 .and_then(|s| s.pending_gpu_fence.export());
-            let Some(fd) = fd else {
-                return;
-            };
-            let submitted = Instant::now();
-            let source = Generic::new(fd, Interest::READ, Mode::Level);
-            let inserted = self.handle.insert_source(source, move |_, _, data| {
-                let gpu_time = submitted.elapsed();
-                crate::render_phase_stats::record_gpu_time(gpu_time);
-                if let Some(surface) = data
-                    .backend_data
-                    .backends
-                    .get_mut(&node)
-                    .and_then(|d| d.surfaces.get_mut(&crtc))
-                {
-                    let sample_us = gpu_time.as_micros() as f32;
-                    surface.avg_gpu_time_us =
-                        super::schedule::gpu_estimate_us(surface.avg_gpu_time_us, sample_us);
+            if let Some(fd) = fence {
+                let submitted = Instant::now();
+                let source = Generic::new(fd, Interest::READ, Mode::Level);
+                let inserted = self.handle.insert_source(source, move |_, _, data| {
+                    let gpu_time = submitted.elapsed();
+                    crate::render_phase_stats::record_gpu_time(gpu_time);
+                    record(data, gpu_time.as_micros() as f32);
+                    Ok(PostAction::Remove)
+                });
+                match inserted {
+                    Ok(_) => return,
+                    Err(err) => debug!(?err, "cannot watch the frame's GPU fence"),
                 }
-                Ok(PostAction::Remove)
-            });
-            if let Err(err) = inserted {
-                debug!(?err, "cannot watch the frame's GPU fence");
             }
         }
-        #[cfg(not(feature = "renderer_sync"))]
-        {
-            let _ = (node, crtc);
-        }
+        record(self, 0.0);
     }
 }

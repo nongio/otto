@@ -149,14 +149,9 @@ pub struct SurfaceData {
     /// Rendering metrics
     #[cfg(feature = "metrics")]
     pub(super) render_metrics: Option<Arc<crate::render_metrics::RenderMetrics>>,
-    /// Exponential moving average of render time in microseconds.
-    /// Used to schedule reschedule timers with proper headroom.
-    pub(super) avg_render_time_us: f32,
-    /// Exponential moving average of the GPU time a pass's composite takes
-    /// after it is submitted, in microseconds: from the end of the pass to
-    /// the primary fence signalling. The draw deadline counts it with the
-    /// CPU time (`schedule::draw_delay_us`); zero until a fence was watched.
-    pub(super) avg_gpu_time_us: f32,
+    /// How long recent passes took, CPU and GPU, which sets when the next one
+    /// starts (`schedule::PassTimes`).
+    pub(super) pass_times: super::schedule::PassTimes,
     /// When the last VBlank was acknowledged and how long its period is,
     /// so a pass asked for while the surface idles can be placed on the
     /// VBlank rhythm (`schedule::wake_delay_us`).

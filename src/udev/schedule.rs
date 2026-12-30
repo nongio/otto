@@ -61,28 +61,74 @@ pub(super) const MIN_DRAW_DELAY_US: f32 = 1_000.0;
 /// The pass is scheduled as late as possible, so clients get most of the
 /// period to paint and input is picked up close to the flip, but it must
 /// still be *done* — CPU pass and the GPU work it submits — before the
-/// VBlank it aims at, or the flip slips. The budget is that time doubled
-/// (at least +1 ms) as the margin for variance.
+/// VBlank it aims at, or the flip slips. `budget_us` is what that takes,
+/// margin included: [`PassTimes::budget_us`].
 ///
 /// A budget that fits one period aims at the next VBlank. One that does not
-/// (a 120 Hz panel with a few ms of composite, a GPU shared with busy
-/// clients) aims at the first VBlank it can make — every second one, say —
-/// and still starts as late as that allows. Drawing at the floor instead
-/// would flip whenever the GPU happens to finish, which lands on no
-/// cadence at all and leaves clients, whose callbacks follow the draw,
-/// almost nothing of the period to paint in: measured, that is 48 fps with
-/// a 31 ms p95 against a steady 60.
-pub(super) fn draw_delay_us(frame_period_us: f32, avg_cpu_us: f32, avg_gpu_us: f32) -> f32 {
-    let budget = draw_budget_us(avg_cpu_us, avg_gpu_us);
-    let periods = (budget / frame_period_us).ceil().max(1.0);
-    (periods * frame_period_us - budget).max(MIN_DRAW_DELAY_US)
+/// (a 120 Hz panel with a heavy composite, a GPU shared with busy clients)
+/// aims at the first VBlank it can make — every second one, say — and still
+/// starts as late as that allows. Drawing at the floor instead would flip
+/// whenever the GPU happens to finish, which lands on no cadence at all and
+/// leaves clients, whose callbacks follow the draw, almost nothing of the
+/// period to paint in: measured, that is 48 fps with a 31 ms p95 against a
+/// steady 60.
+pub(super) fn draw_delay_us(frame_period_us: f32, budget_us: f32) -> f32 {
+    let periods = (budget_us / frame_period_us).ceil().max(1.0);
+    (periods * frame_period_us - budget_us).max(MIN_DRAW_DELAY_US)
 }
 
-/// The time a pass is given before the VBlank it aims at: its expected CPU
-/// and GPU time, doubled (at least +1 ms) as the margin for variance.
-pub(super) fn draw_budget_us(avg_cpu_us: f32, avg_gpu_us: f32) -> f32 {
-    let need = avg_cpu_us + avg_gpu_us;
-    need + need.max(MIN_DRAW_DELAY_US)
+/// How long a surface's recent passes took, CPU and GPU together, and so how
+/// long to give the next one.
+///
+/// Kept as samples rather than as an average because the margin a pass needs
+/// is how much passes *vary*. Doubling an average instead cost whole
+/// refreshes: a workspace swipe steady at 4.6 ms got a 9.2 ms budget, which
+/// does not fit a 120 Hz period, and ran at exactly 60.
+#[derive(Default)]
+pub(super) struct PassTimes {
+    /// The last [`PassTimes::KEPT`] passes, oldest first.
+    samples_us: std::collections::VecDeque<f32>,
+}
+
+impl PassTimes {
+    /// How many passes count. A cost that changed is trusted within a few
+    /// frames and a spike forgotten within a fraction of a second.
+    const KEPT: usize = 16;
+    /// How many of the slowest are left out: a single slow pass is an
+    /// accident and slips one flip, a second one is evidence.
+    const OUTLIERS: usize = 1;
+    /// What a pass is assumed to take before any was measured.
+    const UNKNOWN_US: f32 = 2_000.0;
+    /// Kept on top of the slowest expected pass, for a timer that fires
+    /// late and the commit itself.
+    const MARGIN_US: f32 = 1_000.0;
+
+    /// Records a finished pass: its CPU time plus the GPU time that followed.
+    pub(super) fn record(&mut self, pass_us: f32) {
+        if self.samples_us.len() == Self::KEPT {
+            self.samples_us.pop_front();
+        }
+        self.samples_us.push_back(pass_us);
+    }
+
+    /// How long the next pass may well take: the slowest of the recent ones,
+    /// outliers aside.
+    pub(super) fn expected_us(&self) -> f32 {
+        let mut slowest_first: Vec<f32> = self.samples_us.iter().copied().collect();
+        slowest_first.sort_by(|a, b| b.total_cmp(a));
+        // Too few to tell an outlier: believe the slowest.
+        let skip = if slowest_first.len() > Self::KEPT / 2 {
+            Self::OUTLIERS
+        } else {
+            0
+        };
+        slowest_first.get(skip).copied().unwrap_or(Self::UNKNOWN_US)
+    }
+
+    /// The time the next pass is given before the VBlank it aims at.
+    pub(super) fn budget_us(&self) -> f32 {
+        self.expected_us() + Self::MARGIN_US
+    }
 }
 
 /// How long an idle surface waits before the pass a wake-up asks for,
@@ -130,20 +176,6 @@ pub(super) fn missed_refreshes(due: Duration, flipped: Duration, frame_period_us
     }
     let refreshes = (gap.as_secs_f32() * 1_000_000.0 / frame_period_us).round() as u32;
     refreshes.saturating_sub(1)
-}
-
-/// The running estimate of a pass's GPU time after a new measurement.
-///
-/// Rises fast and falls slowly: a pass that took longer than expected is
-/// evidence the next may too, and missing a VBlank costs a whole frame,
-/// while a short one is only slowly trusted. The CPU estimate uses a plain
-/// mean, its variance being far lower.
-pub(super) fn gpu_estimate_us(avg_us: f32, sample_us: f32) -> f32 {
-    if sample_us > avg_us {
-        avg_us + (sample_us - avg_us) * 0.5
-    } else {
-        avg_us * 0.9 + sample_us * 0.1
-    }
 }
 
 /// What follows a pass: `(frame_scheduled, reschedule_timer)`.
@@ -404,46 +436,71 @@ mod tests {
         assert_eq!(after_pass(true, false, false), (true, false));
     }
 
-    /// The draw starts late enough to keep latency low at 60 Hz, fits a
-    /// light frame into one 120 Hz period, and aims a heavy one at every
-    /// second VBlank — late, not at the floor.
+    /// The draw starts as late as its budget allows: before the next VBlank
+    /// when it fits a period, before the second one when it does not, and
+    /// never sooner than the floor.
     #[test]
-    fn draw_deadline_counts_the_gpu() {
+    fn the_draw_aims_at_the_first_vblank_it_can_make() {
         let at_60 = 1_000_000.0 / 60.0;
         let at_120 = 1_000_000.0 / 120.0;
-        let close = |a: f32, b: f32| (a - b).abs() < 1e-2;
-        // Without a GPU measurement the deadline is the CPU-only one.
-        assert!(close(draw_delay_us(at_60, 1_500.0, 0.0), at_60 - 3_000.0));
-        // 1.5 ms of CPU and 3 ms of GPU: still 7.7 ms of slack at 60 Hz …
-        assert!(close(
-            draw_delay_us(at_60, 1_500.0, 3_000.0),
-            at_60 - 9_000.0
-        ));
-        // … and at 120 Hz a 9 ms budget does not fit one period: aim at the
-        // second VBlank, 7.7 ms in. The CPU-only deadline would have
-        // started 5.3 ms in and slipped every frame.
-        assert!(close(
-            draw_delay_us(at_120, 1_500.0, 3_000.0),
+        assert!(close_to(draw_delay_us(at_60, 5_500.0), at_60 - 5_500.0));
+        assert!(close_to(draw_delay_us(at_120, 5_500.0), at_120 - 5_500.0));
+        assert!(close_to(
+            draw_delay_us(at_120, 9_000.0),
             2.0 * at_120 - 9_000.0
         ));
-        assert!(draw_delay_us(at_120, 1_500.0, 0.0) > 5_000.0);
-        // A light 120 Hz frame (0.3 ms CPU, 2 ms GPU) fits one period with
-        // its margin and starts 3.7 ms in.
-        assert!(close(
-            draw_delay_us(at_120, 300.0, 2_000.0),
-            at_120 - 4_600.0
-        ));
-        // Tiny frames still get the 1 ms margin and never dip under the floor.
-        assert!(close(draw_delay_us(at_120, 100.0, 100.0), at_120 - 1_200.0));
-        // A budget that is exactly whole periods would start at the VBlank
-        // itself; the floor keeps it 1 ms in. Heavier budgets just take more
-        // periods and stay at or above the floor.
-        assert_eq!(
-            draw_delay_us(at_120, at_120 / 4.0, at_120 / 4.0),
-            MIN_DRAW_DELAY_US
-        );
-        assert!(draw_delay_us(at_120, 8_000.0, 8_000.0) >= MIN_DRAW_DELAY_US);
-        assert!(draw_delay_us(at_120, 8_000.0, 8_000.0) < at_120);
+        // Exactly whole periods would start at the VBlank itself.
+        assert_eq!(draw_delay_us(at_120, at_120), MIN_DRAW_DELAY_US);
+        assert!(draw_delay_us(at_120, 32_000.0) < at_120);
+    }
+
+    fn passes(samples_us: impl IntoIterator<Item = f32>) -> PassTimes {
+        let mut times = PassTimes::default();
+        for sample in samples_us {
+            times.record(sample);
+        }
+        times
+    }
+
+    /// A workspace swipe on a 120 Hz panel: 1.1 ms of CPU and 3.5 ms of GPU,
+    /// give or take. It fits every period, so it runs at 120.
+    #[test]
+    fn a_steady_pass_that_fits_the_period_flips_at_every_vblank() {
+        let at_120 = 1_000_000.0 / 120.0;
+        let swipe = passes((0..40).map(|i| 4_600.0 + (i % 5) as f32 * 300.0));
+        assert!(swipe.budget_us() < at_120, "{}", swipe.budget_us());
+        assert!(swipe.budget_us() > 5_800.0, "slower passes still fit");
+    }
+
+    #[test]
+    fn the_budget_covers_how_much_passes_vary() {
+        let steady = passes([6_000.0; 16]);
+        let uneven = passes((0..16).map(|i| if i % 2 == 0 { 3_000.0 } else { 9_000.0 }));
+        assert!(close_to(steady.budget_us(), 7_000.0));
+        assert!(close_to(uneven.budget_us(), 10_000.0));
+    }
+
+    /// One slow pass changes nothing; two in a row are believed at once, and
+    /// forgotten once they have left the window.
+    #[test]
+    fn a_cost_that_changed_is_believed_a_lone_spike_is_not() {
+        let mut times = passes([2_000.0; 16]);
+        times.record(20_000.0);
+        assert!(close_to(times.expected_us(), 2_000.0));
+        times.record(20_000.0);
+        assert!(close_to(times.expected_us(), 20_000.0));
+        for _ in 0..PassTimes::KEPT {
+            times.record(2_000.0);
+        }
+        assert!(close_to(times.expected_us(), 2_000.0));
+    }
+
+    /// The first passes of a surface have no history to set an outlier
+    /// against, so the slowest counts.
+    #[test]
+    fn a_new_surface_starts_careful() {
+        assert!(close_to(passes([]).expected_us(), PassTimes::UNKNOWN_US));
+        assert!(close_to(passes([1_000.0, 7_000.0]).expected_us(), 7_000.0));
     }
 
     /// A wake-up lands on the period's deadline, goes right away only when
@@ -470,14 +527,6 @@ mod tests {
         // (within f32 precision at that magnitude).
         let after_idle = wake_delay_us(100.0 * period + 1_000.0, period, delay, budget);
         assert!((after_idle - 2_000.0).abs() < 1.0, "{after_idle}");
-    }
-
-    /// A long pass raises the GPU estimate at once; a short one lowers it slowly.
-    #[test]
-    fn gpu_estimate_rises_fast_and_falls_slowly() {
-        assert_eq!(gpu_estimate_us(2_000.0, 6_000.0), 4_000.0);
-        assert!(close_to(gpu_estimate_us(6_000.0, 2_000.0), 5_600.0));
-        assert!(close_to(gpu_estimate_us(0.0, 0.0), 0.0));
     }
 
     fn close_to(a: f32, b: f32) -> bool {
