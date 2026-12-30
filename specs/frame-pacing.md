@@ -37,6 +37,8 @@ next VBlank with little latency.
   single slowest left out, plus 1 ms. A pass that does not fit one period
   aims at the first VBlank it can make. The start counts from the VBlank
   itself, not from when the scene update after it is done.
+- Once a pass did not fit one period, the output stays on every second VBlank
+  until 16 passes in a row fitted with 0.5 ms to spare.
 - Frame callbacks are sent from the VBlank handler, as early in the period as
   possible, to every window and layer surface on the output, each with its
   visibility throttle.
@@ -71,6 +73,10 @@ next VBlank with little latency.
 - The margin has to follow how much passes vary. Doubling the average cost
   whole refreshes: a workspace swipe that took a steady 4.6 ms was given
   9.2 ms, more than a 120 Hz period, and ran at exactly 60.
+- A pass that needs about one period, decided afresh each time, switches
+  between 60 and 120 several times a second. That reads worse than a steady
+  60, hence the hold. It covers only the step to one period: exposé, which
+  moves between two and three, would only lose frames to it.
 - Gating the tick on the compose interval deadlocks at half rate: a client at
   60 fps makes the compositor compose every other period, which reads as
   "not keeping up". The gate is the compositor's measured need instead.

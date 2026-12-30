@@ -172,7 +172,8 @@ This is the production loop, and the only one with real VBlank timing.
      (`watch_pass`). A budget that fits one period aims at the next VBlank;
      one that does not (exposé on a 120 Hz panel) aims at every second VBlank
      and still starts as late as that allows, so the output holds a cadence
-     and clients keep most of a period to paint. Multi-GPU paths need a
+     and clients keep most of a period to paint. It goes back to every VBlank
+     only once passes have fitted one period, with room, for a while. Multi-GPU paths need a
      buffer copy after rendering with no reliable duration estimate, so they
      fire immediately instead.
 

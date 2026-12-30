@@ -373,12 +373,11 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             } else {
                 // output_refresh is in millihertz (mHz); convert to µs/frame.
                 let frame_period_us = 1_000_000_000f32 / output_refresh as f32;
-                let budget_us = surface.pass_times.budget_us();
-                let draw_delay_us = super::schedule::draw_delay_us(frame_period_us, budget_us);
+                let draw_delay_us = surface.pass_times.draw_delay_us(frame_period_us);
                 trace!(
                     draw_delay_us,
                     frame_period_us,
-                    budget_us,
+                    budget_us = surface.pass_times.budget_us(),
                     "scheduling draw phase on {:?}",
                     crtc
                 );
@@ -1957,19 +1956,18 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             };
             // Schedule the next render early enough to finish — CPU pass and
             // GPU composite — before the next VBlank; see
-            // `schedule::draw_delay_us` and its 1 ms floor.
+            // `schedule::PassTimes::draw_delay_us`.
             //
             // `output_refresh` is in millihertz (mHz), so the frame period in
             // microseconds is 1_000_000_000 / refresh_mHz (not 1_000_000).
             let frame_period_us = 1_000_000_000f32 / output_refresh as f32;
-            let budget_us = self
+            let delay_us = self
                 .backend_data
                 .backends
                 .get(&node)
                 .and_then(|d| d.surfaces.get(&crtc))
-                .map(|s| s.pass_times.budget_us())
-                .unwrap_or_else(|| super::schedule::PassTimes::default().budget_us());
-            let delay_us = super::schedule::draw_delay_us(frame_period_us, budget_us);
+                .map(|s| s.pass_times.draw_delay_us(frame_period_us))
+                .unwrap_or(frame_period_us);
             let delay = Duration::from_micros(delay_us as u64);
             crate::render_phase_stats::record_draw_delay(delay);
             let timer = Timer::from_duration(delay);
@@ -3342,7 +3340,7 @@ pub(super) fn initial_render<A: RendererApi>(
 
 impl<A: RendererApi> Otto<UdevData<A>> {
     /// Runs the pass a wake-up asks for on an idle surface: on the VBlank
-    /// rhythm (`schedule::wake_delay_us`) when the surface has seen a VBlank,
+    /// rhythm (`schedule::PassTimes::wake_delay_us`) when the surface has seen a VBlank,
     /// right away otherwise.
     pub(super) fn render_on_wake(&mut self, node: DrmNode, crtc: crtc::Handle) {
         let timing = self
@@ -3354,9 +3352,7 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 let last = s.last_vblank?;
                 (s.frame_period_us > 0.0).then(|| {
                     let since = last.elapsed().as_micros() as f32;
-                    let budget = s.pass_times.budget_us();
-                    let delay = super::schedule::draw_delay_us(s.frame_period_us, budget);
-                    super::schedule::wake_delay_us(since, s.frame_period_us, delay, budget)
+                    s.pass_times.wake_delay_us(since, s.frame_period_us)
                 })
             });
         let wait_us = match timing {
@@ -3403,7 +3399,9 @@ impl<A: RendererApi> Otto<UdevData<A>> {
                 .and_then(|d| d.surfaces.get_mut(&crtc))
             {
                 let pass = done.saturating_duration_since(started);
-                surface.pass_times.record(pass.as_micros() as f32);
+                surface
+                    .pass_times
+                    .record(pass.as_micros() as f32, surface.frame_period_us);
                 surface.gpu_done = Some(done);
             }
         };

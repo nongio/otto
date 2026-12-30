@@ -62,7 +62,8 @@ pub(super) const MIN_DRAW_DELAY_US: f32 = 1_000.0;
 /// period to paint and input is picked up close to the flip, but it must
 /// still be *done* — CPU pass and the GPU work it submits — before the
 /// VBlank it aims at, or the flip slips. `budget_us` is what that takes,
-/// margin included: [`PassTimes::budget_us`].
+/// margin included, and `min_periods` how many periods to take at least:
+/// [`PassTimes::draw_delay_us`] knows both.
 ///
 /// A budget that fits one period aims at the next VBlank. One that does not
 /// (a 120 Hz panel with a heavy composite, a GPU shared with busy clients)
@@ -72,8 +73,8 @@ pub(super) const MIN_DRAW_DELAY_US: f32 = 1_000.0;
 /// leaves clients, whose callbacks follow the draw, almost nothing of the
 /// period to paint in: measured, that is 48 fps with a 31 ms p95 against a
 /// steady 60.
-pub(super) fn draw_delay_us(frame_period_us: f32, budget_us: f32) -> f32 {
-    let periods = (budget_us / frame_period_us).ceil().max(1.0);
+fn draw_delay_us(frame_period_us: f32, budget_us: f32, min_periods: f32) -> f32 {
+    let periods = (budget_us / frame_period_us).ceil().max(min_periods);
     (periods * frame_period_us - budget_us).max(MIN_DRAW_DELAY_US)
 }
 
@@ -93,6 +94,9 @@ pub(super) fn remaining_delay(delay_us: f32, since_vblank: Duration) -> Duration
 pub(super) struct PassTimes {
     /// The last [`PassTimes::KEPT`] passes, oldest first.
     samples_us: std::collections::VecDeque<f32>,
+    /// Passes still to fit one period, with room, before the surface flips
+    /// at every VBlank again. Zero when it may.
+    every_other_for: usize,
 }
 
 impl PassTimes {
@@ -107,13 +111,31 @@ impl PassTimes {
     /// Kept on top of the slowest expected pass, for a timer that fires
     /// late and the commit itself.
     const MARGIN_US: f32 = 1_000.0;
+    /// How many passes in a row have to fit one period, and with how much
+    /// room, to go back from every second VBlank to every one. A pass that
+    /// needs about one period (a swipe on a slower power profile) would
+    /// otherwise switch between 60 and 120 several times a second, and
+    /// motion that keeps changing pace looks worse than a steady 60.
+    const HOLD: usize = 16;
+    const HOLD_ROOM_US: f32 = 500.0;
 
     /// Records a finished pass, from its start to the end of its GPU work.
-    pub(super) fn record(&mut self, pass_us: f32) {
+    pub(super) fn record(&mut self, pass_us: f32, frame_period_us: f32) {
         if self.samples_us.len() == Self::KEPT {
             self.samples_us.pop_front();
         }
         self.samples_us.push_back(pass_us);
+
+        let budget_us = self.budget_us();
+        if budget_us > frame_period_us {
+            self.every_other_for = Self::HOLD;
+        } else if self.every_other_for > 0 {
+            self.every_other_for = if budget_us + Self::HOLD_ROOM_US <= frame_period_us {
+                self.every_other_for - 1
+            } else {
+                Self::HOLD
+            };
+        }
     }
 
     /// How long the next pass may well take: the slowest of the recent ones,
@@ -134,6 +156,20 @@ impl PassTimes {
     pub(super) fn budget_us(&self) -> f32 {
         self.expected_us() + Self::MARGIN_US
     }
+
+    /// When the next pass starts after a VBlank: [`draw_delay_us`].
+    pub(super) fn draw_delay_us(&self, frame_period_us: f32) -> f32 {
+        let min_periods = if self.every_other_for > 0 { 2.0 } else { 1.0 };
+        draw_delay_us(frame_period_us, self.budget_us(), min_periods)
+    }
+
+    /// How long an idle surface waits before a pass: [`wake_delay_us`]. It
+    /// has no pace to keep, so it aims at the first VBlank it can make.
+    pub(super) fn wake_delay_us(&self, since_vblank_us: f32, frame_period_us: f32) -> f32 {
+        let budget_us = self.budget_us();
+        let delay_us = draw_delay_us(frame_period_us, budget_us, 1.0);
+        wake_delay_us(since_vblank_us, frame_period_us, delay_us, budget_us)
+    }
 }
 
 /// How long an idle surface waits before the pass a wake-up asks for,
@@ -149,7 +185,7 @@ impl PassTimes {
 /// commit lands just after the VBlank, and the output settles at half
 /// rate — measured as a flat 60 on a 120 Hz panel, with the client's
 /// frame costing half as much again.
-pub(super) fn wake_delay_us(
+fn wake_delay_us(
     since_vblank_us: f32,
     frame_period_us: f32,
     draw_delay_us: f32,
@@ -448,15 +484,21 @@ mod tests {
     fn the_draw_aims_at_the_first_vblank_it_can_make() {
         let at_60 = 1_000_000.0 / 60.0;
         let at_120 = 1_000_000.0 / 120.0;
-        assert!(close_to(draw_delay_us(at_60, 5_500.0), at_60 - 5_500.0));
-        assert!(close_to(draw_delay_us(at_120, 5_500.0), at_120 - 5_500.0));
         assert!(close_to(
-            draw_delay_us(at_120, 9_000.0),
+            draw_delay_us(at_60, 5_500.0, 1.0),
+            at_60 - 5_500.0
+        ));
+        assert!(close_to(
+            draw_delay_us(at_120, 5_500.0, 1.0),
+            at_120 - 5_500.0
+        ));
+        assert!(close_to(
+            draw_delay_us(at_120, 9_000.0, 1.0),
             2.0 * at_120 - 9_000.0
         ));
         // Exactly whole periods would start at the VBlank itself.
-        assert_eq!(draw_delay_us(at_120, at_120), MIN_DRAW_DELAY_US);
-        assert!(draw_delay_us(at_120, 32_000.0) < at_120);
+        assert_eq!(draw_delay_us(at_120, at_120, 1.0), MIN_DRAW_DELAY_US);
+        assert!(draw_delay_us(at_120, 32_000.0, 1.0) < at_120);
     }
 
     /// The scene update after a VBlank does not push the draw back.
@@ -470,7 +512,7 @@ mod tests {
     fn passes(samples_us: impl IntoIterator<Item = f32>) -> PassTimes {
         let mut times = PassTimes::default();
         for sample in samples_us {
-            times.record(sample);
+            times.record(sample, 1_000_000.0 / 120.0);
         }
         times
     }
@@ -498,14 +540,37 @@ mod tests {
     #[test]
     fn a_cost_that_changed_is_believed_a_lone_spike_is_not() {
         let mut times = passes([2_000.0; 16]);
-        times.record(20_000.0);
+        times.record(20_000.0, 1_000_000.0 / 120.0);
         assert!(close_to(times.expected_us(), 2_000.0));
-        times.record(20_000.0);
+        times.record(20_000.0, 1_000_000.0 / 120.0);
         assert!(close_to(times.expected_us(), 20_000.0));
         for _ in 0..PassTimes::KEPT {
-            times.record(2_000.0);
+            times.record(2_000.0, 1_000_000.0 / 120.0);
         }
         assert!(close_to(times.expected_us(), 2_000.0));
+    }
+
+    /// A pass that needs about one period settles on every second VBlank
+    /// instead of switching, and one that clearly fits goes back to all.
+    #[test]
+    fn a_pass_that_barely_fits_holds_every_second_vblank() {
+        let at_120 = 1_000_000.0 / 120.0;
+        let every_other =
+            |times: &PassTimes| times.draw_delay_us(at_120) + times.budget_us() > 1.5 * at_120;
+
+        let mut times = passes([6_500.0; 40]);
+        assert!(!every_other(&times), "fits, and never had to hold");
+        times.record(8_000.0, at_120);
+        times.record(8_000.0, at_120);
+        assert!(every_other(&times));
+        for _ in 0..100 {
+            times.record(7_000.0, at_120);
+            assert!(every_other(&times), "fits, but only just");
+        }
+        for _ in 0..PassTimes::KEPT + PassTimes::HOLD {
+            times.record(5_000.0, at_120);
+        }
+        assert!(!every_other(&times));
     }
 
     /// The first passes of a surface have no history to set an outlier
