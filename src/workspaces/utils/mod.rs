@@ -219,6 +219,20 @@ impl SurfaceFilter {
     }
 }
 
+/// The filter a debug file asks for in exposé's previews, to measure what the
+/// bicubic one costs: `/tmp/otto-preview-linear` or `/tmp/otto-preview-nearest`
+/// (see `preview_debug`). Read when a window's drawing is recorded, which every
+/// opening of exposé does.
+fn debug_preview_filter() -> Option<SurfaceFilter> {
+    if crate::debug_hooks::toggle("/tmp/otto-preview-linear") {
+        Some(SurfaceFilter::Linear)
+    } else if crate::debug_hooks::toggle("/tmp/otto-preview-nearest") {
+        Some(SurfaceFilter::Nearest)
+    } else {
+        None
+    }
+}
+
 /// Pick the cheapest filter the mapping allows.
 ///
 /// Bicubic is ~12-16× the fragment-shader cost of nearest, and the dominant
@@ -558,6 +572,8 @@ pub fn configure_surface_layer(
                 pixel_grid_aligned,
                 client_owns_size,
             )
+        } else if let Some(filter) = debug_preview_filter() {
+            filter
         } else {
             SurfaceFilter::Cubic
         }

@@ -7,6 +7,8 @@
 //! - `no-wallpaper`: exposé without its own copy of the wallpaper
 //! - `no-widgets`: exposé without its copy of the widget layer, which is only
 //!   there while exposé opens and closes
+//! - `linear`, `nearest`: window contents sampled with that filter instead of
+//!   the bicubic one
 //! - `recorded`: previews replayed from a recording instead of drawn live
 //! - `blur-shadow`: shadows drawn as blurs instead of from their images
 
