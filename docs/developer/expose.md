@@ -43,6 +43,10 @@ the frame itself. The images are shared with the real window's, so there is
 nothing to go stale either: a recorded preview of the window that had focus kept
 its focused shadow. `expose_previews_are_drawn_live` covers it.
 
+A shadow's image is as large as the window and empty where the window sits, so
+that part is left out (`set_image_hollow`): blending it cost as much as the
+shadow itself, once per window.
+
 ## The wallpaper is painted twice, on purpose
 
 `WindowSelectorView` mirrors the workspace background (`window_selector_background`)
@@ -116,6 +120,13 @@ below it in the same pass. See
   `expose_show_all_update` (mid-gesture) or `expose_show_all_end`
   (on release) to drive it. Both land in `expose_show_all_apply`, which does
   the actual layer work.
+- **A swipe that closes it.** Once the swipe has brought the windows home, exposé
+  is gone as the fingers lift, without a closing animation: nothing would move
+  in it, and every frame of exposé at full size paints all windows in full,
+  the ones behind others included.
+- **One workspace speaks for the desktop.** Every workspace goes through
+  `expose_show_all_apply`, but only the current one animates and only it sets
+  what they share (`is_animating`, the preview sampling, the popup overlay).
 - **Updates.** `expose_update_if_needed` recalculates when windows change
   (map, unmap, move, drag, drop), but only while exposé is visible.
 - **Visibility.** The exposé layer and the overlay layers stay hidden unless

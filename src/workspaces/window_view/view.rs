@@ -13,7 +13,7 @@ use crate::{config::Config, shell::WindowElement};
 use super::{
     effects::GenieEffect,
     model::{WindowDecorationModel, WindowViewBaseModel},
-    render::{decoration_for, view_window_decoration, view_window_shadow},
+    render::{decoration_for, shadow_hollow_inset, view_window_decoration, view_window_shadow},
 };
 
 /// How long a closing window takes to fade out, in seconds. Short enough
@@ -167,6 +167,8 @@ impl WindowView {
         mirror_layer.set_size(shadow_layer.render_layer().bounds.size(), None);
 
         shadow_layer.set_image_cached(true);
+        let draw_scale = crate::config::Config::with(|c| c.screen_scale as f32);
+        shadow_layer.set_image_hollow(Some(shadow_hollow_inset(draw_scale)));
 
         let genie_effect = GenieEffect::new();
 

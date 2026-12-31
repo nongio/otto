@@ -233,7 +233,7 @@ mod drag_damage_tests {
 
 #[cfg(test)]
 mod shadow_coverage_tests {
-    use super::render::{paint_window_shadow, shadow_safe_area};
+    use super::render::{paint_window_shadow, shadow_hollow_inset, shadow_safe_area};
     use crate::config::WindowShadowConfig;
 
     /// Darkness the shadow lays down at `(x, y)` of the band, 0.0-1.0.
@@ -328,6 +328,27 @@ mod shadow_coverage_tests {
             (at_1x - at_2x).abs() < 0.02,
             "shadow differs with scale: {at_1x:.3} at 1x, {at_2x:.3} at 2x"
         );
+    }
+
+    /// The part of the shadow's image that is never drawn holds nothing.
+    #[test]
+    fn the_shadow_is_empty_where_it_is_not_drawn() {
+        for scale in [1.0, 2.0] {
+            let (w, h) = (300.0 * scale, 200.0 * scale);
+            let (mut surface, safe_area) = painted_shadow(w, h, scale);
+            let hollow = layers::skia::Rect::from_xywh(safe_area, safe_area, w, h)
+                .with_inset((shadow_hollow_inset(scale), shadow_hollow_inset(scale)));
+            for y in (hollow.top as i32)..(hollow.bottom.ceil() as i32) {
+                for x in [hollow.left as i32, hollow.right as i32 - 1] {
+                    assert_eq!(shadow_at(&mut surface, x, y), 0.0, "at ({x}, {y})");
+                }
+            }
+            for x in (hollow.left as i32)..(hollow.right.ceil() as i32) {
+                for y in [hollow.top as i32, hollow.bottom as i32 - 1] {
+                    assert_eq!(shadow_at(&mut surface, x, y), 0.0, "at ({x}, {y})");
+                }
+            }
+        }
     }
 
     /// The outline darkens the pixel just outside the window edge, and only

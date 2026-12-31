@@ -124,6 +124,14 @@ pub(crate) fn shadow_safe_area(shadow: &WindowShadowConfig, draw_scale: f32) -> 
     (drop.max(ambient) + 2.0) * draw_scale
 }
 
+/// How far inside the window box the shadow is sure to be empty, in physical
+/// pixels: it is cut out along the window's rounded frame, so past the corners
+/// there is nothing left to draw.
+pub(crate) fn shadow_hollow_inset(draw_scale: f32) -> f32 {
+    let corner = otto_kit::components::titlebar::WindowDecoration::FLOATING_CORNER_RADIUS;
+    corner * draw_scale + 1.0
+}
+
 /// Paint the shadow band a window sits in, into a canvas `safe_area` larger
 /// than the window on every side.
 ///
