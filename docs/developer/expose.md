@@ -90,6 +90,11 @@ previews out, or draws it another way; it is read each time exposé opens. The
 parts are listed in `src/workspaces/preview_debug.rs`. Judge the GPU on the
 hardware that matters: a software Vulkan gets the ratios wrong.
 
+To see what a slow frame was doing, `touch /tmp/otto-frame-trace`: each frame
+then logs a line with its start, submit and GPU end after the VBlank, how far
+exposé was open, and how many pixels its previews painted, overlaps included.
+The fields are described in `src/udev/frame_trace.rs`.
+
 The same limitation still applies to a preview dragged onto the workspace strip:
 it is reparented into the drag overlay, in the *overlay* plane, whose buffer has
 no wallpaper either.

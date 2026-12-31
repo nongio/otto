@@ -1929,7 +1929,13 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             }
         }
         if was_rendered {
-            self.watch_pass(node, crtc, start);
+            self.watch_pass(
+                node,
+                crtc,
+                #[cfg(feature = "debug-hooks")]
+                &output,
+                start,
+            );
         }
 
         if reschedule {
@@ -3375,8 +3381,20 @@ impl<A: RendererApi> Otto<UdevData<A>> {
     /// blocking. The next deadline is set from these times (see
     /// `schedule::PassTimes`). Without a fence to export, the pass counts as
     /// done now.
-    fn watch_pass(&mut self, node: DrmNode, crtc: crtc::Handle, started: Instant) {
+    fn watch_pass(
+        &mut self,
+        node: DrmNode,
+        crtc: crtc::Handle,
+        #[cfg(feature = "debug-hooks")] output: &Output,
+        started: Instant,
+    ) {
+        #[cfg(feature = "debug-hooks")]
+        let trace = self.trace_frame(node, crtc, output, started);
         let record = move |data: &mut Self, done: Instant| {
+            #[cfg(feature = "debug-hooks")]
+            if let Some(trace) = trace {
+                trace.end(done);
+            }
             if let Some(surface) = data
                 .backend_data
                 .backends
@@ -3414,5 +3432,27 @@ impl<A: RendererApi> Otto<UdevData<A>> {
             }
         }
         record(self, Instant::now());
+    }
+
+    /// What the frame just submitted showed (see `frame_trace`).
+    #[cfg(feature = "debug-hooks")]
+    fn trace_frame(
+        &self,
+        node: DrmNode,
+        crtc: crtc::Handle,
+        output: &Output,
+        started: Instant,
+    ) -> Option<super::frame_trace::FrameTrace> {
+        let surface = self.backend_data.backends.get(&node)?.surfaces.get(&crtc)?;
+        super::frame_trace::FrameTrace::begin(
+            surface.last_vblank,
+            started,
+            self.workspaces.output_workspaces.get(&output.name()),
+            self.workspaces.expose_progress(),
+            self.workspaces
+                .is_animating
+                .load(std::sync::atomic::Ordering::Relaxed),
+            surface.was_force_composite,
+        )
     }
 }

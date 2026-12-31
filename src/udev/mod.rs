@@ -8,6 +8,8 @@ pub mod debug;
 pub mod device;
 pub mod edge_swipe;
 pub mod feedback;
+#[cfg(feature = "debug-hooks")]
+mod frame_trace;
 pub mod gamma;
 pub mod init;
 pub mod input;
