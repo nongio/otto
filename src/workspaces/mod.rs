@@ -1983,10 +1983,15 @@ impl Workspaces {
         self.expose_gesture_active
             .store(false, std::sync::atomic::Ordering::Relaxed);
 
+        // A swipe that already brought the windows home, or past it, leaves nothing to
+        // animate. A spring from there to there would keep exposé up, painting
+        // every window in full, for as long as it takes to settle.
+        let already_closed = !target_show_all && current_gesture <= 0;
+
         // Update all workspaces so they all transition together
         let num_workspaces = self.with_model(|m| m.workspaces.len());
         for i in 0..num_workspaces {
-            let animated = i == current_workspace;
+            let animated = i == current_workspace && !already_closed;
             let workspace_transition = if animated {
                 Some(transition.clone())
             } else {
@@ -2323,25 +2328,30 @@ impl Workspaces {
         // is true AND delta has landed at 0 AND no closing animation is running.
         let show_expose = !end_gesture || delta > 0.0 || transition.is_some();
 
-        // Exposé draws the windows downscaled by scaling their layers, which the
-        // per-surface sampling gate cannot see. Tell it, so the previews are
-        // resampled rather than point sampled — see
-        // [`crate::workspaces::utils::set_content_downscaled`]. The flag is
-        // lowered again by the animation's `on_finish` below, once the windows
-        // are back at 1:1.
-        apply_preview_sampling(&self.window_views, show_expose || show_all);
-        #[cfg(feature = "debug-hooks")]
-        self.apply_preview_debug(show_expose || show_all);
-
         // Check if this is the current workspace early, so we can use it for window animations
         let current_workspace_index = self.get_current_workspace_index();
         let is_current_workspace = workspace_index == current_workspace_index;
 
-        // Popups belong to the normal desktop: keep them hidden for the whole
-        // expose lifetime (gesture, open/close animation and while expose is
-        // open). The on_finish below restores them once expose is fully closed.
-        self.popup_overlay
-            .set_hidden(is_gesture_ongoing || show_expose);
+        // What the whole desktop shares is the current workspace's to set. The
+        // others are put in place without a transition while it animates, so
+        // from their side exposé is already closed.
+        if is_current_workspace {
+            // Exposé draws the windows downscaled by scaling their layers, which the
+            // per-surface sampling gate cannot see. Tell it, so the previews are
+            // resampled rather than point sampled — see
+            // [`crate::workspaces::utils::set_content_downscaled`]. The flag is
+            // lowered again by the animation's `on_finish` below, once the windows
+            // are back at 1:1.
+            apply_preview_sampling(&self.window_views, show_expose || show_all);
+            #[cfg(feature = "debug-hooks")]
+            self.apply_preview_debug(show_expose || show_all);
+
+            // Popups belong to the normal desktop: keep them hidden for the whole
+            // expose lifetime (gesture, open/close animation and while expose is
+            // open). The on_finish below restores them once expose is fully closed.
+            self.popup_overlay
+                .set_hidden(is_gesture_ongoing || show_expose);
+        }
         let scale = Config::with(|c| c.screen_scale);
 
         let offset_y = EXPOSE_GRID_OFFSET_Y;
@@ -2373,8 +2383,10 @@ impl Workspaces {
         if is_starting_animation {
             tracing::debug!(target: "otto::popups", "is_animating(true) site=selector-start");
         }
-        self.is_animating
-            .store(is_starting_animation, std::sync::atomic::Ordering::Relaxed);
+        if is_current_workspace {
+            self.is_animating
+                .store(is_starting_animation, std::sync::atomic::Ordering::Relaxed);
+        }
 
         window_selector_view.set_opacity(0.0_f32, None);
 

@@ -807,6 +807,70 @@ mod headless_tests {
         assert_eq!(recorded_content, -1, "the preview's content is recorded");
     }
 
+    /// A swipe that has already brought the windows home closes exposé as it
+    /// ends: there is nothing left to animate, and until exposé is gone every
+    /// frame paints all windows in full.
+    #[test]
+    #[serial]
+    fn a_swipe_that_closed_expose_leaves_no_animation() {
+        let handle = start_compositor();
+        let mut client = connect_client(&handle);
+        let _w1 = client.create_toplevel("window-1", 640, 480);
+        handle.wait(Duration::from_millis(200));
+        let _ = client.roundtrip();
+        handle.swipe(&[(0.0, -10.0), (0.0, -50.0), (0.0, -80.0), (0.0, -80.0)]);
+        handle.settle(300);
+        assert!(handle.is_expose_active(), "Expose should be active");
+
+        handle.swipe_begin();
+        for _ in 0..30 {
+            handle.swipe_update(0.0, 20.0);
+        }
+        assert_eq!(handle.is_layer_hidden("expose_headless"), Some(false));
+        handle.swipe_end();
+
+        assert!(!handle.is_expose_active());
+        assert!(!handle.is_expose_transitioning());
+        assert_eq!(handle.is_layer_hidden("expose_headless"), Some(true));
+        assert_eq!(handle.is_layer_hidden("workspaces_headless"), Some(false));
+        assert_eq!(handle.is_layer_hidden("popup_overlay"), Some(false));
+    }
+
+    /// Lifted halfway, exposé animates shut, and stays the one on screen until
+    /// it is. The other workspaces are put in place at once, which must not
+    /// count as the desktop being back.
+    #[test]
+    #[serial]
+    fn expose_animating_shut_is_not_closed_by_the_other_workspaces() {
+        let handle = start_compositor();
+        let mut client = connect_client(&handle);
+        let _w1 = client.create_toplevel("window-1", 640, 480);
+        handle.wait(Duration::from_millis(200));
+        let _ = client.roundtrip();
+        handle.swipe(&[(0.0, -10.0), (0.0, -50.0), (0.0, -80.0), (0.0, -80.0)]);
+        handle.settle(300);
+        let workspaces = handle.query(|s| s.workspaces.with_model(|m| m.workspaces.len()));
+        assert!(workspaces > 1, "the test needs another workspace");
+
+        handle.swipe(&[(0.0, 10.0), (0.0, 80.0), (0.0, 80.0)]);
+        let animating = || {
+            handle.query(|s| {
+                s.workspaces
+                    .is_animating
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            })
+        };
+        assert!(!handle.is_expose_active(), "the swipe should close exposé");
+        assert!(handle.is_expose_transitioning());
+        assert!(animating());
+        assert_eq!(handle.is_layer_hidden("popup_overlay"), Some(true));
+
+        handle.settle(300);
+        assert!(!animating());
+        assert_eq!(handle.is_layer_hidden("expose_headless"), Some(true));
+        assert_eq!(handle.is_layer_hidden("popup_overlay"), Some(false));
+    }
+
     #[test]
     #[serial]
     fn expose_gesture_close_raises_hovered_window() {
