@@ -82,6 +82,7 @@ mod drag_damage_tests {
         preview.set_size(Size::points(width, height), None);
         preview.set_draw_content(window_layer.as_content());
         preview.set_picture_cached(false);
+        preview.set_content_cached(false);
         window_layer.add_follower_node(&preview);
 
         let selector_container = engine.new_layer();

@@ -52,6 +52,8 @@ impl<BackendData: Backend + 'static> XWaylandShellHandler for Otto<BackendData> 
 
         mirror_layer.set_draw_content(window_layer.as_content());
         mirror_layer.set_picture_cached(false);
+        // As for a Wayland window: the shadow stays the image it is cached as.
+        mirror_layer.set_content_cached(false);
         mirror_layer.set_layout_style(layers::prelude::taffy::Style {
             position: layers::prelude::taffy::Position::Absolute,
             ..Default::default()

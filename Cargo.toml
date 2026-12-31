@@ -228,7 +228,7 @@ too_many_arguments = "allow"
 # For local development point this at the checkout — one edit, whole workspace:
 #   laye-rs = { path = "../layers", features = ["export-taffy"] }
 [workspace.dependencies]
-laye-rs = { git = "https://github.com/nongio/layers", rev = "87a403536551c2830b3f13a81c98d55f51473b68", features = [
+laye-rs = { git = "https://github.com/nongio/layers", rev = "09d8903adef822725b7eafa683871f694b52de10", features = [
     "export-taffy",
 ] }
 

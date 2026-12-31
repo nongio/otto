@@ -23,7 +23,7 @@ mirror is hidden by `minimize_window` and restored on unminimize.
 **The mirror-freeze trap.** `lay-rs` propagates `NEEDS_PAINT` from a *leader
 node itself* to its followers, never from the leader's descendants. A client
 commit repaints the surface layer deep inside the window's subtree, so the
-mirror is never flagged and keeps drawing its last recorded picture. With
+mirror is never flagged and nothing on screen is redrawn for it. With
 `workspaces_layer` hidden during exposé, nothing else damages it either, and
 the previews freeze — a playing video looks stuck. `update_window_view`
 therefore calls `add_damage` on the window's *base* layer while exposé is up,
@@ -32,6 +32,16 @@ which does mark the followers.
 This is covered by the `expose_preview_repaints_on_client_commit` headless test
 (`tests/headless_basic.rs`), which asserts `subtree_damage` on the mirror node.
 Asserting whole-scene damage is not specific enough to catch the regression.
+
+**Previews are drawn live, not recorded.** By default `lay-rs` records what a
+layer's content closure draws and replays the recording. A recording has no GPU
+surface, so the `image_cached` shadow of a window could not be the image it is
+kept as: the recording held its three wide blurs, and every preview blurred them
+again on every frame. That was most of exposé's GPU time. The preview mirrors
+therefore call `set_content_cached(false)`, which draws the window's subtree into
+the frame itself. The images are shared with the real window's, so there is
+nothing to go stale either: a recorded preview of the window that had focus kept
+its focused shadow. `expose_previews_are_drawn_live` covers it.
 
 ## The wallpaper is painted twice, on purpose
 

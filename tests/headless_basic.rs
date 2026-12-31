@@ -777,6 +777,36 @@ mod headless_tests {
         );
     }
 
+    /// A preview replayed from a recording draws the window's shadow blurs
+    /// again on every frame: only drawn into the frame itself can the shadow
+    /// be the image it is cached as.
+    #[test]
+    #[serial]
+    fn expose_previews_are_drawn_live() {
+        let handle = start_compositor();
+        let mut client = connect_client(&handle);
+        let _w1 = client.create_toplevel("window-1", 640, 480);
+        handle.wait(Duration::from_millis(200));
+        let _ = client.roundtrip();
+        handle.swipe(&[(0.0, -10.0), (0.0, -50.0), (0.0, -80.0), (0.0, -80.0)]);
+        handle.settle(300);
+        assert!(handle.is_expose_active(), "Expose should be active");
+
+        let (_, recorded_content) = handle.query(|state| {
+            let mirror = state
+                .workspaces
+                .spaces_elements()
+                .find(|w| w.xdg_title() == "window-1")
+                .map(|w| usize::from(w.mirror_layer().id))
+                .expect("window-1 should have a preview mirror");
+            state
+                .layers_engine
+                .scene()
+                .with_renderable_arena(|renderables| renderables[&mirror].debug_ops())
+        });
+        assert_eq!(recorded_content, -1, "the preview's content is recorded");
+    }
+
     #[test]
     #[serial]
     fn expose_gesture_close_raises_hovered_window() {

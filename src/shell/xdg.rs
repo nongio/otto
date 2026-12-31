@@ -72,6 +72,10 @@ impl<BackendData: Backend> XdgShellHandler for Otto<BackendData> {
             },
         );
         expose_mirror_layer.set_picture_cached(false);
+        // Drawn into the frame rather than replayed from a recording: only
+        // there can the window's shadow be the image it is cached as. In a
+        // recording it is three wide blurs, done again for every frame.
+        expose_mirror_layer.set_content_cached(false);
         expose_mirror_layer.set_key(format!("mirror_window_{}", window_layer.id.0));
         expose_mirror_layer.set_layout_style(taffy::Style {
             position: taffy::Position::Absolute,
