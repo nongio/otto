@@ -38,6 +38,8 @@ mod dock;
 mod expose_column;
 mod osd;
 mod popup_overlay;
+#[cfg(feature = "debug-hooks")]
+mod preview_debug;
 pub mod tiling;
 mod tiling_overlay;
 pub mod trash;
@@ -607,6 +609,31 @@ fn apply_preview_sampling(
 }
 
 impl Workspaces {
+    /// Leave out, or put back, the parts of exposé [`preview_debug`] is told to.
+    #[cfg(feature = "debug-hooks")]
+    fn apply_preview_debug(&self, in_expose: bool) {
+        if !in_expose {
+            return preview_debug::put_back();
+        }
+        let windows: Vec<WindowView> = match self.window_views.read() {
+            Ok(views) => views.values().cloned().collect(),
+            Err(_) => return,
+        };
+        let wallpapers: Vec<Layer> = self
+            .output_workspaces
+            .values()
+            .flat_map(|ows| ows.workspace_views.iter())
+            .flat_map(|workspace| {
+                let selector = &workspace.window_selector_view;
+                [
+                    selector.window_selector_background.clone(),
+                    selector.layer_shell_bg_expose_mirror.clone(),
+                ]
+            })
+            .collect();
+        preview_debug::leave_out(&windows, &wallpapers);
+    }
+
     /// Re-draw everything that paints with `theme::accent_color()`.
     ///
     /// These views read the accent inside their render function rather than
@@ -2303,6 +2330,8 @@ impl Workspaces {
         // lowered again by the animation's `on_finish` below, once the windows
         // are back at 1:1.
         apply_preview_sampling(&self.window_views, show_expose || show_all);
+        #[cfg(feature = "debug-hooks")]
+        self.apply_preview_debug(show_expose || show_all);
 
         // Check if this is the current workspace early, so we can use it for window animations
         let current_workspace_index = self.get_current_workspace_index();
@@ -2716,6 +2745,10 @@ impl Workspaces {
                         // The windows are at their final scale now: 1:1 again
                         // when expose closed, still downscaled when it opened.
                         apply_preview_sampling(&window_views_ref, show_all);
+                        #[cfg(feature = "debug-hooks")]
+                        if !show_all {
+                            preview_debug::put_back();
+                        }
                     },
                     true,
                 );

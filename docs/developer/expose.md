@@ -37,7 +37,7 @@ Asserting whole-scene damage is not specific enough to catch the regression.
 layer's content closure draws and replays the recording. A recording has no GPU
 surface, so the `image_cached` shadow of a window could not be the image it is
 kept as: the recording held its three wide blurs, and every preview blurred them
-again on every frame. That was most of exposé's GPU time. The preview mirrors
+again on every frame. The preview mirrors
 therefore call `set_content_cached(false)`, which draws the window's subtree into
 the frame itself. The images are shared with the real window's, so there is
 nothing to go stale either: a recorded preview of the window that had focus kept
@@ -85,7 +85,10 @@ GPU time with and without one of these files, and remove it afterwards:
 `/tmp/otto-skip-switcher`, `/tmp/otto-skip-overlay` (the frosted strip, the
 dock and the bar) and `/tmp/otto-skip-expose` leave a subtree out of the
 composite; `/tmp/otto-no-expose-fade` hides the bar and the widgets at once
-instead of fading them.
+instead of fading them. `/tmp/otto-preview-<part>` leaves a part of the
+previews out, or draws it another way; it is read each time exposé opens. The
+parts are listed in `src/workspaces/preview_debug.rs`. Judge the GPU on the
+hardware that matters: a software Vulkan gets the ratios wrong.
 
 The same limitation still applies to a preview dragged onto the workspace strip:
 it is reparented into the drag overlay, in the *overlay* plane, whose buffer has
