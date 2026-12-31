@@ -5,6 +5,8 @@
 //!
 //! - `no-shadow`, `no-titlebar`, `no-content`: the windows without that layer
 //! - `no-wallpaper`: exposé without its own copy of the wallpaper
+//! - `no-widgets`: exposé without its copy of the widget layer, which is only
+//!   there while exposé opens and closes
 //! - `recorded`: previews replayed from a recording instead of drawn live
 //! - `blur-shadow`: shadows drawn as blurs instead of from their images
 
@@ -71,6 +73,17 @@ pub(super) fn leave_out(windows: &[WindowView], wallpapers: &[Layer]) {
         }
     }
     *changed = Some(now);
+}
+
+/// The copies of the widget layer exposé is to show and fade: none, and all of
+/// them hidden, with `no-widgets`. They need no putting back, since exposé
+/// shows them itself whenever it handles them.
+pub(super) fn without_widgets(copies: Vec<Layer>) -> Vec<Layer> {
+    if !on("no-widgets") {
+        return copies;
+    }
+    copies.iter().for_each(|copy| copy.set_hidden(true));
+    Vec::new()
 }
 
 /// Puts back what [`leave_out`] changed.

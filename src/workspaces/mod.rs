@@ -2543,6 +2543,9 @@ impl Workspaces {
                         .clone()
                 })
                 .collect();
+            #[cfg(feature = "debug-hooks")]
+            let layer_shell_bottom_mirrors =
+                preview_debug::without_widgets(layer_shell_bottom_mirrors);
             let layer_shell_bottom_mirrors_ref = layer_shell_bottom_mirrors.clone();
             let show_all_ref = self.show_all.clone();
             let show_all_gesture_ref = self.show_all_gesture.clone();
