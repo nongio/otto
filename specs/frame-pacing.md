@@ -35,7 +35,8 @@ next VBlank with little latency.
   latest start at which the pass, CPU and GPU, still lands before the next
   VBlank. The time it is given is the slowest of its last 16 passes, the
   single slowest left out, plus 1 ms. A pass that does not fit one period
-  aims at the first VBlank it can make. The start counts from the VBlank
+  aims at the first VBlank it can make, and starts 2 ms earlier than that
+  needs. The start counts from the VBlank
   itself, not from when the scene update after it is done.
 - Once a pass did not fit one period, the output stays on every second VBlank
   until 16 passes in a row fitted with 0.5 ms to spare.

@@ -56,6 +56,13 @@ pub(super) fn wake_idle_surface(
 /// floor that keeps a surface from spinning when nothing fits.
 pub(super) const MIN_DRAW_DELAY_US: f32 = 1_000.0;
 
+/// How much earlier than its budget asks a pass starts when it takes more
+/// than one period. There a slip shows for a whole extra refresh and counts
+/// against a slower pace, while the period it started in has room to spare:
+/// measured, one pass in fourteen of a swipe held at 60 Hz still landed a
+/// refresh late with the single-period margin.
+const SPARE_US: f32 = 2_000.0;
+
 /// Microseconds after a VBlank at which the draw pass starts.
 ///
 /// The pass is scheduled as late as possible, so clients get most of the
@@ -72,10 +79,12 @@ pub(super) const MIN_DRAW_DELAY_US: f32 = 1_000.0;
 /// whenever the GPU happens to finish, which lands on no cadence at all and
 /// leaves clients, whose callbacks follow the draw, almost nothing of the
 /// period to paint in: measured, that is 48 fps with a 31 ms p95 against a
-/// steady 60.
+/// steady 60. It also starts [`SPARE_US`] early, room it does not have when
+/// it aims at the next VBlank; that never moves it to a later one.
 fn draw_delay_us(frame_period_us: f32, budget_us: f32, min_periods: f32) -> f32 {
     let periods = (budget_us / frame_period_us).ceil().max(min_periods);
-    (periods * frame_period_us - budget_us).max(MIN_DRAW_DELAY_US)
+    let spare_us = if periods > 1.0 { SPARE_US } else { 0.0 };
+    (periods * frame_period_us - budget_us - spare_us).max(MIN_DRAW_DELAY_US)
 }
 
 /// What is left of a delay that began at the VBlank, `since_vblank` ago.
@@ -478,8 +487,8 @@ mod tests {
     }
 
     /// The draw starts as late as its budget allows: before the next VBlank
-    /// when it fits a period, before the second one when it does not, and
-    /// never sooner than the floor.
+    /// when it fits a period, before the second one, with some room to spare,
+    /// when it does not, and never sooner than the floor.
     #[test]
     fn the_draw_aims_at_the_first_vblank_it_can_make() {
         let at_60 = 1_000_000.0 / 60.0;
@@ -494,8 +503,11 @@ mod tests {
         ));
         assert!(close_to(
             draw_delay_us(at_120, 9_000.0, 1.0),
-            2.0 * at_120 - 9_000.0
+            2.0 * at_120 - 9_000.0 - SPARE_US
         ));
+        // The spare room is given up before the VBlank it aims at is.
+        let nearly_two = 2.0 * at_120 - 1_500.0;
+        assert_eq!(draw_delay_us(at_120, nearly_two, 1.0), MIN_DRAW_DELAY_US);
         // Exactly whole periods would start at the VBlank itself.
         assert_eq!(draw_delay_us(at_120, at_120, 1.0), MIN_DRAW_DELAY_US);
         assert!(draw_delay_us(at_120, 32_000.0, 1.0) < at_120);
